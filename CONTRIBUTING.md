@@ -6,12 +6,15 @@ for file layout, behaviour and reference measurements.
 
 ## Build and run
 
-Install Rust 1.100 or newer with `rustfmt` and `clippy`, plus the SDK for your
-platform. Linux needs X11, Wayland, xkbcommon, fontconfig and a Vulkan driver.
-On Ubuntu, install the development packages and a software Vulkan driver with
+Install [Rust](https://rustup.rs/) 1.100 or newer and Git. For development,
+include `rustfmt` and `clippy`.
+
+- **macOS** — Install the Xcode Command Line Tools with `xcode-select --install`.
+- **Windows** — Install Visual Studio Build Tools with the **Desktop development with C++** workload and Windows SDK. Use the MSVC Rust toolchain.
+- **Linux** — Install a C/C++ toolchain, X11, Wayland, xkbcommon, fontconfig and a Vulkan driver. On Ubuntu, run
 
 ```sh
-sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
+sudo apt-get install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
   libxcb-xkb-dev libwayland-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers
 ```
 

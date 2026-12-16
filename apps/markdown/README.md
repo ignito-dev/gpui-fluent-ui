@@ -8,7 +8,7 @@ cargo run --locked --release -p fluent-markdown -- apps/markdown/sample.md
 
 Select a few words and choose **Bold**, then switch to **Preview**. Choose **Edit** to return to the source.
 
-The [WebAssembly build](../../docs/browser-demos.md) keeps tabs in memory. Copy your work before reloading or closing the page. Images display their alt text. Use the desktop app to open and save files or insert local images.
+The [browser demo](https://ignito-dev.github.io/gpui-fluent-ui/markdown/) keeps tabs in memory. Copy your work before reloading or closing the page. Images display their alt text. Use the desktop app to open and save files or insert local images.
 
 ## Desktop app
 

@@ -3,7 +3,7 @@
 From the [repository root](../README.md#build-the-demo-apps), run
 `cargo run --locked --release -p fluent-planner` to explore the sample team.
 The desktop app saves your workspace and supports profile photos.
-The [WebAssembly build](browser-demos.md) resets when you reload.
+The [browser demo](https://ignito-dev.github.io/gpui-fluent-ui/planner/) resets when you reload.
 
 The examples below show how [Planner](../apps/planner/src) uses the
 [Fluent 2 design language](https://fluent2.microsoft.design/) for navigation,

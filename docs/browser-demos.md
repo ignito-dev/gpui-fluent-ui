@@ -1,6 +1,7 @@
 # Run the browser demos
 
-Build the site below, then open `markdown/` or `planner/` in a desktop
+Open [Markdown](https://ignito-dev.github.io/gpui-fluent-ui/markdown/) or
+[Planner](https://ignito-dev.github.io/gpui-fluent-ui/planner/) in a desktop
 browser with WebGPU or WebGL 2. Both demos run locally as WebAssembly
 and keep changes in memory. Reload to start again.
 
@@ -24,10 +25,16 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 scripts/build-web.sh
 ```
 
-Serve `target/pages/` over HTTP on localhost or HTTPS on a host that
-serves `.wasm` as `application/wasm`. If you set `CARGO_TARGET_DIR`, use
-its `pages/` directory. The site uses relative links so it also works
-under a repository path. The build uses GPUI's single-threaded web platform.
+To try the site locally with Python 3, run the following command and open
+[localhost:8000](http://localhost:8000/). If you set `CARGO_TARGET_DIR`, use
+its `pages/` directory.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/pages
+```
+
+For hosting, use HTTPS and serve `.wasm` as `application/wasm`. The site
+uses relative links so it also works under a repository path.
 
 ## Deploy to GitHub Pages
 
@@ -35,6 +42,6 @@ In **Settings → Pages**, choose **GitHub Actions** as the publishing source.
 Under **Actions → Browser demos**, run the [workflow](../.github/workflows/pages.yml)
 from the default branch. Leave **Publish Markdown and Planner** unchecked
 to build an artifact for inspection. Check it to deploy the site. A normal
-push or desktop release leaves Pages unchanged.
+push or source tag leaves Pages unchanged.
 
 Open the site URL shown in the deployment summary to try both demos.

@@ -1,7 +1,9 @@
 # Package Markdown and Planner
 
-The first alpha is [built from source](../README.md#build-the-demo-apps).
-Use these instructions to prepare and test optional desktop archives.
+For this alpha, [try the browser demos](../README.md#try-the-demos) or
+[build the desktop apps from source](../README.md#build-the-demo-apps).
+The desktop packaging workflow is disabled on the public repository.
+These instructions cover testing archives in a fork with the workflow enabled.
 
 - Open **Markdown** (`fluent-markdown`) and choose **File → Open** to load
   [sample.md](../apps/markdown/sample.md). Try **Preview** and **Edit**.

@@ -179,5 +179,6 @@ README's first-window example. Check that the consumer also builds with
 `default-features = false, features = ["button", "title_bar"]`. Tag the release commit as `v0.1.0-alpha.1` once the
 registry packages are confirmed.
 
-The source tag does not publish desktop binaries. To prepare optional
-archives for a later release, follow the [packaging guide](release-binaries.md).
+For this alpha, [deploy the browser demos](browser-demos.md#deploy-to-github-pages)
+and check both screenshot links in the [README](../README.md#try-the-demos).
+Desktop users [build the apps from source](../README.md#build-the-demo-apps).

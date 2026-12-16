@@ -6,24 +6,31 @@ Build native Rust apps for macOS, Windows and Linux with 74 [Fluent 2](https://f
 
 [Browse components](docs/components/README.md) · [Layout](docs/layout.md) · [Accessibility](docs/accessibility.md) · [Migrating from GPUI Component](docs/coming-from-gpui-component.md)
 
-## Build the demo apps
+## Try the demos
+
+Open either app in a desktop browser with WebGPU or WebGL 2. Your edits stay in the tab and disappear when you reload or close it.
 
 | Markdown | Planner |
 | --- | --- |
-| [![Markdown preview of a weekend on the coast in dark mode](docs/captures/markdown/preview.png)](apps/markdown/README.md) | [![Planner in light mode showing project progress and team workload](docs/captures/planner/light-overview.png)](docs/planner-design.md) |
-| [Editor guide](apps/markdown/README.md) · [Source](apps/markdown/) | [Planner guide](docs/planner-design.md) · [Source](apps/planner/) |
+| [![Markdown preview of a weekend on the coast in dark mode](docs/captures/markdown/preview.png)](https://ignito-dev.github.io/gpui-fluent-ui/markdown/) | [![Planner in light mode showing project progress and team workload](docs/captures/planner/light-overview.png)](https://ignito-dev.github.io/gpui-fluent-ui/planner/) |
+| **[Try Markdown](https://ignito-dev.github.io/gpui-fluent-ui/markdown/)** · [Editor guide](apps/markdown/README.md) · [Source](apps/markdown/) | **[Try Planner](https://ignito-dev.github.io/gpui-fluent-ui/planner/)** · [Planner guide](docs/planner-design.md) · [Source](apps/planner/) |
 
-This alpha ships as source. Install Rust 1.100 or newer and the [build prerequisites](CONTRIBUTING.md#build-and-run), then clone the repository.
+## Build the demo apps
+
+For local files and saved workspaces, build the desktop apps from source. Install Rust 1.100 or newer and the [build prerequisites](CONTRIBUTING.md#build-and-run), then clone the repository.
 
 ```sh
 git clone https://github.com/ignito-dev/gpui-fluent-ui.git
 cd gpui-fluent-ui
 ```
 
-Run either command to compile and launch the app. Markdown opens the sample document. Planner starts with a sample team.
+Run either command to compile and launch an app.
 
 ```sh
+# Markdown opens the sample document
 cargo run --locked --release -p fluent-markdown -- apps/markdown/sample.md
+
+# Planner starts with a sample team
 cargo run --locked --release -p fluent-planner
 ```
 
