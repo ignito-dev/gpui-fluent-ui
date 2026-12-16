@@ -1,0 +1,75 @@
+[package]
+name = "fluent-assets"
+description = "The Inter, Selawik and JetBrains Mono typefaces and a subset of the Fluent System Icons, embedded for GPUI. The assets of gpui-fluent-ui."
+version.workspace = true
+edition.workspace = true
+# This crate's own code is Apache-2.0. It also packages, and embeds when
+# enabled, the bundled typefaces (SIL OFL 1.1) and the Fluent System Icons
+# (MIT): `assets/LICENSES.md` says which file is under which.
+license = "Apache-2.0 AND OFL-1.1 AND MIT"
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/fluent-assets"
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = [
+    "/src/**/*.rs",
+    "/tests/*.rs",
+    "/data/fonts/**/*.deflate",
+    "/data/icons.bin",
+    "/assets/fonts/**/LICENSE.txt",
+    "/assets/LICENSES.md",
+    "/README.md",
+    "/LICENSE",
+]
+
+# docs.rs builds with the default features unless told otherwise.
+[package.metadata.docs.rs]
+features = ["all-icons", "bundled-mono-font"]
+
+[features]
+# The bundled Inter and Selawik typefaces (~1.1 MB deflated, ~2.5 MB raw, plus
+# their SIL OFL 1.1 notices). Turn it off with `default-features = false`
+# to omit the fonts and use each platform's system UI font instead.
+default = ["bundled-fonts"]
+# Embed the Inter and Selawik typefaces and their SIL OFL 1.1 licence texts in
+# `Assets`, and register them through `load_fonts` / `load_fonts_for`. On by
+# default; when off, no UI font or UI font licence file is embedded and UI font
+# loading is a no-op.
+bundled-fonts = []
+# Embed the JetBrains Mono typeface (Regular and Bold, ~265 KB deflated, ~545 KB
+# raw) and its SIL OFL 1.1 licence text in `Assets`, and register it alongside
+# the UI fonts in `load_fonts` / `load_fonts_for`. Off by default; when off, no
+# monospace font or licence file is embedded.
+bundled-mono-font = []
+# Every Fluent System Icon, 22,143 of them, served beside the bundled subset
+# and named by `FluentIcon`. Off by default in both this crate and
+# `gpui-fluent-ui` (opt-in via `features = ["all-icons"]`): it adds about 3 MB
+# to a binary, and the crate that carries them is downloaded only when it is on.
+all-icons = ["dep:fluent-icons"]
+
+[dependencies]
+gpui-kit.workspace = true
+fluent-icons = { workspace = true, optional = true }
+anyhow = "1"
+# Inflates the pre-compressed raw-DEFLATE font and icon blobs. The exact
+# version GPUI (via flate2) and `fluent-icons` already resolve, so this adds
+# zero extra crates to a build.
+miniz_oxide = "0.9.1"
+
+[dev-dependencies]
+# Same source and version as the normal dependency, plus the test harness.
+gpui-kit = { workspace = true, features = ["test-support"] }
+# The weights Fluent names, which `tests/font_weights.rs` resolves per family.
+fluent-tokens.workspace = true
+
+# Runs on the main thread, which GPUI's macOS platform requires; see the file.
+[[test]]
+name = "font_weights"
+path = "tests/font_weights.rs"
+harness = false
+
+[lints.cargo]
+redundant_homepage = "allow"

@@ -1,0 +1,11 @@
+[package]
+name = "minimal-gpui-kit"
+description = "Bare GPUI Kit probe app used by tools/bench to measure baseline binary size."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+gpui-kit.workspace = true

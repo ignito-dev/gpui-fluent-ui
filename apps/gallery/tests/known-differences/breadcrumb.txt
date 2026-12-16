@@ -1,0 +1,180 @@
+# Known differences of Breadcrumb from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# A small breadcrumb is a pixel and a half wider than Chromium's: 129px where
+# the reference has 127.52px. It holds two labels, and GPUI rounds the width
+# of each text up to a whole pixel before laying it out (gpui-pre 0.3.16
+# `src/elements/text.rs:772`): "Files" in 12px type is 26.23px and laid out
+# at 27, and "Reports" in 12px semibold is 45.28px and laid out at 46. Each
+# label is checked on its own against `TEXT_WIDTH_CEILING`, and passes; the
+# breadcrumb and its list carry both roundings, 0.77 + 0.72px. At the medium
+# and large tiers the two add up to less than a pixel and pass. A label's
+# width is the text system's, so the component has nothing to set.
+dark breadcrumb/small/arrow/ancestor/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/ancestor/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/arrow/current/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/ancestor/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/tab/current/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/ancestor/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/arrow/current/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/ancestor/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/tab/current/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/ancestor/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/arrow/current/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/ancestor/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/disabled list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/disabled width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/focus list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/focus width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/hover list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/hover width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/pressed list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/pressed width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/rest list.width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/tab/current/rest width  # two labels, each rounded up to a whole pixel by GPUI: 26.23 to 27 and 45.28 to 46px (gpui-pre 0.3.16 src/elements/text.rs:772)
+
+# The chevron of a small breadcrumb whose current page is pressed peaks at
+# 216 where the reference's peaks at 190 (dark) and 208 against 178 (high
+# contrast): further apart than `HAIRLINE_COVERAGE` allows. That case sat at a
+# fractional x on the reference page, with its chevron's box at x=503.45, so
+# Chromium spread the glyph's 1px diagonal over two columns about evenly and
+# no pixel of it is covered more than half. GPUI puts every box on whole
+# pixels (gpui-pre 0.3.16 `src/taffy.rs:665`, `round_half_toward_zero`), so
+# the chevron is drawn the same way in every case, and the Linux renderer
+# makes a mono sprite heavier still (gpui-pre-wgpu 0.3.16
+# `src/shaders.wgsl:1402`). The other cases of the same breadcrumb, at x .23,
+# .36, .82 and .98, pass.
+dark breadcrumb/small/tab/current/pressed divider.color os=linux  # the reference's chevron sat at x=503.45 and spread over two columns; GPUI snaps it to whole pixels (gpui-pre 0.3.16 src/taffy.rs:665) and the Linux renderer draws it heavier (gpui-pre-wgpu 0.3.16 src/shaders.wgsl:1402)
+high-contrast breadcrumb/small/tab/current/pressed divider.color os=linux  # the reference's chevron sat at x=503.45 and spread over two columns; GPUI snaps it to whole pixels (gpui-pre 0.3.16 src/taffy.rs:665) and the Linux renderer draws it heavier (gpui-pre-wgpu 0.3.16 src/shaders.wgsl:1402)
+
+# A long path is as many pixels wider than Chromium's as its three labels
+# round up: GPUI lays each text out at its width rounded up to a whole pixel.
+# Each label passes against `TEXT_WIDTH_CEILING` on its own; the path and its
+# list carry the three together, more than a pixel at the small and large
+# tiers, and the small path's current page, after two of them, is placed
+# 1.44px further on. The cut ancestor's tooltip is centred on that ancestor,
+# 0.28px wider for the same reason, on whole pixels, so its trigger is 0.61px
+# from where the browser puts it. A label's width is the text system's, so
+# the component has nothing to set.
+dark breadcrumb/large/truncated/rest list.width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/large/truncated/rest width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/medium/tooltip/above trigger.width  # the cut label is laid out at its width rounded up to a whole pixel by GPUI (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/medium/tooltip/above trigger.x  # the tooltip is centred on a trigger 0.28px wider, whose label GPUI rounds up, and on whole pixels (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/truncated/rest current.x  # after two labels, each rounded up to a whole pixel by GPUI, 1.44px together (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/truncated/rest list.width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+dark breadcrumb/small/truncated/rest width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/large/truncated/rest list.width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/large/truncated/rest width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/medium/tooltip/above trigger.width  # the cut label is laid out at its width rounded up to a whole pixel by GPUI (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/medium/tooltip/above trigger.x  # the tooltip is centred on a trigger 0.28px wider, whose label GPUI rounds up, and on whole pixels (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/truncated/rest current.x  # after two labels, each rounded up to a whole pixel by GPUI, 1.44px together (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/truncated/rest list.width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+high-contrast breadcrumb/small/truncated/rest width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/large/truncated/rest list.width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/large/truncated/rest width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/medium/tooltip/above trigger.width  # the cut label is laid out at its width rounded up to a whole pixel by GPUI (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/medium/tooltip/above trigger.x  # the tooltip is centred on a trigger 0.28px wider, whose label GPUI rounds up, and on whole pixels (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/truncated/rest current.x  # after two labels, each rounded up to a whole pixel by GPUI, 1.44px together (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/truncated/rest list.width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)
+light breadcrumb/small/truncated/rest width  # three labels, each rounded up to a whole pixel by GPUI, 1.8px together at small and 1.77px at large (gpui-pre 0.3.16 src/elements/text.rs:772)

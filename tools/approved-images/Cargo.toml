@@ -1,0 +1,25 @@
+[package]
+name = "fluent-approved-tool"
+description = "Fluent 2 for GPUI: verify, compare and approve the approved-image atlases, off the rendering host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Tooling of this repository, not something to install from a registry.
+publish = false
+
+[[bin]]
+name = "fluent-approved-tool"
+path = "src/main.rs"
+
+[dependencies]
+fluent-atlas = { path = "../../crates/fluent-atlas" }
+anyhow = "1"
+# The command line. No derive: clap_derive is not in the workspace's lock.
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context"] }
+# The version GPUI resolves, for the pixel types a capture is.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Verifying, comparing and approving hundreds of atlases at once.
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

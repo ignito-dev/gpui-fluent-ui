@@ -1,0 +1,25 @@
+# Known differences of Avatar from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# An inactive avatar's text is a pixel or two higher in its ink box at 16
+# and 20. Fluent lays the initials out at full size and scales the avatar by
+# seven eighths with a transform, so the glyphs are drawn at a fraction of a
+# pixel: the baseline of the 16px avatar's initial is at 10.18px. GPUI has
+# no transform for laid-out elements, so the component lays the avatar out
+# at its scaled size, and GPUI then puts each glyph's origin on a whole
+# pixel row (gpui-pre 0.3.16 `src/text_system.rs:55`, `SUBPIXEL_VARIANTS_Y =
+# 1`, applied in `src/window.rs:5618`): the baseline is at 10. The top row
+# of the capital is then most of a pixel's coverage in GPUI and a faint one
+# in Chromium, under the third of the peak an ink box is drawn at, and the
+# box's top differs by two rows though the glyph is a quarter of a pixel
+# higher. At the other sizes the scaled baseline rounds within the
+# tolerance.
+dark avatar/activity/inactive/16 initials.ink  # glyph baseline put on a whole pixel (text_system.rs:55, window.rs:5618) where Chromium draws the scaled text at a fraction of one
+dark avatar/activity/inactive/20 initials.ink  # glyph baseline put on a whole pixel (text_system.rs:55, window.rs:5618) where Chromium draws the scaled text at a fraction of one
+high-contrast avatar/activity/inactive/16 initials.ink  # glyph baseline put on a whole pixel (text_system.rs:55, window.rs:5618) where Chromium draws the scaled text at a fraction of one
+high-contrast avatar/activity/inactive/20 initials.ink  # glyph baseline put on a whole pixel (text_system.rs:55, window.rs:5618) where Chromium draws the scaled text at a fraction of one
+light avatar/activity/inactive/16 initials.ink  # glyph baseline put on a whole pixel (text_system.rs:55, window.rs:5618) where Chromium draws the scaled text at a fraction of one
+light avatar/activity/inactive/20 initials.ink  # glyph baseline put on a whole pixel (text_system.rs:55, window.rs:5618) where Chromium draws the scaled text at a fraction of one

@@ -1,0 +1,591 @@
+//! UI integration tests for [`fluent_components::Select`].
+//!
+//! A Select is Fluent's frame over the Dropdown's list: Base's `Select`
+//! gives the frame its role, its expanded state, the keys that open and
+//! dismiss it and focus returning to it, and the list is the Dropdown's.
+//! These tests go through what is the Select's own: one value that is always
+//! shown, a change reported only when the value would change, its width, and
+//! the frame's role, name and value.
+
+mod common;
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use common::{SMALL_WINDOW, mount, on};
+use fluent_components::select::part;
+use fluent_components::{
+    DropdownState, Field, FieldValidationState, FluentSize, InputAppearance, ListboxGroup,
+    ListboxOption, Select, Sizable as _,
+};
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestAppContext, Window, div, px,
+};
+
+/// The select's id: its bordered control, Base's `Select`, is observed
+/// under it, and is the select's accessibility node.
+const ID: &str = "colour";
+
+struct Mounted {
+    window: AnyWindowHandle,
+    state: Entity<DropdownState>,
+    /// What the select has chosen: written by its `on_change`.
+    chosen: Rc<RefCell<Option<SharedString>>>,
+    /// How many times `on_change` was called.
+    changes: Rc<Cell<usize>>,
+}
+
+fn options() -> Vec<ListboxOption> {
+    vec![
+        ListboxOption::new("red", "Red"),
+        ListboxOption::new("green", "Green"),
+        ListboxOption::new("blue", "Blue"),
+        ListboxOption::new("violet", "Violet").disabled(true),
+    ]
+}
+
+/// Mounts a select of four colours, the last disabled, configured by
+/// `configure`, with `chosen` chosen.
+fn mount_select(
+    cx: &mut TestAppContext,
+    chosen: Option<&str>,
+    configure: impl Fn(Select) -> Select + 'static,
+) -> Mounted {
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let chosen = Rc::new(RefCell::new(chosen.map(SharedString::from)));
+    let changes = Rc::new(Cell::new(0));
+    let window = mount(cx, SMALL_WINDOW, {
+        let state = state.clone();
+        let chosen = chosen.clone();
+        let changes = changes.clone();
+        move |window, cx| {
+            let entity = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let write = chosen.clone();
+            let changes = changes.clone();
+            let select = Select::new(ID, &entity)
+                .options(options())
+                .accessibility_label("Colour")
+                .on_change(move |value, _, _| {
+                    *write.borrow_mut() = Some(value.clone());
+                    changes.set(changes.get() + 1);
+                });
+            let select = match chosen.borrow().clone() {
+                Some(value) => select.selected_value(value),
+                None => select,
+            };
+            vec![
+                configure(select).into_any_element(),
+                // Somewhere else to press, clear of where the list hangs.
+                div()
+                    .id("elsewhere")
+                    .test_support()
+                    .ml(px(400.))
+                    .size(px(40.))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let state = state.borrow().clone().expect("the select has rendered");
+    Mounted {
+        window,
+        state,
+        chosen,
+        changes,
+    }
+}
+
+fn is_open(mounted: &Mounted, cx: &App) -> bool {
+    mounted.state.read(cx).is_open()
+}
+
+fn active(mounted: &Mounted, cx: &App) -> Option<String> {
+    mounted
+        .state
+        .read(cx)
+        .active()
+        .map(|value| value.to_string())
+}
+
+fn chosen(mounted: &Mounted) -> Option<String> {
+    mounted
+        .chosen
+        .borrow()
+        .as_ref()
+        .map(|value| value.to_string())
+}
+
+fn focused(mounted: &Mounted, window: &Window, cx: &App) -> bool {
+    mounted.state.read(cx).focus_handle(cx).is_focused(window)
+}
+
+/// Presses a key and draws the frame after it.
+fn press(window: &mut Window, key: &str, cx: &mut App) {
+    window.press(key, cx);
+    window.render_frame(cx);
+}
+
+// -- Pointer ------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn clicking_opens_the_list_and_choosing_closes_it(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("red"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        assert!(window.try_find(part::LISTBOX).is_none());
+        window.click(ID, cx);
+        window.render_frame(cx);
+        assert!(is_open(&mounted, cx));
+        assert!(focused(&mounted, window, cx));
+        window.click("blue", cx);
+        window.render_frame(cx);
+        assert_eq!(chosen(&mounted).as_deref(), Some("blue"));
+        assert!(!is_open(&mounted, cx));
+        assert!(focused(&mounted, window, cx));
+    });
+}
+
+#[gpui_kit::test]
+fn choosing_the_value_shown_reports_no_change(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("green"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        window.click(ID, cx);
+        window.render_frame(cx);
+        window.click("green", cx);
+        window.render_frame(cx);
+        assert!(!is_open(&mounted, cx));
+    });
+    assert_eq!(mounted.changes.get(), 0);
+}
+
+#[gpui_kit::test]
+fn a_disabled_option_cannot_be_chosen(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("red"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        window.click(ID, cx);
+        window.render_frame(cx);
+        window.click("violet", cx);
+        window.render_frame(cx);
+        assert!(is_open(&mounted, cx));
+    });
+    assert_eq!(mounted.changes.get(), 0);
+}
+
+#[gpui_kit::test]
+fn a_press_outside_closes_the_list(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, None, |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        window.click(ID, cx);
+        window.render_frame(cx);
+        assert!(is_open(&mounted, cx));
+        window.click("elsewhere", cx);
+        window.render_frame(cx);
+        assert!(!is_open(&mounted, cx));
+    });
+}
+
+#[gpui_kit::test]
+fn a_click_does_not_reach_a_clickable_parent(cx: &mut TestAppContext) {
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let reached = Rc::new(Cell::new(0));
+    let window = mount(cx, SMALL_WINDOW, {
+        let (state, reached) = (state.clone(), reached.clone());
+        move |window, cx| {
+            let entity = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let reached = reached.clone();
+            vec![
+                div()
+                    .id("row")
+                    .on_click(move |_, _, _| reached.set(reached.get() + 1))
+                    .child(Select::new(ID, &entity).options(options()))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let state = state.borrow().clone().expect("the select has rendered");
+
+    on(cx, window, |window, cx| {
+        window.click(ID, cx);
+        window.render_frame(cx);
+        assert!(state.read(cx).is_open());
+    });
+    assert_eq!(reached.get(), 0);
+}
+
+// -- Keyboard -----------------------------------------------------------------
+
+#[gpui_kit::test]
+fn down_opens_the_list_on_the_value_and_enter_chooses(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("green"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        assert!(focused(&mounted, window, cx));
+        press(window, "down", cx);
+        assert!(is_open(&mounted, cx));
+        assert_eq!(active(&mounted, cx).as_deref(), Some("green"));
+        press(window, "down", cx);
+        assert_eq!(active(&mounted, cx).as_deref(), Some("blue"));
+        press(window, "enter", cx);
+        assert_eq!(chosen(&mounted).as_deref(), Some("blue"));
+        assert!(!is_open(&mounted, cx));
+        assert!(focused(&mounted, window, cx));
+    });
+}
+
+#[gpui_kit::test]
+fn home_end_and_escape_work_in_the_open_list(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("green"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        press(window, "end", cx);
+        assert_eq!(active(&mounted, cx).as_deref(), Some("violet"));
+        press(window, "home", cx);
+        assert_eq!(active(&mounted, cx).as_deref(), Some("red"));
+        press(window, "escape", cx);
+        assert!(!is_open(&mounted, cx));
+        assert!(focused(&mounted, window, cx));
+    });
+    assert_eq!(mounted.changes.get(), 0);
+}
+
+#[gpui_kit::test]
+fn typing_opens_the_list_on_the_option_it_starts(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("red"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "b", cx);
+        assert!(is_open(&mounted, cx));
+        assert_eq!(active(&mounted, cx).as_deref(), Some("blue"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_disabled_select_does_not_open_or_take_focus(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("red"), |select| select.disabled(true));
+
+    on(cx, mounted.window, |window, cx| {
+        window.click(ID, cx);
+        window.render_frame(cx);
+        assert!(!is_open(&mounted, cx));
+        press(window, "tab", cx);
+        assert!(!focused(&mounted, window, cx));
+        press(window, "down", cx);
+        assert!(!is_open(&mounted, cx));
+        assert_eq!(window.find(ID).disabled(), Some(true));
+    });
+}
+
+// Each select's node carries the select's own id, so two selects with the
+// same name, one disabled, are told apart by what made them: the audit
+// matches a node to the element it came from by that id.
+#[gpui_kit::test]
+fn each_select_s_node_carries_its_own_id(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |window, cx| {
+        [("enabled", false), ("disabled", true)]
+            .map(|(id, disabled)| {
+                let state = cx.new(|cx| DropdownState::new(window, cx));
+                Select::new(id, &state)
+                    .options(options())
+                    .accessibility_label("Colour")
+                    .disabled(disabled)
+                    .into_any_element()
+            })
+            .into()
+    });
+
+    on(cx, window, |window, _| {
+        let nodes = window.find_all_by_role(Role::ComboBox);
+        assert_eq!(nodes.len(), 2);
+        for (id, disabled) in [("enabled", false), ("disabled", true)] {
+            let node = window.find(id);
+            assert_eq!(node.role(), Some(Role::ComboBox), "{id}");
+            assert_eq!(node.label(), Some("Colour"), "{id}");
+            assert_eq!(node.disabled() == Some(true), disabled, "{id}");
+        }
+    });
+}
+
+// -- What it shows --------------------------------------------------------------
+
+#[gpui_kit::test]
+fn without_a_value_it_shows_its_first_option(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, None, |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        assert_eq!(window.find(ID).value(), Some("Red"));
+        // The list opens on it too, as on a chosen value.
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        assert_eq!(active(&mounted, cx).as_deref(), Some("red"));
+    });
+}
+
+#[gpui_kit::test]
+fn the_value_shown_skips_disabled_options_and_unknown_values(cx: &mut TestAppContext) {
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, {
+        let state = state.clone();
+        move |window, cx| {
+            let entity = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            vec![
+                Select::new(ID, &entity)
+                    .option(ListboxOption::new("none", "None").disabled(true))
+                    .options(options())
+                    .selected_value("teal")
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(ID).value(), Some("Red"));
+    });
+    let entity = state.borrow().clone().expect("the select has rendered");
+    let select = Select::new(ID, &entity)
+        .option(ListboxOption::new("none", "None").disabled(true))
+        .options(options())
+        .selected_value("teal");
+    assert_eq!(select.value().map(|value| value.as_ref()), Some("red"));
+}
+
+#[gpui_kit::test]
+fn without_a_width_it_is_as_wide_as_its_widest_option(cx: &mut TestAppContext) {
+    let narrow = mount_select(cx, Some("red"), |select| select);
+    let narrow_width = on(cx, narrow.window, |window, _| {
+        window.find(ID).bounds().size.width
+    });
+    let wide = mount_select(cx, Some("red"), |select| {
+        select.option(ListboxOption::new("long", "A much longer colour name"))
+    });
+    let wide_width = on(cx, wide.window, |window, _| {
+        window.find(ID).bounds().size.width
+    });
+    // Red is shown in both; only the widest option differs.
+    assert!(wide_width > narrow_width + px(60.));
+    // And no wider than its padding and the text: the medium select's 12px
+    // and 34px of padding inside a 1px stroke on each side.
+    assert!(narrow_width < px(100.));
+}
+
+#[gpui_kit::test]
+fn a_width_set_through_styled_is_the_frames(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("red"), |select| select.w(px(120.)));
+
+    on(cx, mounted.window, |window, cx| {
+        assert_eq!(window.find(ID).bounds().size.width, px(120.));
+        assert_eq!(window.find(part::ROOT).bounds().size.width, px(120.));
+        // The list hangs below the frame and is as wide as it would be for
+        // a Dropdown: never narrower than its own 160px.
+        window.click(ID, cx);
+        window.render_frame(cx);
+        let frame = window.find(ID).bounds();
+        let list = window.find(part::LISTBOX).bounds();
+        assert_eq!(list.size.width, px(160.));
+        assert_eq!(list.origin.x, frame.origin.x);
+        assert_eq!(list.origin.y, frame.bottom() + px(2.));
+    });
+}
+
+#[gpui_kit::test]
+fn the_sizes_are_fluents_control_heights(cx: &mut TestAppContext) {
+    for (size, height) in [
+        (FluentSize::Small, 24.),
+        (FluentSize::Medium, 32.),
+        (FluentSize::Large, 40.),
+    ] {
+        let mounted = mount_select(cx, None, move |select| select.with_size(size));
+        on(cx, mounted.window, |window, _| {
+            assert_eq!(window.find(ID).bounds().size.height, px(height));
+        });
+    }
+}
+
+// -- Accessibility --------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_frame_is_a_named_combobox_with_its_value_and_state(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("blue"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        let frame = window.find(ID);
+        assert_eq!(frame.role(), Some(Role::ComboBox));
+        assert_eq!(frame.label(), Some("Colour"));
+        assert_eq!(frame.value(), Some("Blue"));
+        assert_eq!(frame.expanded(), Some(false));
+
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        assert_eq!(window.find(ID).expanded(), Some(true));
+        let options = window.find_all_by_role(Role::ListBoxOption);
+        assert_eq!(options.len(), 4);
+    });
+}
+
+#[gpui_kit::test]
+fn groups_are_the_dropdowns(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("red"), |select| {
+        select.group(ListboxGroup::new("Greys").option(ListboxOption::new("grey", "Grey")))
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        window.click(ID, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find_all_by_role(Role::Group).len(), 1);
+        window.click("grey", cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(chosen(&mounted).as_deref(), Some("grey"));
+}
+
+#[gpui_kit::test]
+fn builders_set_what_the_readers_report(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, None, |select| select);
+
+    let select = Select::new(ID, &mounted.state);
+    assert_eq!(select.appearance(), InputAppearance::Outline);
+    assert!(!select.is_invalid());
+    assert!(!select.is_disabled());
+    assert_eq!(select.value(), None);
+    let select = select
+        .with_appearance(InputAppearance::Underline)
+        .invalid(true)
+        .disabled(true)
+        .options(options())
+        .selected_value("blue");
+    assert_eq!(select.appearance(), InputAppearance::Underline);
+    assert!(select.is_invalid());
+    assert!(select.is_disabled());
+    assert_eq!(select.value().map(|value| value.as_ref()), Some("blue"));
+}
+
+// -- In a field -------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_field_sizes_names_and_marks_a_select(cx: &mut TestAppContext) {
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, {
+        let state = state.clone();
+        move |window, cx| {
+            let entity = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            vec![
+                Field::new("field", "Colour")
+                    .with_size(FluentSize::Large)
+                    .with_validation(FieldValidationState::Error, "Choose a colour")
+                    .control(Select::new(ID, &entity).options(options()))
+                    .w(px(320.))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let frame = window.find(ID);
+        assert_eq!(frame.role(), Some(Role::ComboBox));
+        assert!(
+            frame
+                .label()
+                .is_some_and(|label| label.starts_with("Colour")),
+            "{:?}",
+            frame.label()
+        );
+        assert_eq!(window.find(ID).bounds().size.width, px(320.));
+        assert_eq!(window.find(ID).bounds().size.height, px(40.));
+    });
+}
+
+#[gpui_kit::test]
+fn rtl_mirrors_select_chevron_to_the_left_edge(cx: &mut TestAppContext) {
+    let measure = |cx: &mut TestAppContext, dir: gpui_kit::base::LayoutDirection| {
+        cx.update(|cx| gpui_kit::base::LayoutDirection::set_global(dir, cx));
+        let mounted = mount_select(cx, Some("red"), |select| select.w(px(200.)));
+        on(cx, mounted.window, |window, _| {
+            (window.find(ID).bounds(), window.find(part::ICON).bounds())
+        })
+    };
+
+    let (ltr_frame, ltr_icon) = measure(cx, gpui_kit::base::LayoutDirection::Ltr);
+    let (rtl_frame, rtl_icon) = measure(cx, gpui_kit::base::LayoutDirection::Rtl);
+
+    assert!(ltr_icon.center().x > ltr_frame.center().x);
+    assert!(
+        rtl_icon.center().x < rtl_frame.center().x,
+        "Select chevron should sit on the left edge in RTL"
+    );
+    assert_eq!(
+        ltr_frame.right() - ltr_icon.right(),
+        rtl_icon.left() - rtl_frame.left()
+    );
+}
+
+#[gpui_kit::test]
+fn closed_select_consumes_up_and_down_after_opening(cx: &mut TestAppContext) {
+    use gpui_kit::base::actions::{SelectDown, SelectUp};
+
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let leaked_up = Rc::new(Cell::new(0));
+    let leaked_down = Rc::new(Cell::new(0));
+    let window = mount(cx, SMALL_WINDOW, {
+        let (state, leaked_up, leaked_down) =
+            (state.clone(), leaked_up.clone(), leaked_down.clone());
+        move |window, cx| {
+            let entity = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let (up, down) = (leaked_up.clone(), leaked_down.clone());
+            vec![
+                div()
+                    .on_action(move |_: &SelectUp, _, _| up.set(up.get() + 1))
+                    .on_action(move |_: &SelectDown, _, _| down.set(down.get() + 1))
+                    .child(Select::new(ID, &entity).options(options()))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let entity = state.borrow().clone().expect("select rendered");
+
+    for key in ["down", "up"] {
+        on(cx, window, |window, cx| {
+            entity.focus_handle(cx).focus(window, cx);
+            window.render_frame(cx);
+            window.press(key, cx);
+            window.render_frame(cx);
+            assert!(entity.read(cx).is_open(), "{key} opens closed select");
+            window.press("escape", cx);
+            window.render_frame(cx);
+            assert!(!entity.read(cx).is_open(), "escape closes select");
+        });
+    }
+    assert_eq!(
+        (leaked_up.get(), leaked_down.get()),
+        (0, 0),
+        "opening a closed Select on Up/Down must consume the action"
+    );
+}

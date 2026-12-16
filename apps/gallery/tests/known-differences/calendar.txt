@@ -1,0 +1,25 @@
+# Known differences of Calendar from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# The chosen day in the dark theme fits a 3px corner where Fluent's is 4px.
+# Its button is a 1px #479ef5 stroke round a #cfe4fa fill, on the #292929
+# calendar, with a 4px radius; the same button in the light and high-contrast
+# themes fits 4px. GPUI covers a quad's edge pixel by the distance of the
+# pixel's centre from the edge (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:908`,
+# `saturate(antialias_threshold - outer_sdf)`), where Chromium covers it by
+# area, and draws the fill and the stroke as two quads, each covered that way
+# (gpui-pre 0.3.16 `src/style.rs:730` and `:748`). The arc's outermost pixels
+# come out lighter than Chromium's (#495f73 against #2b343c at the corner's
+# first pixel, #4ba0f5 against #5398de at its second), and against a ground
+# this much darker than the stroke that tips the fit to 3px.
+dark calendar/day/selected/rest targetButton.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/rest targetButton.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/rest targetButton.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/rest targetButton.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/focus targetButton.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/focus targetButton.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/focus targetButton.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px
+dark calendar/day/selected/focus targetButton.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: on the dark ground the corner fits 3px

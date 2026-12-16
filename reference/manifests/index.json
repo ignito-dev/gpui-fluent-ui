@@ -1,0 +1,893 @@
+{
+ "$comment": "Index of the reference contract. `phase0` is reference/manifest.json (Button, Input, Checkbox, Dialog), one file for four components. `components` is the Core tier, one manifest each, same schema. Paths are relative to reference/. Case counts are per theme.",
+ "generatedAt": "2026-12-10T23:15:41.515Z",
+ "fluentReactVersion": "9.75.3",
+ "phase0": {
+  "manifest": "manifest.json",
+  "cases": "CASES.md",
+  "measurements": "MEASUREMENTS.md",
+  "caseCount": 546,
+  "components": {
+   "button": 326,
+   "input": 107,
+   "checkbox": 87,
+   "dialog": 26
+  },
+  "themes": [
+   "light",
+   "dark",
+   "high-contrast"
+  ],
+  "textLayout": "fractional-advances"
+ },
+ "components": [
+  {
+   "id": "text",
+   "component": "Text",
+   "section": "?section=text",
+   "manifest": "manifests/text.json",
+   "cases": "cases/text.md",
+   "measurements": "measurements/text.md",
+   "caseCount": 58,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "label",
+   "component": "Label",
+   "section": "?section=label",
+   "manifest": "manifests/label.json",
+   "cases": "cases/label.md",
+   "measurements": "measurements/label.md",
+   "caseCount": 24,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "field",
+   "component": "Field",
+   "section": "?section=field",
+   "manifest": "manifests/field.json",
+   "cases": "cases/field.md",
+   "measurements": "measurements/field.md",
+   "caseCount": 62,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "link",
+   "component": "Link",
+   "section": "?section=link",
+   "manifest": "manifests/link.json",
+   "cases": "cases/link.md",
+   "measurements": "measurements/link.md",
+   "caseCount": 30,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "textarea",
+   "component": "Textarea",
+   "section": "?section=textarea",
+   "manifest": "manifests/textarea.json",
+   "cases": "cases/textarea.md",
+   "measurements": "measurements/textarea.md",
+   "caseCount": 124,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "radio",
+   "component": "Radio",
+   "section": "?section=radio",
+   "manifest": "manifests/radio.json",
+   "cases": "cases/radio.md",
+   "measurements": "measurements/radio.md",
+   "caseCount": 46,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "switch",
+   "component": "Switch",
+   "section": "?section=switch",
+   "manifest": "manifests/switch.json",
+   "cases": "cases/switch.md",
+   "measurements": "measurements/switch.md",
+   "caseCount": 93,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "slider",
+   "component": "Slider",
+   "section": "?section=slider",
+   "manifest": "manifests/slider.json",
+   "cases": "cases/slider.md",
+   "measurements": "measurements/slider.md",
+   "caseCount": 36,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "spinbutton",
+   "component": "SpinButton",
+   "section": "?section=spinbutton",
+   "manifest": "manifests/spinbutton.json",
+   "cases": "cases/spinbutton.md",
+   "measurements": "measurements/spinbutton.md",
+   "caseCount": 96,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "dropdown",
+   "component": "Dropdown",
+   "section": "?section=dropdown",
+   "manifest": "manifests/dropdown.json",
+   "cases": "cases/dropdown.md",
+   "measurements": "measurements/dropdown.md",
+   "caseCount": 149,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "combobox",
+   "component": "Combobox",
+   "section": "?section=combobox",
+   "manifest": "manifests/combobox.json",
+   "cases": "cases/combobox.md",
+   "measurements": "measurements/combobox.md",
+   "caseCount": 132,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "menu",
+   "component": "Menu",
+   "section": "?section=menu",
+   "manifest": "manifests/menu.json",
+   "cases": "cases/menu.md",
+   "measurements": "measurements/menu.md",
+   "caseCount": 66,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "tooltip",
+   "component": "Tooltip",
+   "section": "?section=tooltip",
+   "manifest": "manifests/tooltip.json",
+   "cases": "cases/tooltip.md",
+   "measurements": "measurements/tooltip.md",
+   "caseCount": 16,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "popover",
+   "component": "Popover",
+   "section": "?section=popover",
+   "manifest": "manifests/popover.json",
+   "cases": "cases/popover.md",
+   "measurements": "measurements/popover.md",
+   "caseCount": 72,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "tablist",
+   "component": "TabList",
+   "section": "?section=tablist",
+   "manifest": "manifests/tablist.json",
+   "cases": "cases/tablist.md",
+   "measurements": "measurements/tablist.md",
+   "caseCount": 370,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "divider",
+   "component": "Divider",
+   "section": "?section=divider",
+   "manifest": "manifests/divider.json",
+   "cases": "cases/divider.md",
+   "measurements": "measurements/divider.md",
+   "caseCount": 64,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "card",
+   "component": "Card",
+   "section": "?section=card",
+   "manifest": "manifests/card.json",
+   "cases": "cases/card.md",
+   "measurements": "measurements/card.md",
+   "caseCount": 92,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "avatar",
+   "component": "Avatar",
+   "section": "?section=avatar",
+   "manifest": "manifests/avatar.json",
+   "cases": "cases/avatar.md",
+   "measurements": "measurements/avatar.md",
+   "caseCount": 238,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "badge",
+   "component": "Badge",
+   "section": "?section=badge",
+   "manifest": "manifests/badge.json",
+   "cases": "cases/badge.md",
+   "measurements": "measurements/badge.md",
+   "caseCount": 602,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "spinner",
+   "component": "Spinner",
+   "section": "?section=spinner",
+   "manifest": "manifests/spinner.json",
+   "cases": "cases/spinner.md",
+   "measurements": "measurements/spinner.md",
+   "caseCount": 80,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": 375
+  },
+  {
+   "id": "progressbar",
+   "component": "ProgressBar",
+   "section": "?section=progressbar",
+   "manifest": "manifests/progressbar.json",
+   "cases": "cases/progressbar.md",
+   "measurements": "measurements/progressbar.md",
+   "caseCount": 64,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": 750
+  }
+ ],
+ "coreCaseCount": 2514,
+ "totalCaseCount": 3060,
+ "advanced": [
+  {
+   "id": "nav",
+   "component": "NavDrawer",
+   "section": "?section=nav",
+   "manifest": "manifests/nav.json",
+   "cases": "cases/nav.md",
+   "measurements": "measurements/nav.md",
+   "caseCount": 116,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "toolbar",
+   "component": "Toolbar",
+   "section": "?section=toolbar",
+   "manifest": "manifests/toolbar.json",
+   "cases": "cases/toolbar.md",
+   "measurements": "measurements/toolbar.md",
+   "caseCount": 460,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "breadcrumb",
+   "component": "Breadcrumb",
+   "section": "?section=breadcrumb",
+   "manifest": "manifests/breadcrumb.json",
+   "cases": "cases/breadcrumb.md",
+   "measurements": "measurements/breadcrumb.md",
+   "caseCount": 68,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "accordion",
+   "component": "Accordion",
+   "section": "?section=accordion",
+   "manifest": "manifests/accordion.json",
+   "cases": "cases/accordion.md",
+   "measurements": "measurements/accordion.md",
+   "caseCount": 168,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "tree",
+   "component": "Tree",
+   "section": "?section=tree",
+   "manifest": "manifests/tree.json",
+   "cases": "cases/tree.md",
+   "measurements": "measurements/tree.md",
+   "caseCount": 391,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "datagrid",
+   "component": "DataGrid",
+   "section": "?section=datagrid",
+   "manifest": "manifests/datagrid.json",
+   "cases": "cases/datagrid.md",
+   "measurements": "measurements/datagrid.md",
+   "caseCount": 258,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "list",
+   "component": "List",
+   "section": "?section=list",
+   "manifest": "manifests/list.json",
+   "cases": "cases/list.md",
+   "measurements": "measurements/list.md",
+   "caseCount": 48,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "drawer",
+   "component": "Drawer",
+   "section": "?section=drawer",
+   "manifest": "manifests/drawer.json",
+   "cases": "cases/drawer.md",
+   "measurements": "measurements/drawer.md",
+   "caseCount": 55,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "toast",
+   "component": "Toast",
+   "section": "?section=toast",
+   "manifest": "manifests/toast.json",
+   "cases": "cases/toast.md",
+   "measurements": "measurements/toast.md",
+   "caseCount": 82,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "messagebar",
+   "component": "MessageBar",
+   "section": "?section=messagebar",
+   "manifest": "manifests/messagebar.json",
+   "cases": "cases/messagebar.md",
+   "measurements": "measurements/messagebar.md",
+   "caseCount": 102,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "persona",
+   "component": "Persona",
+   "section": "?section=persona",
+   "manifest": "manifests/persona.json",
+   "cases": "cases/persona.md",
+   "measurements": "measurements/persona.md",
+   "caseCount": 252,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "tag",
+   "component": "Tag",
+   "section": "?section=tag",
+   "manifest": "manifests/tag.json",
+   "cases": "cases/tag.md",
+   "measurements": "measurements/tag.md",
+   "caseCount": 474,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "tagpicker",
+   "component": "TagPicker",
+   "section": "?section=tagpicker",
+   "manifest": "manifests/tagpicker.json",
+   "cases": "cases/tagpicker.md",
+   "measurements": "measurements/tagpicker.md",
+   "caseCount": 275,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "searchbox",
+   "component": "SearchBox",
+   "section": "?section=searchbox",
+   "manifest": "manifests/searchbox.json",
+   "cases": "cases/searchbox.md",
+   "measurements": "measurements/searchbox.md",
+   "caseCount": 360,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "datepicker",
+   "component": "DatePicker",
+   "section": "?section=datepicker",
+   "manifest": "manifests/datepicker.json",
+   "cases": "cases/datepicker.md",
+   "measurements": "measurements/datepicker.md",
+   "caseCount": 186,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "calendar",
+   "component": "Calendar",
+   "section": "?section=calendar",
+   "manifest": "manifests/calendar.json",
+   "cases": "cases/calendar.md",
+   "measurements": "measurements/calendar.md",
+   "caseCount": 58,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "skeleton",
+   "component": "Skeleton",
+   "section": "?section=skeleton",
+   "manifest": "manifests/skeleton.json",
+   "cases": "cases/skeleton.md",
+   "measurements": "measurements/skeleton.md",
+   "caseCount": 244,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": 500
+  },
+  {
+   "id": "overflow",
+   "component": "Overflow",
+   "section": "?section=overflow",
+   "manifest": "manifests/overflow.json",
+   "cases": "cases/overflow.md",
+   "measurements": "measurements/overflow.md",
+   "caseCount": 24,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "rating",
+   "component": "Rating",
+   "section": "?section=rating",
+   "manifest": "manifests/rating.json",
+   "cases": "cases/rating.md",
+   "measurements": "measurements/rating.md",
+   "caseCount": 294,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "avatargroup",
+   "component": "AvatarGroup",
+   "section": "?section=avatargroup",
+   "manifest": "manifests/avatargroup.json",
+   "cases": "cases/avatargroup.md",
+   "measurements": "measurements/avatargroup.md",
+   "caseCount": 133,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "image",
+   "component": "Image",
+   "section": "?section=image",
+   "manifest": "manifests/image.json",
+   "cases": "cases/image.md",
+   "measurements": "measurements/image.md",
+   "caseCount": 35,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "presencebadge",
+   "component": "PresenceBadge",
+   "section": "?section=presencebadge",
+   "manifest": "manifests/presencebadge.json",
+   "cases": "cases/presencebadge.md",
+   "measurements": "measurements/presencebadge.md",
+   "caseCount": 96,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "counterbadge",
+   "component": "CounterBadge",
+   "section": "?section=counterbadge",
+   "manifest": "manifests/counterbadge.json",
+   "cases": "cases/counterbadge.md",
+   "measurements": "measurements/counterbadge.md",
+   "caseCount": 66,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "infolabel",
+   "component": "InfoLabel",
+   "section": "?section=infolabel",
+   "manifest": "manifests/infolabel.json",
+   "cases": "cases/infolabel.md",
+   "measurements": "measurements/infolabel.md",
+   "caseCount": 44,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "select",
+   "component": "Select",
+   "section": "?section=select",
+   "manifest": "manifests/select.json",
+   "cases": "cases/select.md",
+   "measurements": "measurements/select.md",
+   "caseCount": 79,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "menubutton",
+   "component": "MenuButton",
+   "section": "?section=menubutton",
+   "manifest": "manifests/menubutton.json",
+   "cases": "cases/menubutton.md",
+   "measurements": "measurements/menubutton.md",
+   "caseCount": 75,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "table",
+   "component": "Table",
+   "section": "?section=table",
+   "manifest": "manifests/table.json",
+   "cases": "cases/table.md",
+   "measurements": "measurements/table.md",
+   "caseCount": 59,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "swatchpicker",
+   "component": "SwatchPicker",
+   "section": "?section=swatchpicker",
+   "manifest": "manifests/swatchpicker.json",
+   "cases": "cases/swatchpicker.md",
+   "measurements": "measurements/swatchpicker.md",
+   "caseCount": 62,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "splitbutton",
+   "component": "SplitButton",
+   "section": "?section=splitbutton",
+   "manifest": "manifests/splitbutton.json",
+   "cases": "cases/splitbutton.md",
+   "measurements": "measurements/splitbutton.md",
+   "caseCount": 92,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "compoundbutton",
+   "component": "CompoundButton",
+   "section": "?section=compoundbutton",
+   "manifest": "manifests/compoundbutton.json",
+   "cases": "cases/compoundbutton.md",
+   "measurements": "measurements/compoundbutton.md",
+   "caseCount": 59,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "teachingpopover",
+   "component": "TeachingPopover",
+   "section": "?section=teachingpopover",
+   "manifest": "manifests/teachingpopover.json",
+   "cases": "cases/teachingpopover.md",
+   "measurements": "measurements/teachingpopover.md",
+   "caseCount": 36,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "carousel",
+   "component": "Carousel",
+   "section": "?section=carousel",
+   "manifest": "manifests/carousel.json",
+   "cases": "cases/carousel.md",
+   "measurements": "measurements/carousel.md",
+   "caseCount": 47,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  },
+  {
+   "id": "colorpicker",
+   "component": "ColorPicker",
+   "section": "?section=colorpicker",
+   "manifest": "manifests/colorpicker.json",
+   "cases": "cases/colorpicker.md",
+   "measurements": "measurements/colorpicker.md",
+   "caseCount": 42,
+   "themes": [
+    "light",
+    "dark",
+    "high-contrast"
+   ],
+   "textLayout": "fractional-advances",
+   "frozenAtMs": null
+  }
+ ]
+}

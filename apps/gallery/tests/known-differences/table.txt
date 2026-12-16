@@ -1,0 +1,71 @@
+# Known differences of Table from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules. Each is marked with the
+# platforms it has been measured on: Linux and macOS, not Windows.
+
+# The truncated file name ends 10px sooner: "Budget review…" where Chromium
+# draws "Budget review f…". Chromium fits "Budget review f…" in the 116px the
+# text has to within a fraction of a pixel. GPUI keeps a grapheme only while
+# the advances before it, summed one grapheme at a time, and the ellipsis are
+# strictly narrower than the width (gpui-pre 0.3.16
+# `src/text_system/line_wrapper.rs:270`), so it cuts before the "f"; it then
+# drops the space the cut text ends with (`trim_truncation_end`, `:539`,
+# called at `:277`). The column, the cell and the layout are the same.
+light table/truncate/rest budget-file.ink os=linux  # 10px short: GPUI cuts a grapheme sooner and drops the space before the ellipsis (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:270, :277, :539)
+dark table/truncate/rest budget-file.ink os=linux  # 10px short: GPUI cuts a grapheme sooner and drops the space before the ellipsis (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:270, :277, :539)
+high-contrast table/truncate/rest budget-file.ink os=linux  # 10px short: GPUI cuts a grapheme sooner and drops the space before the ellipsis (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:270, :277, :539)
+light table/truncate/rest budget-file.ink os=macos  # 10px short: GPUI cuts a grapheme sooner and drops the space before the ellipsis (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:270, :277, :539)
+dark table/truncate/rest budget-file.ink os=macos  # 10px short: GPUI cuts a grapheme sooner and drops the space before the ellipsis (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:270, :277, :539)
+high-contrast table/truncate/rest budget-file.ink os=macos  # 10px short: GPUI cuts a grapheme sooner and drops the space before the ellipsis (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:270, :277, :539)
+
+# The descending sort glyph's most covered pixel is 0.11 of its coverage
+# lighter than Chromium's in high contrast under the pointer, where 0.10 is
+# allowed: the glyph is 0.78px further right. Chromium draws it at x 35.22,
+# where the title it follows ends; GPUI lays the title out at its width
+# rounded up to a whole pixel and paints an SVG at whole pixels
+# (`Window::paint_svg` snaps its bounds, gpui-pre 0.3.16 `src/window.rs:5792`),
+# so the glyph's 1px stem falls across the pixels differently. Black on the
+# theme's cyan is the widest span of any theme, where the gap shows; the same
+# glyph is inside the allowance in every other case, and on macOS in this
+# one.
+high-contrast table/sort/descending/hover sortIcon.color os=linux  # a hairline's coverage 0.01 past the allowance: GPUI paints the glyph at a whole pixel, 0.78px right of Chromium's (gpui-pre 0.3.16 src/window.rs:5792)
+high-contrast table/sort/descending/pressed sortIcon.color os=linux  # a hairline's coverage 0.01 past the allowance: GPUI paints the glyph at a whole pixel, 0.78px right of Chromium's (gpui-pre 0.3.16 src/window.rs:5792)
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast table/primary/hover description.color  # the description uses the row foreground on cyan
+high-contrast table/selection/radio/brand/hover budgetSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/brand/hover rowRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/brand/hover rowRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/brand/hover rowRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/brand/hover rowRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/hover budgetSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/hover rowRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/hover rowRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/hover rowRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/hover rowRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/pressed budgetSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/pressed rowRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/pressed rowRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/pressed rowRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/pressed rowRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/rest budgetSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/rest rowRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/rest rowRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/rest rowRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/neutral/rest rowRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/hover budgetSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/hover rowRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/hover rowRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/hover rowRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/hover rowRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/pressed budgetSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/pressed rowRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/pressed rowRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/pressed rowRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/radio/none/pressed rowRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast table/selection/subtle/hover otherCheckbox.strokeBottom  # the checkbox uses the row foreground on cyan
+high-contrast table/selection/subtle/hover otherCheckbox.strokeLeft  # the checkbox uses the row foreground on cyan
+high-contrast table/selection/subtle/hover otherCheckbox.strokeRight  # the checkbox uses the row foreground on cyan
+high-contrast table/selection/subtle/hover otherCheckbox.strokeTop  # the checkbox uses the row foreground on cyan

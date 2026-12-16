@@ -1,0 +1,20 @@
+# The registries hold one component per line and nothing else. Branches that
+# each add a component add a line each, and a merge keeps both: nobody has to
+# resolve a conflict between two lines that do not conflict.
+crates/fluent-components/src/registry.rs merge=union
+apps/gallery/src/pages/registry.rs merge=union
+apps/gallery/tests/reference/registry.rs merge=union
+apps/gallery/src/pages/desktop/mod.rs merge=union
+apps/gallery/tests/desktop/registry.rs merge=union
+
+# The reference page's list of sections, for the same reason: its Completion
+# tier holds one import and one name a line, added at the end.
+reference/src/sections/index.js merge=union
+
+# The facade's list of documentation pages, one page name a line.
+crates/gpui-fluent-ui/src/component_docs.rs merge=union
+
+# Raw SVGs packed into crates/fluent-assets/data/icons.bin must keep LF line
+# endings on Windows checkouts so byte comparisons and packing stay identical.
+crates/fluent-assets/assets/icons/*.svg text eol=lf
+tools/icon-subset/hand-authored/*.svg text eol=lf

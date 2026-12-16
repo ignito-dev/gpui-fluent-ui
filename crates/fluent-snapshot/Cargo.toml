@@ -1,0 +1,56 @@
+[package]
+name = "fluent-snapshot"
+description = "Fluent 2 for GPUI: the headless screenshot harness the project's visual gates are judged with."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# Approved-image atlases, pixel comparison and capture bundles: no GPUI.
+fluent-atlas = { path = "../fluent-atlas" }
+# The harness is test infrastructure: GPUI's headless context, its offscreen
+# renderer and its simulated input all sit behind `test-support`, so this crate
+# needs the feature as a normal dependency. Depend on this crate from
+# `[dev-dependencies]` only, or a release build of the application inherits it.
+gpui-kit = { workspace = true, features = ["test-support"] }
+fluent-theme = { workspace = true, default-features = true }
+fluent-assets = { workspace = true, default-features = true }
+fluent-components = { workspace = true, default-features = true }
+anyhow = "1"
+# The version GPUI resolves, so `image::RgbaImage` here is the type
+# `Window::render_to_image` returns. PNG only: nothing else is read or written.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Reads `reference/manifest.json`.
+serde_json = "1"
+
+# GPUI's platform crate has no off-screen renderer on Windows, but the
+# Direct3D 11 renderer its windows draw with can render a scene into an image
+# without presenting it. `src/direct3d.rs` gives the headless app that. The
+# renderer's crate is one GPUI Kit depends on and does not re-export, so it is
+# named here at the version GPUI Kit resolves: move the two together.
+[target.'cfg(target_os = "windows")'.dependencies]
+gpui_d3d11 = { package = "gpui_renderer_d3d11", version = "=0.3.0", features = ["test-support"] }
+# The version `gpui_d3d11` is built against, for the window handle it takes
+# and the DirectWrite rendering parameters it is given.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_DirectWrite",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The integration tests start the headless app, which macOS allows only on the
+# main thread, and the standard test harness runs every test on a thread of
+# its own. They run under `fluent_snapshot::runner` instead.
+[[test]]
+name = "states"
+path = "tests/states.rs"
+harness = false
+
+[[test]]
+name = "reference_cases"
+path = "tests/reference_cases.rs"
+harness = false

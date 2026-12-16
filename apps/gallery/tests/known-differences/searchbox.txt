@@ -1,0 +1,166 @@
+# Known differences of SearchBox from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# A disabled filled-*-shadow search box keeps Fluent's shadow2 outside a
+# transparent fill. CSS paints a box-shadow outside the border box only.
+# GPUI paints a drop shadow as the whole blurred rounded rectangle under the
+# element (gpui-pre 0.3.16 `src/window.rs:5289` paint_drop_shadows; the
+# fragments, gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120` and gpui-pre-apple
+# 0.3.16 `src/shaders.metal:597`, take the blurred
+# rect's alpha with no hole cut for the element), so through a transparent
+# fill the shadow tints the inside of the field. Without an opaque fill
+# there is nothing to hide it under, and the component cannot know the
+# colour behind it, so the disabled field is drawn without its shadow. The
+# check then finds no shadow, and reads the corners, which in the reference
+# lie over the shadow (both bottom corners, and on Background 3 in light
+# theme the top corners too, where the ambient shadow tips the lower-contrast
+# disabled stroke), as a pixel rounder or tighter. High contrast has no
+# shadow, so no line.
+
+light searchbox/filled-darker-shadow/large/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/large/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/large/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/large/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/large/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/medium/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/medium/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/medium/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/medium/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/medium/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/small/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/small/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/small/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-darker-shadow/small/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-darker-shadow/small/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/large/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/invalid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/invalid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/large/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/valid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/valid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/large/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/invalid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/invalid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/large/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/valid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/valid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/large/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/medium/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/invalid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/invalid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/medium/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/valid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/valid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/medium/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/invalid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/invalid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/medium/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/valid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/valid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/medium/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/small/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/invalid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/invalid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/small/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/valid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/valid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/small/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/invalid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/invalid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+light searchbox/filled-lighter-shadow/small/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/valid/disabled borderTopLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/valid/disabled borderTopRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+light searchbox/filled-lighter-shadow/small/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/large/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/large/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/large/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/large/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/large/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/medium/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/medium/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/medium/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/medium/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/medium/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/small/empty/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/empty/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/small/empty/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/empty/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/small/value/invalid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/value/invalid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-darker-shadow/small/value/valid/disabled borderBottomLeftRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/value/valid/disabled borderBottomRightRadius  # the corner is read over the shadow the field drops, see boxShadow
+dark searchbox/filled-darker-shadow/small/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/large/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/large/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/large/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/large/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/medium/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/medium/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/medium/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/medium/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/small/empty/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/small/empty/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/small/value/invalid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it
+dark searchbox/filled-lighter-shadow/small/value/valid/disabled boxShadow  # GPUI paints a drop shadow under the whole box (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1120`, gpui-pre-apple 0.3.16 `src/shaders.metal:597`), so on a transparent disabled fill it would show inside; the field drops it

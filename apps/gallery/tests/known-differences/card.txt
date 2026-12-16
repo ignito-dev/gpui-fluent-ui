@@ -1,0 +1,72 @@
+# Known differences of Card from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# A selected card in the light theme fits a 3px corner where Fluent's is 4px,
+# at the corners its shadow lies under: the bottom ones, and all four while
+# pressed (the deeper shadow_8). Its corner is a 1px #bdbdbd stroke over a
+# #ebebeb (or #e6e6e6) fill, and the card's radius is 4px: the top corners of
+# the same cards fit 4px. GPUI covers a quad's edge pixel by the distance of
+# the pixel's centre from the edge (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:908`,
+# `saturate(antialias_threshold - outer_sdf)`), where Chromium covers it by
+# area, and draws the fill and the stroke as two quads, each covered that way
+# (gpui-pre 0.3.16 `src/style.rs:730` and `:748`). Over the shadow the arc's
+# outermost pixels come out 4-5 levels darker than Chromium's (219 against
+# 224 at the corner's second pixel), enough to tip the fit to 3px. Drawing
+# the fill and the stroke as one quad, with the card tracking the pointer
+# itself, was tried and left these corners at 3px: the difference is in how
+# the two renderers cover a curved edge, which the component does not decide.
+light card/filled-alternative/medium/vertical/selectable-selected/hover borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/hover borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/pressed borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/pressed borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/pressed borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/pressed borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/rest borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled-alternative/medium/vertical/selectable-selected/rest borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-checkbox-selected/rest borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-checkbox-selected/rest borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-selected/hover borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-selected/hover borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-selected/pressed borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-selected/pressed borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-selected/rest borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+light card/filled/medium/vertical/selectable-selected/rest borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance and draws fill and stroke as two quads: over the shadow the corner fits 3px
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/focus headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/focus headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/focus strokeBottom  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/focus strokeLeft  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/focus strokeRight  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/focus strokeTop  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/rest headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled-alternative/medium/vertical/selectable-selected/rest headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled/medium/vertical/selectable-checkbox-selected/rest headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled/medium/vertical/selectable-checkbox-selected/rest headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/focus headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/focus headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/focus strokeBottom  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/focus strokeLeft  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/focus strokeRight  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/focus strokeTop  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/rest headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/filled/medium/vertical/selectable-selected/rest headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/focus headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/focus headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/focus strokeBottom  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/focus strokeLeft  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/focus strokeRight  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/focus strokeTop  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/rest headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/outline/medium/vertical/selectable-selected/rest headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/focus headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/focus headerText.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/focus strokeBottom  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/focus strokeLeft  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/focus strokeRight  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/focus strokeTop  # the focus stroke uses HighlightText instead of cyan on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/rest headerDescription.color  # the selected card uses HighlightText instead of white on cyan
+high-contrast card/subtle/medium/vertical/selectable-selected/rest headerText.color  # the selected card uses HighlightText instead of white on cyan

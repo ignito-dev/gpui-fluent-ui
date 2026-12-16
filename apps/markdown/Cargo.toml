@@ -1,0 +1,32 @@
+[package]
+name = "fluent-markdown"
+description = "A Notepad-style Markdown editor and viewer built with gpui-fluent-ui."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Formats accepted in Markdown. GPUI 0.3.0 still bundles its own decoders.
+default = ["png", "jpeg", "gif", "webp", "svg"]
+png = []
+jpeg = []
+gif = []
+webp = []
+svg = []
+
+[dependencies]
+gpui-fluent-ui = { workspace = true, features = ["all-components", "bundled-fonts", "all-icons"] }
+markdown = "1"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+dunce = "1"
+percent-encoding = { version = "2", default-features = false, features = ["alloc"] }
+tempfile = "3.27"
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+gpui-fluent-ui = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+fluent-snapshot = { path = "../../crates/fluent-snapshot" }

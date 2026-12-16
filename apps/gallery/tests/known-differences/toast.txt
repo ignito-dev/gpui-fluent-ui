@@ -1,0 +1,44 @@
+# Known differences of Toast from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# A tiny spinner as the title's media is drawn where Fluent draws it and as
+# large, but its ink is not Fluent's. The Toast section is captured under
+# reduced motion, where Fluent's Spinner stops its animation and paints its
+# tail as `conic-gradient(transparent 120deg, currentcolor 360deg)`
+# (`@fluentui/react-spinner` 9.75.3 `useSpinnerStyles.styles.raw.js:116`): a
+# full ring that fades in. GPUI paints no conic gradient; its only gradient
+# is linear with two stops (gpui-pre 0.3.16 `src/color.rs:865`). So the
+# library's Spinner shows, under reduced motion, the frame of its turning arc
+# a quarter of the way round (`crates/fluent-components/src/spinner.rs:173`,
+# `STILL_AT`), the frame the Spinner's own reference cases are frozen at.
+# That arc covers the lower half of the ring and its faint track does not
+# reach the ink threshold in light and high contrast, so the ink box is the
+# lower half. In dark the track does reach it and the box matches. The
+# Spinner is checked on its own page.
+high-contrast toast/default/spinner/title/rest icon.ink  # GPUI has no conic gradient (color.rs:865): the spinner's reduced-motion frame is its quarter-turn arc (spinner.rs:173), not Fluent's conic ring
+high-contrast toast/inverted/spinner/title/rest icon.ink  # GPUI has no conic gradient (color.rs:865): the spinner's reduced-motion frame is its quarter-turn arc (spinner.rs:173), not Fluent's conic ring
+light toast/default/spinner/title/rest icon.ink  # GPUI has no conic gradient (color.rs:865): the spinner's reduced-motion frame is its quarter-turn arc (spinner.rs:173), not Fluent's conic ring
+
+# In High Contrast the ProgressBar in a Toast has its track in the page
+# foreground (white) where the unforced capture has the black page. The track
+# counts as ink, so the body and progress ink boxes reach its full width
+# instead of stopping at the 40% fill.
+high-contrast toast/default/info/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/info/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/success/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/success/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/error/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/error/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/warning/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/default/warning/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/info/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/info/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/success/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/success/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/error/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/error/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/warning/progress/rest body.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page
+high-contrast toast/inverted/warning/progress/rest progress.ink  # forced colours: the white track is ink across the whole bar, where the capture has the black page

@@ -1,0 +1,113 @@
+# Splitter
+
+Two panes side by side, or one above the other, with a line between them
+that is dragged, or moved with the arrow keys, to share the room
+differently: a folder tree beside a message list, or a master list above a
+preview pane, in a window without a dock.
+
+![Two panes side by side and two one above the other, each with its line at rest](images/splitter.png)
+
+## Parts and tokens
+
+WinUI has no splitter of its own (the Community Toolkit's `GridSplitter` is
+the nearest). The resting hairline matches the Dock's divider, and hovering
+or dragging reveals a centred pill grip inside the hit band; every number
+below is asserted by `crates/fluent-components/tests/splitter.rs`.
+
+| part | state | token | px |
+| --- | --- | --- | --- |
+| line | | `strokeWidthThin` across the splitter's full length | 1 |
+| line colour | rest | `colorNeutralStroke2` | |
+| line colour | hover | `colorNeutralStroke1Hover` | |
+| line colour | pressed, dragging | `colorCompoundBrandStroke` | |
+| grip pill | hover, pressed, dragging | `strokeWidthThicker` × `spacingVerticalXXL` (or horizontal), `borderRadiusCircular`, in the line's active colour | 3 × 24 |
+| band that takes the pointer | | Base's resize handle: the line and 4px either side | 9 |
+| focus ring | focus | `strokeWidthThick` `colorStrokeFocus2`, 2px either side of the line and flush with its ends, `borderRadiusSmall` | 2 |
+| arrow key step | | `spacingHorizontalL` | 16 |
+| least pane size | | Base's default, unless `min_size` says otherwise | 100 |
+
+The part ids are `splitter::part::START` and `END` (the panes), `LINE` (the
+painted line and tab stop) and `FOCUS_INDICATOR`. Base's band is observed as
+`("resizable-handle", 0)`.
+
+## Usage
+
+```rust
+use gpui_fluent_ui::{
+    component::{Splitter, Text},
+    *,
+};
+
+struct MailLayout {
+    folder_width: Pixels,
+}
+
+impl Render for MailLayout {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            Splitter::new("views")
+                .start(Text::new("Folders"))
+                .end(Text::new("Messages"))
+                .start_size(self.folder_width)
+                .accessibility_label("Resize the folder pane")
+                .on_resize(cx.listener(|this, width: &Pixels, _, cx| {
+                    this.folder_width = *width;
+                    cx.notify();
+                })),
+        )
+    }
+}
+```
+
+## Variants
+
+| What | Builder | Values |
+| --- | --- | --- |
+| Focus | `track_focus(&FocusHandle)` | Targets the divider |
+| The panes | `start(impl IntoElement)`, `end(impl IntoElement)` | each fills its pane, clipped to it |
+| Which way | `axis(Axis)`, `vertical()` | side by side by default; `vertical()` puts the start pane on top |
+| The start pane's size | `start_size(Pixels)` | the panes share the room equally without it; updating it on a later render resizes the start pane |
+| The least size of a pane | `min_size(Pixels)` | 100px by default, applied to both panes and clamped to at most half the container |
+| The line's name | `accessibility_label(impl Into<SharedString>)` | "Resize" by default |
+| After a move | `on_resize(Fn(&Pixels, &mut Window, &mut App))` | the start pane's size, at the end of a drag, at each key, and when the container resizes |
+
+`Splitter` is `Styled`, and fills its parent. Reader: `is_vertical()`.
+
+## Keyboard and accessibility
+
+Pass a stable handle to `Splitter::track_focus(&handle)` and call
+`handle.focus(window, cx)` to move directly to the divider. This keeps
+the controls in both panes in their usual Tab order.
+
+- The line is a tab stop, announced as a splitter with the splitter's name,
+  an orientation (upright between side-by-side panes, level between stacked
+  ones), and its place as a value from 0 to 100: the start pane's share of
+  the room, in percent.
+- Left and Right (Up and Down when vertical) move it by 16px, Home and End
+  as far as the panes' least sizes let it go. Under a right-to-left layout
+  direction, a horizontal splitter places the start pane on the right edge;
+  Left and Right continue to move the divider in their visual direction
+  (Left grows the start pane, Right shrinks it), and pointer dragging
+  follows the pointer directly.
+- A press on the line does not take focus, so dragging it leaves focus in
+  the pane it was in.
+
+## Design decisions
+
+- **Quiet at rest, centred pill grip on hover and drag.** At rest the 1px
+  `colorNeutralStroke2` hairline matches the Dock's divider. Under the
+  pointer or while dragging, a centred `3px × 24px` pill grip
+  (`strokeWidthThicker` × `spacingVerticalXXL`, `borderRadiusCircular`)
+  appears symmetrically over the 1px line inside the 9px hit band, giving a
+  clear WinUI `GridSplitter`-style drag affordance without cluttering the
+  resting layout.
+- **The band is 9px, not 8.** It is Base's resize handle, 4px either side of
+  the 1px line; an even width cannot centre on a 1px line.
+- **The focus ring is flush with the splitter's ends**, 2px either side
+  across the split axis, so the line reads as a 5px bar while it has
+  keyboard focus without protruding past the splitter into adjacent
+  toolbars or status bars.
+- **The sizes live under the splitter's id.** The application is told the
+  start pane's size after each drag, key move, or container resize, and
+  updating `start_size` on a later render resizes the start pane to match;
+  saving it is the application's.

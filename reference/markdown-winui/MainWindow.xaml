@@ -1,0 +1,164 @@
+<Window
+    x:Class="MarkdownWinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Markdown">
+    <Grid x:Name="Root" Background="#262626" PreviewKeyDown="OnShortcut">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="32"/>
+        </Grid.RowDefinitions>
+        <Grid.Resources>
+            <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="MinWidth" Value="36"/>
+            </Style>
+            <Style x:Key="Status" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Foreground" Value="#D0D0D0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="12,0"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+            <Style x:Key="Divider" TargetType="Border">
+                <Setter Property="Background" Value="#404040"/>
+                <Setter Property="Width" Value="1"/>
+                <Setter Property="Height" Value="18"/>
+                <Setter Property="HorizontalAlignment" Value="Left"/>
+            </Style>
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
+            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#2C2C2C"/>
+            <x:Double x:Key="TabViewItemMinHeight">32</x:Double>
+        </Grid.Resources>
+
+        <Grid Background="#202020">
+            <TabView x:Name="Tabs" Margin="0,0,144,0" Padding="0,8,0,0"
+                     TabWidthMode="SizeToContent" CanDragTabs="False" CanReorderTabs="False" Background="Transparent"
+                     CloseButtonOverlayMode="OnPointerOver" SelectionChanged="OnTabChanged">
+                <TabView.TabStripHeader>
+                    <SymbolIcon Width="52" Margin="0,8,0,0" Symbol="Document" Foreground="#52CFEC"/>
+                </TabView.TabStripHeader>
+                <TabView.TabStripFooter>
+                    <Grid x:Name="DragRegion" Background="Transparent" MinWidth="48" Height="40"/>
+                </TabView.TabStripFooter>
+            </TabView>
+        </Grid>
+
+        <Grid Grid.Row="1" Background="#2C2C2C" Padding="6,0,10,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <MenuBar VerticalAlignment="Center" Background="Transparent">
+                <MenuBarItem Title="File" AccessKey="F">
+                    <MenuFlyoutItem Text="New tab" KeyboardAcceleratorTextOverride="Ctrl+N" Click="NewTab"/>
+                    <MenuFlyoutItem Text="Open…" KeyboardAcceleratorTextOverride="Ctrl+O" Click="Open"/>
+                    <MenuFlyoutItem Text="Save" KeyboardAcceleratorTextOverride="Ctrl+S" Click="Save"/>
+                    <MenuFlyoutItem Text="Save as…" KeyboardAcceleratorTextOverride="Ctrl+Shift+S" Click="SaveAs"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem Text="Close tab" KeyboardAcceleratorTextOverride="Ctrl+W" Click="CloseTab"/>
+                </MenuBarItem>
+                <MenuBarItem x:Name="EditMenu" Title="Edit" AccessKey="E">
+                    <MenuFlyoutItem Text="Undo" Tag="undo" KeyboardAcceleratorTextOverride="Ctrl+Z" Click="Edit"/>
+                    <MenuFlyoutItem Text="Redo" Tag="redo" KeyboardAcceleratorTextOverride="Ctrl+Y" Click="Edit"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem Text="Cut" Tag="cut" KeyboardAcceleratorTextOverride="Ctrl+X" Click="Edit"/>
+                    <MenuFlyoutItem Text="Copy" Tag="copy" KeyboardAcceleratorTextOverride="Ctrl+C" Click="Edit"/>
+                    <MenuFlyoutItem Text="Paste" Tag="paste" KeyboardAcceleratorTextOverride="Ctrl+V" Click="Edit"/>
+                    <MenuFlyoutItem Text="Select all" Tag="all" KeyboardAcceleratorTextOverride="Ctrl+A" Click="Edit"/>
+                </MenuBarItem>
+                <MenuBarItem Title="View" AccessKey="V">
+                    <MenuFlyoutItem x:Name="SwitchMode" Text="Preview" KeyboardAcceleratorTextOverride="Ctrl+Shift+V" Click="TogglePreview"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem x:Name="ZoomIn" Text="Zoom in" Tag="10" KeyboardAcceleratorTextOverride="Ctrl++" Click="Zoom"/>
+                    <MenuFlyoutItem x:Name="ZoomOut" Text="Zoom out" Tag="-10" KeyboardAcceleratorTextOverride="Ctrl+−" Click="Zoom"/>
+                    <MenuFlyoutItem Text="Reset zoom" Tag="0" KeyboardAcceleratorTextOverride="Ctrl+0" Click="Zoom"/>
+                </MenuBarItem>
+            </MenuBar>
+
+            <StackPanel x:Name="Tools" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
+                <Button Style="{StaticResource Tool}" ToolTipService.ToolTip="Heading" AutomationProperties.Name="Heading">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="H1"/>
+                        <FontIcon FontSize="10" Glyph="&#xE70D;"/>
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Normal text" Tag="plain" Click="Format"/>
+                            <MenuFlyoutItem Text="Heading 1" Tag="h1" Click="Format"/>
+                            <MenuFlyoutItem Text="Heading 2" Tag="h2" Click="Format"/>
+                            <MenuFlyoutItem Text="Heading 3" Tag="h3" Click="Format"/>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Style="{StaticResource Tool}" ToolTipService.ToolTip="List" AutomationProperties.Name="List">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE8FD;"/>
+                        <FontIcon FontSize="10" Glyph="&#xE70D;"/>
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Bulleted list" Tag="bullet" Click="Format"/>
+                            <MenuFlyoutItem Text="Numbered list" Tag="number" Click="Format"/>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Style="{StaticResource Tool}" Tag="bold" Click="Format" ToolTipService.ToolTip="Bold (Ctrl+B)" AutomationProperties.Name="Bold">
+                    <FontIcon FontSize="16" Glyph="&#xE8DD;"/>
+                </Button>
+                <Button Style="{StaticResource Tool}" Tag="italic" Click="Format" ToolTipService.ToolTip="Italic (Ctrl+I)" AutomationProperties.Name="Italic">
+                    <FontIcon FontSize="16" Glyph="&#xE8DB;"/>
+                </Button>
+                <Button Style="{StaticResource Tool}" Tag="strike" Click="Format" ToolTipService.ToolTip="Strikethrough" AutomationProperties.Name="Strikethrough">
+                    <TextBlock Text="S" TextDecorations="Strikethrough" FontSize="16"/>
+                </Button>
+                <Button Style="{StaticResource Tool}" Tag="link" Click="Format" ToolTipService.ToolTip="Link (Ctrl+K)" AutomationProperties.Name="Link">
+                    <FontIcon FontSize="16" Glyph="&#xE71B;"/>
+                </Button>
+                <Button Style="{StaticResource Tool}" Tag="code" Click="Format" ToolTipService.ToolTip="Inline code" AutomationProperties.Name="Inline code">
+                    <FontIcon FontSize="16" Glyph="&#xE943;"/>
+                </Button>
+            </StackPanel>
+            <Button Grid.Column="2" Width="104" Style="{StaticResource Tool}" Click="TogglePreview" ToolTipService.ToolTip="Toggle preview (Ctrl+Shift+V)">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="ModeIcon" FontSize="16" Glyph="&#xE890;"/>
+                    <TextBlock x:Name="ModeLabel" Text="Preview"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <Grid x:Name="Editors"/>
+            <ScrollViewer x:Name="Preview" Visibility="Collapsed" Padding="20" HorizontalScrollMode="Disabled">
+                <StackPanel x:Name="Rendered"/>
+            </ScrollViewer>
+        </Grid>
+
+        <Grid Grid.Row="3" Background="#2C2C2C" Padding="8,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="108"/>
+                <ColumnDefinition Width="130"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="64"/>
+                <ColumnDefinition Width="124"/>
+                <ColumnDefinition Width="92"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Position" Style="{StaticResource Status}"/>
+            <Border Grid.Column="1" Style="{StaticResource Divider}"/>
+            <TextBlock Grid.Column="1" x:Name="Count" Style="{StaticResource Status}"/>
+            <Border Grid.Column="2" Style="{StaticResource Divider}"/>
+            <TextBlock Grid.Column="2" x:Name="Mode" Style="{StaticResource Status}"/>
+            <Border Grid.Column="3" Style="{StaticResource Divider}"/>
+            <TextBlock Grid.Column="3" x:Name="ScaleLabel" Style="{StaticResource Status}"/>
+            <Border Grid.Column="4" Style="{StaticResource Divider}"/>
+            <TextBlock Grid.Column="4" x:Name="Endings" Style="{StaticResource Status}"/>
+            <Border Grid.Column="5" Style="{StaticResource Divider}"/>
+            <TextBlock Grid.Column="5" x:Name="EncodingLabel" Style="{StaticResource Status}"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,210 @@
+# Icon
+
+An icon is a glyph drawn as a square in a colour of the theme. Use it for a
+glyph on its own or beside text. A control that shows a glyph, such as a
+`Button`, takes the icon itself and colours it with its own states. The glyphs
+the components draw are bundled by default as `IconName`; every one of Fluent's
+22,143 icon files is opt-in through the `all-icons` feature, and custom
+application SVGs can be loaded with `Icon::from_path`.
+
+![The gallery's icon browser: tabs for every icon and the bundled ones, a search by name, size and style filters, and the first 20px regular icons, each with its name](images/icon.png)
+
+## Usage
+
+The glyphs are in the `gpui_fluent_ui::assets::Assets` source, which the
+application registers once with `with_assets` when it starts.
+
+```rust
+use gpui_fluent_ui::{
+    assets::IconName,
+    component::{Icon, Sizable},
+    prelude::FluentBuilder as _,
+    theme::ActiveFluentTheme,
+    *,
+};
+
+struct Status {
+    saved: bool,
+}
+
+impl Render for Status {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let green = cx.fluent().colors.palette_green_foreground_1;
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(Icon::new(IconName::Folder).large())
+            .child("Reports")
+            .when(self.saved, |row| {
+                row.child(Icon::new(IconName::CheckmarkCircleFilled).with_color(green))
+            })
+    }
+}
+```
+
+`Sizable` is the trait with `small()`, `medium()` and `large()`.
+`ActiveFluentTheme` is the one with `cx.fluent()`, the active theme, and
+`FluentBuilder` GPUI's own trait with `when`; `use gpui_fluent_ui::*` brings in
+none of the three.
+
+## Variants
+
+`Icon::new(IconName)` is a bundled glyph, and `Icon::from_path(path)` loads a
+custom SVG served by your application's `AssetSource`. `icon(name)` is the
+same as `Icon::new(name)`, for composing inline, and an `IconName` converts
+into an `Icon`, so a builder that takes `impl Into<Icon>` takes the name. A
+`FluentIcon` (with the opt-in `all-icons` feature) does all the same (see
+[Every icon](#every-icon)).
+
+| What | Builder | Values |
+| --- | --- | --- |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | The edge of the square: 20px small and medium (default), 24px large, the sizes controls of those tiers draw their glyphs at |
+| Exact size | `with_edge(Pixels)` | An edge length in place of the size tier's |
+| Colour | `with_color(Hsla)` | In place of the theme's primary foreground |
+
+`Icon` is `Styled`. `path()` is the asset path the icon loads.
+
+A glyph is painted in the colour set on it, never one inherited from the
+element around it. An icon inside something whose text colour changes, on
+hover for instance, has to be given that colour too.
+
+`IconName` is every bundled glyph by name: `IconName::Save`,
+`IconName::ChevronDown`. `IconName::ALL` lists them and `path()` gives a
+glyph's asset path. The glyphs are Fluent's 20px designs, or the size in the
+variant's name where Fluent draws a control from a smaller one, such as
+`ChevronDown16`, or where Fluent's examples pass a larger one for the slot
+to scale down, such as `Dismiss24` in a Drawer and `TextBold24` in a
+Toolbar. The enum is non-exhaustive: the subset grows as components
+need glyphs. Any other Fluent glyph is a `FluentIcon`.
+
+`IconPosition` says which side of a label a glyph is on, `Before` (default)
+or `After`, for a control that has both, such as
+`Button::with_icon_position`.
+
+## Every icon
+
+The opt-in `all-icons` feature adds the whole of Fluent System Icons: 22,143
+files in every size (10 to 48), style (regular, filled, light, colour) and
+language or direction variant, from the `fluent-icons` crate:
+
+```toml
+gpui-fluent-ui = { version = "…", features = ["all-icons"] }
+```
+
+Each is a constant of `gpui_fluent_ui::assets::FluentIcon`, named after its
+upstream file: `people_team_20_regular.svg` is
+`FluentIcon::PEOPLE_TEAM_20_REGULAR`, so an icon that does not exist does not
+compile. `Icon::new` and every builder that takes `impl Into<Icon>` take one
+as they take an `IconName`; both are `IconAsset`s.
+
+```rust
+# #[cfg(feature = "all-icons")] {
+use gpui_fluent_ui::{
+    assets::{FluentIcon, IconAsset as _, IconSize, IconStyle},
+    component::{Button, Icon},
+    *,
+};
+
+fn team() -> Button {
+    Button::new("team")
+        .icon(FluentIcon::PEOPLE_TEAM_20_REGULAR)
+        .label("Team")
+}
+
+fn rocket() -> Icon {
+    Icon::new(FluentIcon::ROCKET_24_FILLED)
+}
+
+// A colour icon carries its own colours, which an `Icon` does not paint:
+// draw it as an image.
+fn alert() -> Img {
+    img(FluentIcon::ALERT_24_COLOR.path())
+}
+
+// The same glyph at another size or style, where Fluent draws one, and a
+// lookup by name for a name that comes from data.
+assert_eq!(
+    FluentIcon::PEOPLE_TEAM_20_REGULAR.with_style(IconStyle::Filled),
+    Some(FluentIcon::PEOPLE_TEAM_20_FILLED)
+);
+assert_eq!(
+    FluentIcon::find("people_team", IconSize::Size24, IconStyle::Regular),
+    Some(FluentIcon::PEOPLE_TEAM_24_REGULAR)
+);
+# }
+```
+
+Enabling `all-icons` adds about 3 MB to a binary: the SVGs are packed,
+compressed, and inflated a few at a time as they are drawn. It is off by
+default so applications that need only `IconName` (or their own SVGs via
+`Icon::from_path`) neither download nor build `fluent-icons`.
+
+The gallery's Iconography page searches the whole set and copies the code
+for any icon.
+
+## Custom SVG icons
+
+To draw an application-specific SVG without enabling `all-icons`, construct an
+`Icon` with `Icon::from_path(path)` and serve that path from a composite
+`AssetSource` that delegates everything else to `gpui_fluent_ui::assets::Assets`.
+Any control that takes `impl Into<Icon>` — `Button`, `MenuItem`, `StatusItem`,
+`DocumentTab`, `PaletteItem`, `TagPickerOption`, `DockPanel` and the rest —
+accepts it directly.
+
+```rust
+use std::borrow::Cow;
+
+use gpui_fluent_ui::{
+    AssetSource, Result, SharedString,
+    assets::Assets,
+    component::{Button, Icon},
+};
+
+struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == "app-icons/custom.svg" {
+            return Ok(Some(Cow::Borrowed(
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>"#,
+            )));
+        }
+        Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut entries = Assets.list(path)?;
+        if "app-icons/custom.svg".starts_with(path) {
+            entries.push("app-icons/custom.svg".into());
+        }
+        Ok(entries)
+    }
+}
+
+let custom = Icon::from_path("app-icons/custom.svg");
+assert_eq!(custom.path(), "app-icons/custom.svg");
+
+let button = Button::new("custom")
+    .icon(Icon::from_path("app-icons/custom.svg"))
+    .label("Custom");
+```
+
+## Keyboard and accessibility
+
+An icon has no role and no name, takes no focus and answers no key: it is
+decoration. What it means has to be said in words. An icon beside a label
+needs nothing more. A control that shows only a glyph needs an
+`accessibility_label`, as an icon-only `Button` does.
+
+## High Contrast on rows
+
+A glyph without its own colour uses the foreground of a highlighted row. See
+[drawing custom content](../high-contrast-rows.md) for nested SVGs.
+
+## Differences from Fluent UI React
+
+Fluent UI React takes its icons from `@fluentui/react-icons`, one component
+for each glyph, size and style. Here the bundled subset is one enum,
+`IconName`, the full set one constant a file on `FluentIcon`, and both are
+drawn by one element, `Icon`.

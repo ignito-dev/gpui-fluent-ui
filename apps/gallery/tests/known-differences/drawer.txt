@@ -1,0 +1,50 @@
+# Known differences of Drawer from the Fluent UI React v9 reference.
+# See README.md in this directory for the rules.
+#
+# In High Contrast the black shadow cannot separate a bottom overlay from
+# the black page. Drawer uses the same white colorTransparentStroke as the
+# side drawers. The border takes 1px inside the surface, so the header moves
+# down and the body ends at the same footer. See reference/measurements/drawer.md.
+
+high-contrast drawer/overlay/alert/bottom/small/open body.height  # the top border takes 1px from the flexible body, keeping the footer fixed
+high-contrast drawer/overlay/alert/bottom/small/open body.y  # the header moves down 1px for the visible top border and the body follows
+high-contrast drawer/overlay/alert/bottom/small/open close.y  # the close button moves with the header below the 1px top border
+high-contrast drawer/overlay/alert/bottom/small/open header.y  # the header starts below the visible 1px top border
+high-contrast drawer/overlay/alert/bottom/small/open heading.y  # the heading moves with the header below the 1px top border
+high-contrast drawer/overlay/alert/bottom/small/open strokeTop  # the white top border separates the drawer where the black shadow disappears on black
+high-contrast drawer/overlay/alert/bottom/small/open title.y  # the title row moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/full/open body.height  # the top border takes 1px from the flexible body, keeping the footer fixed
+high-contrast drawer/overlay/modal/bottom/full/open body.y  # the header moves down 1px for the visible top border and the body follows
+high-contrast drawer/overlay/modal/bottom/full/open close.y  # the close button moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/full/open header.y  # the header starts below the visible 1px top border
+high-contrast drawer/overlay/modal/bottom/full/open heading.y  # the heading moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/full/open strokeTop  # the white top border separates the drawer where the black shadow disappears on black
+high-contrast drawer/overlay/modal/bottom/full/open title.y  # the title row moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/large/open body.height  # the top border takes 1px from the flexible body, keeping the footer fixed
+high-contrast drawer/overlay/modal/bottom/large/open body.y  # the header moves down 1px for the visible top border and the body follows
+high-contrast drawer/overlay/modal/bottom/large/open close.y  # the close button moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/large/open header.y  # the header starts below the visible 1px top border
+high-contrast drawer/overlay/modal/bottom/large/open heading.y  # the heading moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/large/open strokeTop  # the white top border separates the drawer where the black shadow disappears on black
+high-contrast drawer/overlay/modal/bottom/large/open title.y  # the title row moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/medium/open body.height  # the top border takes 1px from the flexible body, keeping the footer fixed
+high-contrast drawer/overlay/modal/bottom/medium/open body.y  # the header moves down 1px for the visible top border and the body follows
+high-contrast drawer/overlay/modal/bottom/medium/open close.y  # the close button moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/medium/open header.y  # the header starts below the visible 1px top border
+high-contrast drawer/overlay/modal/bottom/medium/open heading.y  # the heading moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/medium/open strokeTop  # the white top border separates the drawer where the black shadow disappears on black
+high-contrast drawer/overlay/modal/bottom/medium/open title.y  # the title row moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/small/open body.height  # the top border takes 1px from the flexible body, keeping the footer fixed
+high-contrast drawer/overlay/modal/bottom/small/open body.y  # the header moves down 1px for the visible top border and the body follows
+high-contrast drawer/overlay/modal/bottom/small/open close.y  # the close button moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/small/open header.y  # the header starts below the visible 1px top border
+high-contrast drawer/overlay/modal/bottom/small/open heading.y  # the heading moves with the header below the 1px top border
+high-contrast drawer/overlay/modal/bottom/small/open strokeTop  # the white top border separates the drawer where the black shadow disappears on black
+high-contrast drawer/overlay/modal/bottom/small/open title.y  # the title row moves with the header below the 1px top border
+high-contrast drawer/overlay/non-modal/bottom/small/open body.height  # the top border takes 1px from the flexible body, keeping the footer fixed
+high-contrast drawer/overlay/non-modal/bottom/small/open body.y  # the header moves down 1px for the visible top border and the body follows
+high-contrast drawer/overlay/non-modal/bottom/small/open close.y  # the close button moves with the header below the 1px top border
+high-contrast drawer/overlay/non-modal/bottom/small/open header.y  # the header starts below the visible 1px top border
+high-contrast drawer/overlay/non-modal/bottom/small/open heading.y  # the heading moves with the header below the 1px top border
+high-contrast drawer/overlay/non-modal/bottom/small/open strokeTop  # the white top border separates the drawer where the black shadow disappears on black
+high-contrast drawer/overlay/non-modal/bottom/small/open title.y  # the title row moves with the header below the 1px top border

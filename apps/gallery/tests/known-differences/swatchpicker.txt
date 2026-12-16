@@ -1,0 +1,21 @@
+# Known differences of SwatchPicker from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# On Linux GPUI mixes a two-stop gradient's colours in the wrong space. Its
+# wgpu shader takes the stops from `hsla_to_rgba`, which gives sRGB values
+# (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:260-291`), treats them as linear
+# and encodes them once more before it mixes (`prepare_background`,
+# `:411-413`), then decodes the mix (`:477-481`) into an `Unorm` target
+# (`src/wgpu_context.rs:285`). So each channel runs as a 2.4 power across
+# the swatch where CSS runs it in a straight line: the stops themselves are
+# right, and the middle of the gradient leans towards the darker stop, by up
+# to 70 levels. The Metal shader mixes the sRGB values as CSS does
+# (gpui-pre-apple 0.3.16 `src/shaders.metal:1236-1304`), and the case
+# matches the reference on macOS. The gradient is the application's
+# `Background`, which the picker cannot read back to draw another way.
+light swatchpicker/variant/gradient gradient os=linux  # GPUI's wgpu shader mixes a gradient's sRGB stops as if they were linear (shaders.wgsl:411)
+dark swatchpicker/variant/gradient gradient os=linux  # GPUI's wgpu shader mixes a gradient's sRGB stops as if they were linear (shaders.wgsl:411)
+high-contrast swatchpicker/variant/gradient gradient os=linux  # GPUI's wgpu shader mixes a gradient's sRGB stops as if they were linear (shaders.wgsl:411)

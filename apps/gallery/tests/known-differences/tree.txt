@@ -1,0 +1,694 @@
+# Known differences of Tree from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# The reference captured this one focus case with its pointer over the
+# focused row as well. The manifest records that row's hover colours for it
+# in all three themes, and in high contrast its hover fill, where the 83
+# other focus cases of the same row record the colours at rest; the
+# reference PNG shows the same. Fluent's row is styled by `:hover` and by
+# its focus outline independently, so a row can show both.
+#
+# GPUI cannot: a hitbox is not hovered while the last input was the keyboard
+# (gpui-pre 0.3.16 `src/window.rs:806`, `HitboxId::is_hovered`: "Returns
+# `false` during keyboard input modality so that keyboard navigation
+# suppresses hover highlights"), and the focus outline is drawn only then
+# (`focus::is_focus_visible`). A row with the keyboard on it is therefore
+# drawn in its colours at rest wherever the pointer is, as it is in every
+# other focus case. In high contrast the hover fill is the highlight colour;
+# without it the row's corners, which the reference reads against that fill,
+# are read against the outline alone.
+light tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.color  # the reference's pointer was over the focused row, whose label is in the hover colour: GPUI suppresses hover in keyboard modality (window.rs:806)
+dark tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.color  # the reference's pointer was over the focused row, whose label is in the hover colour: GPUI suppresses hover in keyboard modality (window.rs:806)
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.backgroundColor  # the reference's pointer was over the focused row, which has its hover fill: GPUI suppresses hover in keyboard modality (window.rs:806)
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.borderBottomLeftRadius  # the corner is read against the hover fill the reference has and GPUI suppresses in keyboard modality (window.rs:806)
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.borderBottomRightRadius  # the corner is read against the hover fill the reference has and GPUI suppresses in keyboard modality (window.rs:806)
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.borderTopLeftRadius  # the corner is read against the hover fill the reference has and GPUI suppresses in keyboard modality (window.rs:806)
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/focus leafLayout.borderTopRightRadius  # the corner is read against the hover fill the reference has and GPUI suppresses in keyboard modality (window.rs:806)
+
+# The Fluent UI React capture has forced colours off. It keeps the white
+# border of an unchecked check box or unselected radio on the cyan highlight
+# (1.46:1). Tree uses the row's black foreground for that border on hover
+# and press (14.37:1), including when the pointer is outside the selector.
+#
+# The check box still has a 2px corner radius. The corner fit uses the
+# capture's stroke colour (tests/reference/checks.rs, check_radii_on).
+# Fitting a white stroke to these black corners gives 8px, the largest
+# candidate. Fitting the painted black stroke to the same pixels gives 2px.
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/flat/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/subtle/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/medium/transparent/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle-alpha/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/subtle/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/hover leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderBottomRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopLeftRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.borderTopRightRadius  # fitting the capture's white border to the black stroke reads a 2px corner as 8px
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/multiselect/expanded/unchecked/pressed leafCheckbox.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/hover leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/hover leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/hover leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/hover leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeBottom  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeLeft  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeRight  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+high-contrast tree/nested/small/transparent/single/expanded/unchecked/pressed leafRadio.strokeTop  # Tree uses the black row foreground for contrast with cyan where the capture keeps a white border
+
+# With forced colours off the reference draws cyan on cyan. The native
+# row uses the paired black foreground for selection marks on the highlight.
+# The radio ring also covers part of the fill probe pixel on Metal.
+# The dot and square are visible where the reference has no distinct ink.
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/subtle/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/medium/transparent/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/subtle/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/flat/small/transparent/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/subtle/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/medium/transparent/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle-alpha/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/subtle/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/hover branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.mark  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeBottom  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeLeft  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeRight  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/pressed branchCheckbox.strokeTop  # the mixed box uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/hover leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.backgroundColor os=macos  # the antialiased black ring overlaps the fill probe on Metal
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.color  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.mark  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.strokeBottom  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.strokeLeft  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.strokeRight  # the selected radio uses the row foreground on cyan
+high-contrast tree/nested/small/transparent/single/expanded/selected/pressed leafRadio.strokeTop  # the selected radio uses the row foreground on cyan
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle-alpha/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle-alpha/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle-alpha/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle-alpha/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle-alpha/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/subtle/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/transparent/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/transparent/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/transparent/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/transparent/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/medium/transparent/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle-alpha/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle-alpha/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle-alpha/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle-alpha/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle-alpha/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/subtle/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/transparent/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/transparent/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/transparent/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/transparent/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/flat/small/transparent/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle-alpha/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle-alpha/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle-alpha/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle-alpha/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle-alpha/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/subtle/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/transparent/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/transparent/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/transparent/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/transparent/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/medium/transparent/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle-alpha/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle-alpha/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle-alpha/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle-alpha/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle-alpha/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/subtle/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/transparent/multiselect/expanded/mixed/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/transparent/none/collapsed/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/transparent/none/collapsed/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/transparent/none/expanded/branch/hover icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan
+high-contrast tree/nested/small/transparent/none/expanded/branch/pressed icon.color  # the file or folder glyph follows the row foreground instead of staying white on cyan

@@ -1,0 +1,153 @@
+# Known differences of Nav from the Fluent UI React v9 reference.
+# See README.md in this directory for the rules.
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast nav/medium/app-item/hover appItem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/app-item/hover appItemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/app-item/pressed appItem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/app-item/pressed appItemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-collapsed/hover category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-collapsed/hover categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-collapsed/hover expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-collapsed/pressed category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-collapsed/pressed categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-collapsed/pressed expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-expanded/hover category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-expanded/hover categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-expanded/hover expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-expanded/pressed category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-expanded/pressed categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-expanded/pressed expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-selected-child/hover category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-selected-child/hover categoryIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/medium/category-selected-child/hover expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-selected-child/pressed category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/category-selected-child/pressed categoryIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/medium/category-selected-child/pressed expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/item-selected/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/item-selected/hover itemIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/medium/item-selected/pressed item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/item-selected/pressed itemIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/medium/item/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/item/hover itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/item/pressed item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/item/pressed itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-item-selected/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-item-selected/hover itemIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/medium/split-item-selected/hover toggleIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-item/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-item/hover itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-item/hover toggleIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-menu/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-subitem-actions/hover actionIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-subitem-actions/hover actionsSubitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-subitem/hover menuIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-subitem/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-toggle/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-toggle/hover itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-toggle/pressed item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/split-toggle/pressed itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/subitem-selected/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/subitem-selected/pressed subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/subitem/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/medium/subitem/pressed subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/app-item/hover appItem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/app-item/hover appItemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/app-item/pressed appItem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/app-item/pressed appItemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-collapsed/hover category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-collapsed/hover categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-collapsed/hover expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-collapsed/pressed category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-collapsed/pressed categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-collapsed/pressed expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-expanded/hover category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-expanded/hover categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-expanded/hover expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-expanded/pressed category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-expanded/pressed categoryIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-expanded/pressed expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-selected-child/hover category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-selected-child/hover categoryIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/small/category-selected-child/hover expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-selected-child/pressed category.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/category-selected-child/pressed categoryIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/small/category-selected-child/pressed expandIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/item-selected/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/item-selected/hover itemIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/small/item-selected/pressed item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/item-selected/pressed itemIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/small/item/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/item/hover itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/item/pressed item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/item/pressed itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-item-selected/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-item-selected/hover itemIndicator.backgroundColor  # the selection bar uses the row foreground instead of cyan on cyan
+high-contrast nav/small/split-item-selected/hover toggleIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-item/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-item/hover itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-item/hover toggleIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-menu/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-subitem-actions/hover actionIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-subitem-actions/hover actionsSubitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-subitem/hover menuIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-subitem/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-toggle/hover item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-toggle/hover itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-toggle/pressed item.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/split-toggle/pressed itemIcon.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/subitem-selected/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/subitem-selected/pressed subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/subitem/hover subitem.color  # the item uses the row foreground instead of white on cyan
+high-contrast nav/small/subitem/pressed subitem.color  # the item uses the row foreground instead of white on cyan
+
+# The selected glyph is black on black in the reference. Drawing it in the
+# row foreground makes its colour, bounds and weight measurable.
+high-contrast nav/medium/category-selected-child/disabled categoryIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/disabled categoryIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/disabled categoryIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/focus categoryIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/focus categoryIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/focus categoryIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/rest categoryIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/rest categoryIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/category-selected-child/rest categoryIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/footer-item-selected/rest footerItemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/footer-item-selected/rest footerItemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/footer-item-selected/rest footerItemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/disabled itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/disabled itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/disabled itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/focus itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/focus itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/focus itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/rest itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/rest itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/item-selected/rest itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/split-item-selected/rest itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/split-item-selected/rest itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/medium/split-item-selected/rest itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/disabled categoryIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/disabled categoryIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/disabled categoryIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/focus categoryIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/focus categoryIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/focus categoryIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/rest categoryIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/rest categoryIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/category-selected-child/rest categoryIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/footer-item-selected/rest footerItemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/footer-item-selected/rest footerItemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/footer-item-selected/rest footerItemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/disabled itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/disabled itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/disabled itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/focus itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/focus itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/focus itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/rest itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/rest itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/item-selected/rest itemIcon.weight  # use visible row ink for the selected glyph on black
+high-contrast nav/small/split-item-selected/rest itemIcon.color  # use visible row ink for the selected glyph on black
+high-contrast nav/small/split-item-selected/rest itemIcon.ink  # use visible row ink for the selected glyph on black
+high-contrast nav/small/split-item-selected/rest itemIcon.weight  # use visible row ink for the selected glyph on black

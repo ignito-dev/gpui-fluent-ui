@@ -1,0 +1,17 @@
+[package]
+name = "minimal-fluent"
+description = "Minimal gpui-fluent-ui probe app used by tools/bench to measure library size contribution."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = ["bundled-fonts"]
+bundled-fonts = ["gpui-fluent-ui/bundled-fonts"]
+
+[dependencies]
+gpui-fluent-ui = { workspace = true, default-features = false, features = [
+    "button", "checkbox", "input", "menu", "title_bar",
+] }

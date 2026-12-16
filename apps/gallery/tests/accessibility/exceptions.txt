@@ -1,0 +1,40 @@
+# Findings of the accessibility audit that cannot be fixed in this
+# repository, one per line: `<page> <rule> <node>  # cause`. See
+# exceptions.rs for the format. A line that matches no finding fails the test.
+#
+# Gallery content: the specimens, not the components.
+tablist structure.selection TabList@tablist/*/unselected/*  # the page shows a lone tab in its unselected state; a real TabList always has one tab selected, as TabList's own tests check
+input name.placeholder TextInput@*  # the page names each specimen by its case path so tests can find it; an app names the field from its Field label (docs/accessibility.md, Input)
+textarea name.placeholder MultilineTextInput@*  # as Input: each specimen is named by its case path
+spinbutton name.placeholder SpinButton@*  # as Input: each specimen is named by its case path
+#
+# Fluent's own design.
+timepicker state.value SpinButton@hour  # An empty time announces Empty. A numeric zero would announce midnight (tests/timepicker.rs).
+timepicker state.value SpinButton@minute  # The empty minute has no numeric value until a time is chosen.
+colorpicker keyboard.unreached Slider@area-y  # Fluent's ColorArea puts one Tab stop on saturation (area-x) and moves tabIndex to brightness (area-y) on Up/Down arrows (docs/accessibility.md, ColorArea)
+combobox keyboard.unreached Button@clearIcon  # Fluent keeps the clear button out of the Tab order (react-combobox useCombobox.js:96-101: an aria-hidden span); the field clears with Backspace. Here it stays in the tree as a named button a screen reader can press
+* keyboard.unreached Button@increment  # Fluent gives the steppers tabIndex -1 (react-spinbutton useSpinButton.js:236,247); Up and Down step the value from the field; on every page that shows one, which is its own and the home page
+* keyboard.unreached Button@decrement  # as Button@increment
+menubar keyboard.unreached MenuItem@*  # a menu bar is no Tab stop, in Windows' menu bars as in WinUI's MenuBar: Alt and F10 reach its names (crates/fluent-components/tests/menubar.rs, the_bar_is_not_a_tab_stop)
+home keyboard.unreached MenuItem@sticker/menubar/*  # as the menubar line above: the MenuBar sticker on the home page is reached by Alt and F10, not Tab
+menubar keyboard.unreached Button@fluent-menubar-collapsed  # the collapsed menu bar's one button, reached by Alt and F10 as the names are
+#
+# GPUI Kit Base (gpui-base 1.0.0).
+* state.value SpinButton@input-state  # Base InputAccessibility (input/base/state.rs:670-677) has no numeric value or step for the focused spin button
+* state.range SpinButton@input-state  # as state.value: InputAccessibility has no min or max
+#
+# A key the control keeps, with another way out. The walk reads these lines:
+# at a stop one of them names, where Tab stayed, it presses Escape and then
+# Tab, and reports a trap if the focus is still there (main.rs, `walk`).
+* keyboard.exit MultilineTextInput@*  # Tab indents in a code editor and Shift+Tab outdents, which is right for one, so Tab alone leaves the focus where it was; the keyboard leaves with Escape and then Tab, or Shift+Tab (crates/fluent-components/src/editor.rs, `Mode::Leaving`), which is CodeMirror's convention; on every page that shows one, which is its own and the home page
+#
+# AccessKit (accesskit_consumer 0.38.0).
+tree structure.setsize TreeItem@*  # a virtualized Tree presents all levels as siblings. AccessKit reads the set size from an ancestor (accesskit_consumer src/node.rs:612-624), so it cannot distinguish sets in this flat structure
+#
+# GPUI 0.3.0.
+* overlay.focus ComboBox@*  # the list opens in a deferred popup under the window's root, and GPUI honours an active descendant only below the focused node (src/window/a11y.rs:259-273, focus_is_ancestor_of_current), so the highlighted option is never reported while the focus rightly stays on the trigger; upstream: accept an active descendant in a node the focused one controls, not only below it
+combobox overlay.focus EditableComboBox@input-state  # the editor keeps focus while typing and the deferred list is outside its subtree, so GPUI drops the active descendant as for ComboBox above
+tagpicker overlay.focus EditableComboBox@input-state  # the TagPicker editor keeps focus outside its deferred list, as for Combobox
+field overlay.focus EditableComboBox@input-state  # the Combobox example keeps focus in the editor outside its deferred list
+fontpicker overlay.focus EditableComboBox@input-state  # FontPicker and the Size Combobox keep focus in their editors outside the deferred lists
+home overlay.focus EditableComboBox@input-state  # the Combobox, FontPicker and TagPicker previews keep focus in the editor outside their deferred lists

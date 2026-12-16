@@ -1,0 +1,471 @@
+{
+  "upstream": {
+    "package": "@fluentui/tokens",
+    "version": "1.0.0-alpha.25"
+  },
+  "generatedBy": "tools/fluent-tokens-gen/dump-brand-slots.mjs",
+  "sentinelRamp": {
+    "10": "#ff0001",
+    "20": "#ff0002",
+    "30": "#ff0003",
+    "40": "#ff0004",
+    "50": "#ff0005",
+    "60": "#ff0006",
+    "70": "#ff0007",
+    "80": "#ff0008",
+    "90": "#ff0009",
+    "100": "#ff000a",
+    "110": "#ff000b",
+    "120": "#ff000c",
+    "130": "#ff000d",
+    "140": "#ff000e",
+    "150": "#ff000f",
+    "160": "#ff0010"
+  },
+  "brandRamps": {
+    "web": {
+      "10": "#061724",
+      "20": "#082338",
+      "30": "#0a2e4a",
+      "40": "#0c3b5e",
+      "50": "#0e4775",
+      "60": "#0f548c",
+      "70": "#115ea3",
+      "80": "#0f6cbd",
+      "90": "#2886de",
+      "100": "#479ef5",
+      "110": "#62abf5",
+      "120": "#77b7f7",
+      "130": "#96c6fa",
+      "140": "#b4d6fa",
+      "150": "#cfe4fa",
+      "160": "#ebf3fc"
+    }
+  },
+  "slots": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100,
+    110,
+    120,
+    130,
+    140,
+    150,
+    160
+  ],
+  "appearances": {
+    "light": {
+      "derived": {
+        "colorBrandBackground": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandBackground2": {
+          "slot": 160,
+          "alpha": 1
+        },
+        "colorBrandBackground2Hover": {
+          "slot": 150,
+          "alpha": 1
+        },
+        "colorBrandBackground2Pressed": {
+          "slot": 130,
+          "alpha": 1
+        },
+        "colorBrandBackground3Static": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandBackground4Static": {
+          "slot": 40,
+          "alpha": 1
+        },
+        "colorBrandBackgroundHover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandBackgroundInvertedHover": {
+          "slot": 160,
+          "alpha": 1
+        },
+        "colorBrandBackgroundInvertedPressed": {
+          "slot": 140,
+          "alpha": 1
+        },
+        "colorBrandBackgroundInvertedSelected": {
+          "slot": 150,
+          "alpha": 1
+        },
+        "colorBrandBackgroundPressed": {
+          "slot": 40,
+          "alpha": 1
+        },
+        "colorBrandBackgroundSelected": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandBackgroundStatic": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandForeground1": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandForeground2": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandForeground2Hover": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandForeground2Pressed": {
+          "slot": 30,
+          "alpha": 1
+        },
+        "colorBrandForegroundInverted": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorBrandForegroundInvertedHover": {
+          "slot": 110,
+          "alpha": 1
+        },
+        "colorBrandForegroundInvertedPressed": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorBrandForegroundLink": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandForegroundLinkHover": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandForegroundLinkPressed": {
+          "slot": 40,
+          "alpha": 1
+        },
+        "colorBrandForegroundLinkSelected": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLight": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLightHover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLightPressed": {
+          "slot": 50,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLightSelected": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandStroke1": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandStroke2": {
+          "slot": 140,
+          "alpha": 1
+        },
+        "colorBrandStroke2Contrast": {
+          "slot": 140,
+          "alpha": 1
+        },
+        "colorBrandStroke2Hover": {
+          "slot": 120,
+          "alpha": 1
+        },
+        "colorBrandStroke2Pressed": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorCompoundBrandBackground": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorCompoundBrandBackgroundHover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorCompoundBrandBackgroundPressed": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorCompoundBrandForeground1": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorCompoundBrandForeground1Hover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorCompoundBrandForeground1Pressed": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorCompoundBrandStroke": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorCompoundBrandStrokeHover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorCompoundBrandStrokePressed": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorNeutralForeground2BrandHover": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorNeutralForeground2BrandPressed": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorNeutralForeground2BrandSelected": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorNeutralForeground3BrandHover": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorNeutralForeground3BrandPressed": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorNeutralForeground3BrandSelected": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorNeutralStrokeAccessibleSelected": {
+          "slot": 80,
+          "alpha": 1
+        }
+      },
+      "anomalies": []
+    },
+    "dark": {
+      "derived": {
+        "colorBrandBackground": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandBackground2": {
+          "slot": 20,
+          "alpha": 1
+        },
+        "colorBrandBackground2Hover": {
+          "slot": 40,
+          "alpha": 1
+        },
+        "colorBrandBackground2Pressed": {
+          "slot": 10,
+          "alpha": 1
+        },
+        "colorBrandBackground3Static": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandBackground4Static": {
+          "slot": 40,
+          "alpha": 1
+        },
+        "colorBrandBackgroundHover": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandBackgroundInvertedHover": {
+          "slot": 160,
+          "alpha": 1
+        },
+        "colorBrandBackgroundInvertedPressed": {
+          "slot": 140,
+          "alpha": 1
+        },
+        "colorBrandBackgroundInvertedSelected": {
+          "slot": 150,
+          "alpha": 1
+        },
+        "colorBrandBackgroundPressed": {
+          "slot": 40,
+          "alpha": 1
+        },
+        "colorBrandBackgroundSelected": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandBackgroundStatic": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandForeground1": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorBrandForeground2": {
+          "slot": 110,
+          "alpha": 1
+        },
+        "colorBrandForeground2Hover": {
+          "slot": 130,
+          "alpha": 1
+        },
+        "colorBrandForeground2Pressed": {
+          "slot": 160,
+          "alpha": 1
+        },
+        "colorBrandForegroundInverted": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandForegroundInvertedHover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandForegroundInvertedPressed": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandForegroundLink": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorBrandForegroundLinkHover": {
+          "slot": 110,
+          "alpha": 1
+        },
+        "colorBrandForegroundLinkPressed": {
+          "slot": 90,
+          "alpha": 1
+        },
+        "colorBrandForegroundLinkSelected": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLight": {
+          "slot": 80,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLightHover": {
+          "slot": 70,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLightPressed": {
+          "slot": 50,
+          "alpha": 1
+        },
+        "colorBrandForegroundOnLightSelected": {
+          "slot": 60,
+          "alpha": 1
+        },
+        "colorBrandStroke1": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorBrandStroke2": {
+          "slot": 50,
+          "alpha": 1
+        },
+        "colorBrandStroke2Contrast": {
+          "slot": 50,
+          "alpha": 1
+        },
+        "colorBrandStroke2Hover": {
+          "slot": 50,
+          "alpha": 1
+        },
+        "colorBrandStroke2Pressed": {
+          "slot": 30,
+          "alpha": 1
+        },
+        "colorCompoundBrandBackground": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorCompoundBrandBackgroundHover": {
+          "slot": 110,
+          "alpha": 1
+        },
+        "colorCompoundBrandBackgroundPressed": {
+          "slot": 90,
+          "alpha": 1
+        },
+        "colorCompoundBrandForeground1": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorCompoundBrandForeground1Hover": {
+          "slot": 110,
+          "alpha": 1
+        },
+        "colorCompoundBrandForeground1Pressed": {
+          "slot": 90,
+          "alpha": 1
+        },
+        "colorCompoundBrandStroke": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorCompoundBrandStrokeHover": {
+          "slot": 110,
+          "alpha": 1
+        },
+        "colorCompoundBrandStrokePressed": {
+          "slot": 90,
+          "alpha": 1
+        },
+        "colorNeutralForeground2BrandHover": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorNeutralForeground2BrandPressed": {
+          "slot": 90,
+          "alpha": 1
+        },
+        "colorNeutralForeground2BrandSelected": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorNeutralForeground3BrandHover": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorNeutralForeground3BrandPressed": {
+          "slot": 90,
+          "alpha": 1
+        },
+        "colorNeutralForeground3BrandSelected": {
+          "slot": 100,
+          "alpha": 1
+        },
+        "colorNeutralStrokeAccessibleSelected": {
+          "slot": 100,
+          "alpha": 1
+        }
+      },
+      "anomalies": []
+    },
+    "highContrast": {
+      "derived": {},
+      "anomalies": []
+    }
+  }
+}

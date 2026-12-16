@@ -1,0 +1,166 @@
+[package]
+name = "gpui-fluent-ui"
+description = "Fluent 2 components for GPUI desktop applications: GPUI, its behaviour layer, the Fluent theme and the components, as one dependency."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/gpui-fluent-ui"
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src/**/*.rs", "/src/*.md", "/examples/*.rs", "/README.md", "/LICENSE"]
+
+# Include the charts, every icon and the application test harness in the docs.
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+# Enable the standard controls and bundled UI fonts. For the same controls
+# with system fonts, set default-features = false and enable all-components.
+# The default icon set contains only the glyphs the controls draw.
+default = ["bundled-fonts", "all-components"]
+# Select individual controls with default-features = false. Charts stay opt-in.
+all-components = [
+    "fluent-components/all-components",
+    "accordion", "app_frame", "autosuggestbox", "avatar", "avatargroup",
+    "badge", "breadcrumb", "button", "calendar", "card",
+    "carousel", "checkbox", "colorpicker", "combobox", "commandpalette",
+    "compoundbutton", "contextmenu", "counterbadge", "datagrid", "datepicker",
+    "dialog", "divider", "dock", "documenttabs", "drawer",
+    "dropdown", "editor", "field", "findbar", "fontpicker",
+    "image", "infolabel", "input", "keycap", "label",
+    "link", "list", "menu", "menubar", "messagebar",
+    "nav", "overflow", "persona", "politestatus", "popover",
+    "presencebadge", "progressbar", "radio", "rating", "searchbox",
+    "select", "settingscard", "skeleton", "slider", "spinbutton",
+    "spinner", "splitbutton", "splitter", "statusbar", "swatchpicker",
+    "switch", "table", "tablist", "tag", "tagpicker",
+    "teachingpopover", "textarea", "timepicker", "title_bar", "toast",
+    "toolbar", "tooltip", "tree", "virtual_list",
+]
+accordion = ["fluent-components/accordion"]
+app_frame = ["fluent-components/app_frame"]
+autosuggestbox = ["fluent-components/autosuggestbox"]
+avatar = ["fluent-components/avatar"]
+avatargroup = ["fluent-components/avatargroup"]
+badge = ["fluent-components/badge"]
+breadcrumb = ["fluent-components/breadcrumb"]
+button = ["fluent-components/button"]
+calendar = ["fluent-components/calendar"]
+card = ["fluent-components/card"]
+carousel = ["fluent-components/carousel"]
+checkbox = ["fluent-components/checkbox"]
+colorpicker = ["fluent-components/colorpicker"]
+combobox = ["fluent-components/combobox"]
+commandpalette = ["fluent-components/commandpalette"]
+compoundbutton = ["fluent-components/compoundbutton"]
+contextmenu = ["fluent-components/contextmenu"]
+counterbadge = ["fluent-components/counterbadge"]
+datagrid = ["fluent-components/datagrid"]
+datepicker = ["fluent-components/datepicker"]
+dialog = ["fluent-components/dialog"]
+divider = ["fluent-components/divider"]
+dock = ["fluent-components/dock"]
+documenttabs = ["fluent-components/documenttabs"]
+drawer = ["fluent-components/drawer"]
+dropdown = ["fluent-components/dropdown"]
+editor = ["fluent-components/editor"]
+field = ["fluent-components/field"]
+findbar = ["fluent-components/findbar"]
+fontpicker = ["fluent-components/fontpicker"]
+image = ["fluent-components/image"]
+infolabel = ["fluent-components/infolabel"]
+input = ["fluent-components/input"]
+keycap = ["fluent-components/keycap"]
+label = ["fluent-components/label"]
+link = ["fluent-components/link"]
+list = ["fluent-components/list"]
+menu = ["fluent-components/menu"]
+menubar = ["fluent-components/menubar"]
+messagebar = ["fluent-components/messagebar"]
+nav = ["fluent-components/nav"]
+overflow = ["fluent-components/overflow"]
+persona = ["fluent-components/persona"]
+politestatus = ["fluent-components/politestatus"]
+popover = ["fluent-components/popover"]
+presencebadge = ["fluent-components/presencebadge"]
+progressbar = ["fluent-components/progressbar"]
+radio = ["fluent-components/radio"]
+rating = ["fluent-components/rating"]
+searchbox = ["fluent-components/searchbox"]
+select = ["fluent-components/select"]
+settingscard = ["fluent-components/settingscard"]
+skeleton = ["fluent-components/skeleton"]
+slider = ["fluent-components/slider"]
+spinbutton = ["fluent-components/spinbutton"]
+spinner = ["fluent-components/spinner"]
+splitbutton = ["fluent-components/splitbutton"]
+splitter = ["fluent-components/splitter"]
+statusbar = ["fluent-components/statusbar"]
+swatchpicker = ["fluent-components/swatchpicker"]
+switch = ["fluent-components/switch"]
+table = ["fluent-components/table"]
+tablist = ["fluent-components/tablist"]
+tag = ["fluent-components/tag"]
+tagpicker = ["fluent-components/tagpicker"]
+teachingpopover = ["fluent-components/teachingpopover"]
+textarea = ["fluent-components/textarea"]
+timepicker = ["fluent-components/timepicker"]
+title_bar = ["fluent-components/title_bar"]
+toast = ["fluent-components/toast"]
+toolbar = ["fluent-components/toolbar"]
+tooltip = ["fluent-components/tooltip"]
+tree = ["fluent-components/tree"]
+virtual_list = ["fluent-components/virtual_list"]
+
+# Embed Selawik and Inter with their SIL OFL 1.1 notices (~1.1 MB compressed).
+# `init` registers both. The theme tries Segoe UI Variable Text, Segoe UI,
+# then Selawik. Set the theme's font family to "Inter" to select it explicitly.
+bundled-fonts = [
+    "fluent-assets/bundled-fonts",
+    "fluent-theme/bundled-fonts",
+    "fluent-components/bundled-fonts",
+]
+# Embed JetBrains Mono (Regular and Bold) and its SIL OFL 1.1 notice (~265 KB compressed),
+# register it alongside the UI fonts in `init`, and default
+# `FluentTheme::mono_family` to `"JetBrains Mono"`. Off by default; without it,
+# `mono_family` falls back per platform (`Menlo`, `Consolas`,
+# `DejaVu Sans Mono`).
+bundled-mono-font = [
+    "fluent-assets/bundled-mono-font",
+    "fluent-theme/bundled-mono-font",
+    "fluent-components/bundled-mono-font",
+]
+# `gpui_fluent_ui::component::chart`: see `docs/upstream-components.md`.
+charts = ["fluent-components/charts"]
+# Every Fluent System Icon, 22,143 of them, as `assets::FluentIcon`, served
+# by `assets::Assets` and drawn by `component::Icon` and every control that
+# takes an icon. Opt-in (`features = ["all-icons"]`); adds about 3 MB to a
+# binary. See the `fluent-icons` crate.
+all-icons = ["fluent-assets/all-icons"]
+# GPUI's test harness and `gpui_fluent_ui::test`, for an application's UI
+# integration tests. Turn it on in `[dev-dependencies]` only:
+# `gpui-fluent-ui = { version = "…", features = ["test-support"] }`.
+test-support = ["gpui-kit/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+fluent-tokens.workspace = true
+fluent-theme.workspace = true
+fluent-assets.workspace = true
+fluent-components.workspace = true
+anyhow = "1"
+
+[lints.cargo]
+redundant_homepage = "allow"
+
+[[example]]
+name = "hello"
+required-features = ["button", "title_bar"]
+
+[[example]]
+name = "spike"
+required-features = ["button", "checkbox", "dialog", "input", "title_bar"]

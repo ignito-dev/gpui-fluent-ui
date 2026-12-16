@@ -1,0 +1,17 @@
+//! TimePicker native pictures.
+
+use fluent_gallery::case::Case;
+use fluent_gallery::pages::Page;
+use gpui_fluent_ui::theme::FluentAppearance;
+
+use crate::checks::CaseResult;
+use crate::suite::{self, Worker};
+
+pub fn case(
+    worker: &mut Worker,
+    page: &'static Page,
+    case: &Case,
+    theme: FluentAppearance,
+) -> CaseResult {
+    suite::desktop_control(worker, page, case, theme)
+}

@@ -1,0 +1,14 @@
+# Known differences from the Fluent UI React v9 reference on Windows.
+#
+# GPUI uses the face's recommended grid fitting for each glyph run
+# (gpui_platform_windows 0.3.0, direct_write.rs lines 751–789). For these
+# Inter runs the last glyph crosses the ink threshold two pixels farther
+# right than in Chromium. The layout boxes still match. Moving the text
+# would also move its correct left edge and change the other platforms.
+
+light switch/required/medium/label-before/disabled label.ink os=windows  # the grid-fitted asterisk is the right edge of the label
+light switch/required/medium/label-before/disabled required.ink os=windows  # DirectWrite paints the asterisk one pixel higher and extends its right edge by two
+dark switch/required/medium/label-before/disabled label.ink os=windows  # the grid-fitted asterisk is the right edge of the label
+dark switch/required/medium/label-before/disabled required.ink os=windows  # DirectWrite paints the asterisk one pixel higher and extends its right edge by two
+high-contrast switch/required/medium/label-before/disabled label.ink os=windows  # the grid-fitted asterisk is the right edge of the label
+high-contrast switch/required/medium/label-before/disabled required.ink os=windows  # DirectWrite paints the asterisk one pixel higher and extends its right edge by two

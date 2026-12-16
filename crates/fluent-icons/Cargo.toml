@@ -1,0 +1,28 @@
+[package]
+name = "fluent-icons"
+description = "Every Fluent System Icon, 22,143 SVGs in every size and style, packed into the binary and named by Rust constants. The opt-in full icon set of gpui-fluent-ui."
+version.workspace = true
+edition.workspace = true
+# This crate's own code is Apache-2.0. It also packages, and embeds in every
+# binary built with it, the Fluent System Icons, which are MIT: `LICENSES.md`
+# says which file is under which, and `LICENSE-FLUENT-SYSTEM-ICONS` is the
+# icons' licence text.
+license = "Apache-2.0 AND MIT"
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/fluent-icons"
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+# What the package carries: the code, the packed icons and the licences. Not
+# the generator, which is `tools/icon-subset/all_icons.py` in the repository.
+include = ["src/**/*.rs", "data/*.bin", "tests/*.rs", "README.md", "LICENSE", "LICENSE-FLUENT-SYSTEM-ICONS", "LICENSES.md"]
+
+[dependencies]
+# Inflates a run of icons. The version GPUI's own image decoding already
+# resolves (through flate2), so turning the set on adds no crate to a build.
+miniz_oxide = "0.9.1"
+
+[lints.cargo]
+redundant_homepage = "allow"

@@ -1,0 +1,54 @@
+# Known differences of Persona from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# The smallest presence badge, 6px, draws its offline, out-of-office and
+# blocked glyphs as rings thinner than a pixel, so no pixel of one is covered
+# whole, in the reference either: its most covered pixel is the glyph's white
+# over the badge's black by however much the rasterizer says is inked, and
+# the suite holds that to the reference's within `HAIRLINE_COVERAGE`.
+#
+# On Linux the wgpu renderer runs every monochrome sprite, which an icon is,
+# through the contrast and gamma correction it applies to text (gpui-pre-wgpu
+# 0.3.16 `src/shaders.wgsl:1402`, `fs_mono_sprite`, calling
+# `apply_contrast_and_gamma_correction` at `:65`). That raises a light
+# glyph's partly covered pixels on a dark ground: where the reference's ring
+# peaks at 178 to 190, a coverage of 0.70 to 0.75, Linux peaks at 211 to 220,
+# 0.83 to 0.86, which is 0.12 to 0.13 apart where 0.10 is allowed. The same
+# glyphs in the light and dark themes, dark on a light disc or on a mid grey
+# one, are 7 to 13 levels from the reference and inside it, and so is the
+# unknown glyph here, 24 levels away. On macOS Metal samples the mask and
+# nothing else (gpui-pre-apple 0.3.16 `src/shaders.metal:705`), and these
+# cases match.
+#
+# The component cannot paint the glyph another way: `Icon` is the shared
+# glyph element, and a component has no styling of its own per platform.
+high-contrast persona/extra-small/with-avatar/offline presence.color os=linux  # 6px ring glyph, white on black: Linux's mono sprite contrast correction covers its peak 0.13 more than Chromium (shaders.wgsl:1402)
+high-contrast persona/extra-small/with-avatar/out-of-office presence.color os=linux  # 6px ring glyph, white on black: Linux's mono sprite contrast correction covers its peak 0.12 more than Chromium (shaders.wgsl:1402)
+high-contrast persona/extra-small/with-avatar/blocked presence.color os=linux  # 6px ring glyph, white on black: Linux's mono sprite contrast correction covers its peak 0.12 more than Chromium (shaders.wgsl:1402)
+high-contrast persona/extra-small/presence-only/offline presence.color os=linux  # 6px ring glyph, white on black: Linux's mono sprite contrast correction covers its peak 0.13 more than Chromium (shaders.wgsl:1402)
+high-contrast persona/extra-small/presence-only/out-of-office presence.color os=linux  # 6px ring glyph, white on black: Linux's mono sprite contrast correction covers its peak 0.12 more than Chromium (shaders.wgsl:1402)
+high-contrast persona/extra-small/presence-only/blocked presence.color os=linux  # 6px ring glyph, white on black: Linux's mono sprite contrast correction covers its peak 0.12 more than Chromium (shaders.wgsl:1402)
+
+# On Windows the second line of the largest persona, 14px, ends a pixel
+# further right than it does on Linux and macOS when it is set against the
+# avatar's side or centred under it. The line then starts on a fraction of a
+# pixel, and its ink on Linux and macOS is already one pixel past the
+# reference's on the right, which is the allowance (`INK_TOLERANCE`).
+# DirectWrite draws the glyphs in the mode and with the grid fitting it
+# recommends for the bundled Inter (`rendering_mode`, gpui-pre-windows 0.3.16
+# `src/direct_write.rs:743-768`), which widens the last `n`'s right stem by
+# one more pixel: the ink is 85 pixels wide where the reference's and the
+# other two platforms' is 84. The line's box, which is laid out and not
+# drawn, matches on all three; so does every other size and position.
+light persona/extra-large/before/start/two-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+light persona/extra-large/before/center/four-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+light persona/extra-large/below/center/two-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+dark persona/extra-large/before/start/two-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+dark persona/extra-large/before/center/four-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+dark persona/extra-large/below/center/two-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+high-contrast persona/extra-large/before/start/two-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+high-contrast persona/extra-large/before/center/four-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)
+high-contrast persona/extra-large/below/center/two-lines secondary.ink os=windows  # DirectWrite grid-fits the 14px line's last stem a pixel further right: ink 85px wide against 84 (gpui-pre-windows direct_write.rs:743)

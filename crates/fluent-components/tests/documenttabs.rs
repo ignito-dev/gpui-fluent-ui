@@ -1,0 +1,2981 @@
+//! UI integration tests for [`fluent_components::DocumentTabs`].
+//!
+//! Asserts every number in the "Parts and tokens" table of
+//! `docs/components/documenttabs.md` and verifies focus, keyboard, actions,
+//! pinned ordering, unsaved mark hover swap, middle-click and Delete closing,
+//! overflow scrolling, all-tabs menu, context menus (right-click and
+//! Shift+F10), drag-to-reorder within the strip, `in_title_bar()` press
+//! handling and accessibility attributes.
+
+mod common;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use common::{SMALL_WINDOW, bounds_of, mount, on, painted_boxes};
+use fluent_assets::IconName;
+use fluent_components::documenttabs::part;
+use fluent_components::menu::part as menu_part;
+use fluent_components::{
+    ActivateTab, Button, CloseTab, DocumentTab, DocumentTabs, DocumentTabsAppearance,
+    DocumentTabsCloseButtonOverlayMode, DocumentTabsState, FluentSize, MenuItem, MenuList,
+    MoveTabLeft, MoveTabRight, NewTab, NextTab, PreviousTab, Sizable as _, TITLE_BAR_HEIGHT,
+    TITLE_BAR_TALL_HEIGHT, TabMove, TitleBar, change_control_size,
+};
+use fluent_theme::ActiveFluentTheme as _;
+use gpui_kit::test::{ClickOptions, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, InputEvent as _,
+    IntoElement as _, KeyBinding, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem,
+    ParentElement as _, Pixels, PlatformInfo, Point, Role, ScrollDelta, SharedString, Styled as _,
+    TestAppContext, VisualTestContext, Window, div, point, px, size,
+};
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+#[derive(Clone)]
+struct Doc {
+    id: SharedString,
+    title: SharedString,
+    icon: Option<IconName>,
+    modified: bool,
+    pinned: bool,
+    compact: bool,
+    closable: bool,
+    tooltip: Option<SharedString>,
+}
+
+impl Doc {
+    fn new(id: &str, title: &str) -> Self {
+        Self {
+            id: id.to_owned().into(),
+            title: title.to_owned().into(),
+            icon: Some(IconName::Document),
+            modified: false,
+            pinned: false,
+            compact: false,
+            closable: true,
+            tooltip: None,
+        }
+    }
+
+    fn to_tab(&self) -> DocumentTab {
+        let mut tab = DocumentTab::new(self.id.clone(), self.title.clone())
+            .modified(self.modified)
+            .pinned(self.pinned)
+            .compact(self.compact)
+            .closable(self.closable);
+        if let Some(icon) = self.icon {
+            tab = tab.icon(icon);
+        }
+        if let Some(tip) = &self.tooltip {
+            tab = tab.tooltip(tip.clone());
+        }
+        tab
+    }
+}
+
+struct StripHarness {
+    window: AnyWindowHandle,
+    docs: Rc<RefCell<Vec<Doc>>>,
+    active: Rc<RefCell<SharedString>>,
+    log: Log,
+    #[allow(dead_code)]
+    state: Entity<DocumentTabsState>,
+}
+
+fn settle(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    on(cx, window, |window, _| window.activate_window());
+    cx.run_until_parked();
+    on(cx, window, |window, cx| window.render_frame(cx));
+    on(cx, window, |window, cx| window.render_frame(cx));
+}
+
+fn press(window: &mut Window, key: &str, cx: &mut App) {
+    window.press(key, cx);
+    window.render_frame(cx);
+    window.render_frame(cx);
+}
+
+fn is_focused(window: &Window, id: impl Into<gpui_kit::ElementId>) -> bool {
+    window
+        .try_find(id)
+        .is_some_and(|el| el.focused() == Some(true))
+}
+
+fn mount_strip(
+    cx: &mut TestAppContext,
+    viewport: gpui_kit::Size<Pixels>,
+    initial_docs: Vec<Doc>,
+    initial_active: &str,
+    configure: impl Fn(DocumentTabs) -> DocumentTabs + 'static,
+) -> StripHarness {
+    let docs = Rc::new(RefCell::new(initial_docs));
+    let active: Rc<RefCell<SharedString>> = Rc::new(RefCell::new(initial_active.to_owned().into()));
+    let log: Log = Rc::default();
+    let state_slot: Rc<RefCell<Option<Entity<DocumentTabsState>>>> = Rc::default();
+
+    let window = mount(cx, viewport, {
+        let docs = docs.clone();
+        let active = active.clone();
+        let log = log.clone();
+        let state_slot = state_slot.clone();
+        move |window, cx| {
+            let state = window
+                .use_keyed_state("test-doc-tabs-state", cx, |_, cx| {
+                    cx.new(DocumentTabsState::new)
+                })
+                .read(cx)
+                .clone();
+            *state_slot.borrow_mut() = Some(state.clone());
+
+            let (docs_sel, active_sel, log_sel) = (docs.clone(), active.clone(), log.clone());
+            let (docs_close, log_close) = (docs.clone(), log.clone());
+            let (docs_reorder, log_reorder) = (docs.clone(), log.clone());
+            let log_new = log.clone();
+
+            let tabs = docs.borrow().iter().map(Doc::to_tab).collect::<Vec<_>>();
+            let current = active.borrow().clone();
+
+            let strip = configure(
+                DocumentTabs::new("strip", &state)
+                    .tabs(tabs)
+                    .selected_value(current)
+                    .on_select(move |id, _, _| {
+                        let _ = &docs_sel;
+                        *active_sel.borrow_mut() = id.clone();
+                        log_sel.borrow_mut().push(format!("select {id}"));
+                    })
+                    .on_close(move |id, _, _| {
+                        docs_close.borrow_mut().retain(|d| d.id != *id);
+                        log_close.borrow_mut().push(format!("close {id}"));
+                    })
+                    .on_reorder(move |mv: &TabMove, _, _| {
+                        log_reorder.borrow_mut().push(format!(
+                            "move {}:{}->{}",
+                            mv.id(),
+                            mv.from(),
+                            mv.to()
+                        ));
+                        let mut list = docs_reorder.borrow_mut();
+                        // Apply move in visual order (pinned first, then unpinned).
+                        let mut ordered: Vec<Doc> =
+                            list.iter().filter(|d| d.pinned).cloned().collect();
+                        ordered.extend(list.iter().filter(|d| !d.pinned).cloned());
+                        if mv.from() < ordered.len() && mv.to() < ordered.len() {
+                            let item = ordered.remove(mv.from());
+                            ordered.insert(mv.to(), item);
+                            *list = ordered;
+                        }
+                    })
+                    .on_new_tab(move |_, _, _| {
+                        log_new.borrow_mut().push("new-tab".into());
+                    })
+                    .all_tabs_menu(true),
+            );
+
+            vec![
+                Button::new("before").label("Before").into_any_element(),
+                div().w_full().child(strip).into_any_element(),
+                Button::new("after").label("After").into_any_element(),
+            ]
+        }
+    });
+
+    settle(cx, window);
+    let state = state_slot.borrow().clone().expect("state initialized");
+    StripHarness {
+        window,
+        docs,
+        active,
+        log,
+        state,
+    }
+}
+
+fn default_docs() -> Vec<Doc> {
+    vec![
+        Doc::new("roadmap", "Team roadmap"),
+        Doc::new("budget", "Q3 budget"),
+        Doc::new("photos", "Holiday photos"),
+    ]
+}
+
+// --- Geometry: every number in the tokens table ------------------------------
+
+#[gpui_kit::test]
+fn connected_geometry_matches_tokens_table(cx: &mut TestAppContext) {
+    let mut docs = vec![
+        Doc::new("pin", "Overview"),
+        Doc::new("short", "Q3"),
+        Doc::new(
+            "long",
+            "Quarterly household budget and travel expense summary for every region",
+        ),
+        Doc::new("dirty", "Invoice 1042"),
+    ];
+    docs[0].pinned = true;
+    docs[3].modified = true;
+
+    let h = mount_strip(cx, size(px(900.), px(320.)), docs, "short", |s| s);
+    on(cx, h.window, |window, cx| {
+        let theme = cx.fluent();
+        let strip = bounds_of(window, "strip");
+        // Connected standalone height: 8px top padding + 32px tab = 40px.
+        assert_eq!(strip.size.height, px(40.));
+
+        // Tab heights are 32px and aligned to the bottom of the strip (8px below strip top).
+        for id in ["pin", "short", "long", "dirty"] {
+            let tab = bounds_of(window, part::tab(id));
+            assert_eq!(tab.size.height, px(32.), "{id} height");
+            assert_eq!(tab.top() - strip.top(), px(8.), "{id} top offset");
+        }
+
+        // Width bounds: 100px minimum, 240px maximum.
+        let short_tab = bounds_of(window, part::tab("short"));
+        assert!(
+            short_tab.size.width >= px(100.),
+            "short tab width {:?}",
+            short_tab.size.width
+        );
+        let long_tab = bounds_of(window, part::tab("long"));
+        assert!(
+            long_tab.size.width <= px(240.5),
+            "long tab width {:?}",
+            long_tab.size.width
+        );
+
+        // Close button, unsaved mark square and pin square are 24×24.
+        let close = bounds_of(window, part::close("short"));
+        assert_eq!(close.size, size(px(24.), px(24.)));
+        let unsaved = bounds_of(window, part::unsaved("dirty"));
+        assert_eq!(unsaved.size, size(px(24.), px(24.)));
+        let pin = bounds_of(window, part::pin("pin"));
+        assert_eq!(pin.size, size(px(24.), px(24.)));
+
+        // New-tab button is 32×32 right after the last tab (`spacingHorizontalXS` 4px);
+        // all-tabs button is 24×24 anchored at the trailing edge.
+        let new_tab = bounds_of(window, part::NEW_TAB);
+        assert_eq!(new_tab.size, size(px(32.), px(32.)));
+        let last_tab = bounds_of(window, part::tab("dirty"));
+        assert_eq!(
+            new_tab.left() - last_tab.right(),
+            theme.spacing.horizontal.xs,
+            "new-tab button should sit spacingHorizontalXS after the last tab"
+        );
+        let all_tabs = bounds_of(window, part::ALL_TABS);
+        assert_eq!(all_tabs.size, size(px(24.), px(24.)));
+
+        // Separator between unselected tabs ("long" and "dirty") is 1×16 in neutral_stroke_2.
+        let sep = bounds_of(window, (part::SEPARATOR, 3usize));
+        assert_eq!(sep.size, size(px(1.), px(16.)));
+        let painted = painted_boxes(window);
+        assert!(
+            painted
+                .iter()
+                .any(|b| b.bounds == sep && b.has_background(theme.colors.neutral_stroke_2)),
+            "separator between two unselected tabs should paint neutral_stroke_2"
+        );
+
+        // Strip paints colorNeutralBackground3; selected tab paints colorNeutralBackground1
+        // with borderRadiusXLarge (8px) top corners and 0px bottom corners.
+        assert!(
+            painted
+                .iter()
+                .any(|b| b.bounds == strip && b.has_background(theme.colors.neutral_background_3)),
+            "connected strip should paint neutral_background_3"
+        );
+        assert!(
+            painted.iter().any(|b| {
+                b.bounds == short_tab
+                    && b.has_background(theme.colors.neutral_background_1)
+                    && b.corner_radii == [px(8.), px(8.), px(0.), px(0.)]
+            }),
+            "selected connected tab should paint neutral_background_1 with 8px top corners"
+        );
+
+        // Leading icon slot is 16×16.
+        let icons = window.find_all(part::ICON);
+        assert!(!icons.is_empty(), "leading icons should be observed");
+        assert_eq!(icons[0].bounds().size, size(px(16.), px(16.)));
+    });
+}
+
+#[gpui_kit::test]
+fn underline_geometry_matches_tablist_small(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "budget", |s| {
+        s.with_appearance(DocumentTabsAppearance::Underline)
+    });
+    on(cx, h.window, |window, cx| {
+        let theme = cx.fluent();
+        let strip = bounds_of(window, "strip");
+        assert_eq!(strip.size.height, px(32.));
+
+        let selected = bounds_of(window, part::tab("budget"));
+        assert_eq!(selected.size.height, px(32.));
+
+        // Selection indicator: 2px tall, inset 6px from left & right, compound_brand_stroke.
+        let ind = bounds_of(window, part::INDICATOR);
+        assert_eq!(ind.size.height, px(2.));
+        assert_eq!(ind.left() - selected.left(), px(6.));
+        assert_eq!(selected.right() - ind.right(), px(6.));
+        assert_eq!(ind.bottom(), selected.bottom());
+
+        let painted = painted_boxes(window);
+        assert!(
+            painted
+                .iter()
+                .any(|b| b.bounds == ind && b.has_background(theme.colors.compound_brand_stroke)),
+            "underline indicator should paint compound_brand_stroke"
+        );
+
+        // No separators in Underline appearance.
+        assert!(window.try_find((part::SEPARATOR, 1usize)).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn compact_pinned_tab_is_a_32px_square(cx: &mut TestAppContext) {
+    let mut docs = default_docs();
+    docs[0].pinned = true;
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "budget", |s| s.compact_pinned(true));
+    on(cx, h.window, |window, _| {
+        let pinned = bounds_of(window, part::tab("roadmap"));
+        assert_eq!(pinned.size, size(px(32.), px(32.)));
+        // No pin square or close button inside compact pinned tab.
+        assert!(window.try_find(part::pin("roadmap")).is_none());
+        assert!(window.try_find(part::close("roadmap")).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn single_tab_shrinks_without_scroll_buttons_in_narrow_container(cx: &mut TestAppContext) {
+    let docs = vec![Doc::new("inspector", "Inspector")];
+    let h = mount_strip(cx, size(px(140.), px(240.)), docs, "inspector", |s| {
+        s.with_appearance(DocumentTabsAppearance::Underline)
+    });
+    on(cx, h.window, |window, _| {
+        assert!(window.try_find(part::SCROLL_START).is_none());
+        assert!(window.try_find(part::SCROLL_END).is_none());
+        let strip = bounds_of(window, "strip");
+        let tab = bounds_of(window, part::tab("inspector"));
+        assert!(
+            tab.size.width < strip.size.width,
+            "lone tab ({:?}) should shrink inside narrow strip ({:?})",
+            tab.size.width,
+            strip.size.width
+        );
+    });
+}
+
+// --- Selection, closing and middle-click -------------------------------------
+
+#[gpui_kit::test]
+fn clicking_selects_and_close_button_or_middle_click_closes(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s);
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("photos"), cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(h.active.borrow().as_ref(), "photos");
+
+    // Clicking the close button closes without firing on_select.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        window.click(part::close("photos"), cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(h.log.borrow().as_slice(), ["close photos"]);
+    assert_eq!(h.docs.borrow().len(), 2);
+
+    // Middle-click closes an unpinned closable tab.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        let center = bounds_of(window, part::tab("budget")).center();
+        window.pointer_move(center, None, cx);
+        window.pointer_down(center, MouseButton::Middle, cx);
+        window.pointer_up(center, MouseButton::Middle, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(h.log.borrow().as_slice(), ["close budget"]);
+    assert_eq!(h.docs.borrow().len(), 1);
+}
+
+// --- Pinned tabs come first and cannot be closed -----------------------------
+
+#[gpui_kit::test]
+fn pinned_tabs_come_first_and_resist_closing(cx: &mut TestAppContext) {
+    // Put the pinned tab LAST in caller order to prove visual partitioning.
+    let mut docs = vec![
+        Doc::new("a", "Q3 budget"),
+        Doc::new("b", "Holiday photos"),
+        Doc::new("p", "Team roadmap"),
+    ];
+    docs[2].pinned = true;
+
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "p", |s| s);
+    on(cx, h.window, |window, cx| {
+        let p_box = bounds_of(window, part::tab("p"));
+        let a_box = bounds_of(window, part::tab("a"));
+        let b_box = bounds_of(window, part::tab("b"));
+        assert!(p_box.left() < a_box.left(), "pinned tab must come first");
+        assert!(a_box.left() < b_box.left());
+
+        // No close button on a pinned tab; middle-click and Delete do nothing.
+        assert!(window.try_find(part::close("p")).is_none());
+        let center = p_box.center();
+        window.pointer_move(center, None, cx);
+        window.pointer_down(center, MouseButton::Middle, cx);
+        window.pointer_up(center, MouseButton::Middle, cx);
+        window.click(part::tab("p"), cx);
+        press(window, "delete", cx);
+    });
+    assert!(
+        !h.log
+            .borrow()
+            .iter()
+            .any(|entry| entry.starts_with("close")),
+        "pinned tab must not close: {:?}",
+        h.log.borrow()
+    );
+}
+
+// --- Unsaved mark becomes the close button on hover --------------------------
+
+#[gpui_kit::test]
+fn unsaved_mark_becomes_close_button_on_hover(cx: &mut TestAppContext) {
+    let mut docs = default_docs();
+    docs[1].modified = true;
+
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "budget", |s| s);
+    on(cx, h.window, |window, cx| {
+        // At rest, modified tab shows the unsaved dot and not the close button.
+        assert!(window.try_find(part::unsaved("budget")).is_some());
+        assert!(window.try_find(part::close("budget")).is_none());
+
+        // Hovering the modified tab swaps the dot for the close button.
+        let center = bounds_of(window, part::tab("budget")).center();
+        window.pointer_move(center, None, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find(part::unsaved("budget")).is_none());
+        assert!(window.try_find(part::close("budget")).is_some());
+
+        // Clicking the revealed close button closes the tab.
+        window.click(part::close("budget"), cx);
+        window.render_frame(cx);
+    });
+    assert!(h.log.borrow().iter().any(|e| e == "close budget"));
+}
+
+// --- Keyboard: roving tabindex, arrows, Home/End, Delete, reorder, actions ---
+
+#[gpui_kit::test]
+fn keyboard_roving_tabindex_arrows_home_end_and_delete(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "budget", |s| s);
+    on(cx, h.window, |window, cx| {
+        // Tab into "before", then into the strip (lands on the selected tab "budget").
+        press(window, "tab", cx);
+        assert!(is_focused(window, "before"));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::tab("budget")));
+
+        // Right arrow moves focus AND selects "photos".
+        press(window, "right", cx);
+        assert!(is_focused(window, part::tab("photos")));
+    });
+    assert_eq!(*h.log.borrow(), ["select photos"]);
+    assert_eq!(h.active.borrow().as_ref(), "photos");
+
+    on(cx, h.window, |window, cx| {
+        // Right wraps around to "roadmap".
+        press(window, "right", cx);
+        assert!(is_focused(window, part::tab("roadmap")));
+    });
+    assert_eq!(*h.log.borrow(), ["select photos", "select roadmap"]);
+    assert_eq!(h.active.borrow().as_ref(), "roadmap");
+
+    on(cx, h.window, |window, cx| {
+        // End jumps to last ("photos"), Home jumps to first ("roadmap").
+        press(window, "end", cx);
+        assert!(is_focused(window, part::tab("photos")));
+        press(window, "home", cx);
+        assert!(is_focused(window, part::tab("roadmap")));
+
+        // Tab leaves the strip (to new-tab button, then all-tabs, then "after")
+        // rather than stepping through every tab or close button.
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::NEW_TAB));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::ALL_TABS));
+        press(window, "tab", cx);
+        assert!(is_focused(window, "after"));
+    });
+
+    // Focus "budget" and press Delete to close it.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("budget"), cx);
+        window.render_frame(cx);
+        press(window, "delete", cx);
+    });
+    assert!(h.log.borrow().iter().any(|e| e == "close budget"));
+}
+
+#[gpui_kit::test]
+fn ctrl_shift_page_keys_and_actions_switch_reorder_and_close(cx: &mut TestAppContext) {
+    let mut docs = vec![
+        Doc::new("p1", "Overview"),
+        Doc::new("a", "Q3 budget"),
+        Doc::new("b", "Holiday photos"),
+        Doc::new("c", "Invoice 1042"),
+    ];
+    docs[0].pinned = true;
+
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "a", |s| s);
+
+    // MoveTabRight via Ctrl+Shift+PageDown moves "a" from index 1 to 2.
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("a"), cx);
+        window.render_frame(cx);
+        press(window, "ctrl-shift-pagedown", cx);
+    });
+    assert!(h.log.borrow().iter().any(|e| e == "move a:1->2"));
+
+    // MoveTabLeft moves "a" back from 2 to 1, and another MoveTabLeft does NOT
+    // cross into pinned slot 0.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("a"), cx);
+        window.render_frame(cx);
+        press(window, "ctrl-shift-pageup", cx);
+        press(window, "ctrl-shift-pageup", cx);
+    });
+    assert_eq!(
+        h.log
+            .borrow()
+            .iter()
+            .filter(|e| e.starts_with("move "))
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["move a:2->1"]
+    );
+
+    // Strip actions: NextTab, PreviousTab, ActivateTab, CloseTab, NewTab.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("a"), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(NextTab), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(PreviousTab), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(ActivateTab(3)), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(CloseTab), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(MoveTabLeft), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(MoveTabRight), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(NewTab), cx);
+        window.render_frame(cx);
+    });
+    let log = h.log.borrow();
+    assert!(log.iter().any(|e| e == "select b"), "{log:?}");
+    assert!(log.iter().any(|e| e == "select c"), "{log:?}");
+    assert!(log.iter().any(|e| e == "close c"), "{log:?}");
+    assert!(log.iter().any(|e| e == "new-tab"), "{log:?}");
+}
+
+// --- Drag-to-reorder within the strip (and not across strips/groups) ---------
+
+#[gpui_kit::test]
+fn dragging_reorders_within_strip_and_respects_pinned_boundary(cx: &mut TestAppContext) {
+    let mut docs = vec![
+        Doc::new("p", "Overview"),
+        Doc::new("a", "Q3 budget"),
+        Doc::new("b", "Holiday photos"),
+        Doc::new("c", "Invoice 1042"),
+    ];
+    docs[0].pinned = true;
+
+    let h = mount_strip(cx, size(px(800.), px(300.)), docs, "a", |s| s);
+
+    // Drag "a" (index 1) onto "c" (index 3).
+    on(cx, h.window, |window, cx| {
+        let from = bounds_of(window, part::tab("a")).center();
+        let to = bounds_of(window, part::tab("c")).center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        h.log.borrow().iter().any(|e| e == "move a:1->3"),
+        "expected move a:1->3, got {:?}",
+        h.log.borrow()
+    );
+
+    // Dragging an unpinned tab onto the pinned tab is ignored.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        let from = bounds_of(window, part::tab("b")).center();
+        let to = bounds_of(window, part::tab("p")).center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        !h.log.borrow().iter().any(|e| e.starts_with("move ")),
+        "drag across pinned boundary should be ignored: {:?}",
+        h.log.borrow()
+    );
+}
+
+#[gpui_kit::test]
+fn dragging_between_two_strips_does_not_reorder_the_other_strip(cx: &mut TestAppContext) {
+    let moved = Rc::new(Cell::new(false));
+    let moved_cb = moved.clone();
+    let window = mount(cx, size(px(700.), px(300.)), move |window, cx| {
+        let s1 = window
+            .use_keyed_state("s1", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let s2 = window
+            .use_keyed_state("s2", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let m1 = moved_cb.clone();
+        let m2 = moved_cb.clone();
+        vec![
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("strip-one", &s1)
+                        .tab(DocumentTab::new("one-a", "Q3 budget"))
+                        .tab(DocumentTab::new("one-b", "Holiday photos"))
+                        .selected_value("one-a")
+                        .on_reorder(move |_, _, _| m1.set(true)),
+                )
+                .into_any_element(),
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("strip-two", &s2)
+                        .tab(DocumentTab::new("two-a", "Team roadmap"))
+                        .tab(DocumentTab::new("two-b", "Invoice 1042"))
+                        .selected_value("two-a")
+                        .on_reorder(move |_, _, _| m2.set(true)),
+                )
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("one-a")).center();
+        let to = bounds_of(window, part::tab("two-b")).center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert!(!moved.get(), "dragging onto another strip must be ignored");
+}
+
+// --- Context menu (right-click and Shift+F10) --------------------------------
+
+#[gpui_kit::test]
+fn tab_context_menu_opens_on_right_click_and_shift_f10(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "budget", |s| {
+        s.context_menu(|tab, _, _| {
+            MenuList::new()
+                .entry(MenuItem::new("ctx-close", "Close"))
+                .entry(MenuItem::new(
+                    "ctx-pin",
+                    if tab.is_pinned() { "Unpin" } else { "Pin" },
+                ))
+        })
+    });
+
+    common::enable_a11y(cx, h.window);
+    // Right-click opens context menu.
+    on(cx, h.window, |window, cx| {
+        window.click_with_options(
+            part::tab("budget"),
+            ClickOptions::new().with_button(MouseButton::Right),
+            cx,
+        );
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find(menu_part::SURFACE).is_some());
+        press(window, "escape", cx);
+        assert!(window.try_find(menu_part::SURFACE).is_none());
+    });
+
+    // Shift+F10 on focused tab opens context menu under the tab and Escape
+    // restores focus to the tab.
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("budget"), cx);
+        window.render_frame(cx);
+        assert!(is_focused(window, part::tab("budget")));
+        let tab_bounds = bounds_of(window, part::tab("budget"));
+
+        press(window, "shift-f10", cx);
+        let surface = bounds_of(window, menu_part::SURFACE);
+        assert_eq!(surface.origin, tab_bounds.bottom_left());
+        common::assert_menu_active(window, "ctx-close");
+
+        press(window, "escape", cx);
+        assert!(window.try_find(menu_part::SURFACE).is_none());
+        assert!(is_focused(window, part::tab("budget")));
+    });
+}
+
+// --- Overflow scrolling and all-tabs menu ------------------------------------
+
+#[gpui_kit::test]
+fn overflow_shows_scroll_buttons_and_all_tabs_menu_selects_and_scrolls(cx: &mut TestAppContext) {
+    let docs: Vec<Doc> = (1..=10)
+        .map(|i| Doc::new(&format!("doc{i}"), &format!("Project {i}")))
+        .collect();
+    let h = mount_strip(cx, size(px(460.), px(360.)), docs, "doc1", |s| s);
+
+    on(cx, h.window, |window, cx| {
+        // Scroll buttons appear at 24×24 when overflowing. At scroll offset 0,
+        // `SCROLL_START` is `disabled_focusable` (refuses clicks while staying
+        // focusable so reaching an end never drops keyboard focus).
+        let start_btn = window.find(part::SCROLL_START);
+        let end_btn = window.find(part::SCROLL_END);
+        assert_eq!(start_btn.bounds().size, size(px(24.), px(24.)));
+        assert_eq!(end_btn.bounds().size, size(px(24.), px(24.)));
+        assert_eq!(h.state.read(cx).scroll_handle().offset().x, px(0.));
+        window.click(part::SCROLL_START, cx);
+        window.render_frame(cx);
+        assert_eq!(
+            h.state.read(cx).scroll_handle().offset().x,
+            px(0.),
+            "disabled_focusable scroll-start must not scroll at offset 0"
+        );
+
+        // Clicking scroll-end scrolls forward and enables scroll-start.
+        window.click(part::SCROLL_END, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let scrolled_x = h.state.read(cx).scroll_handle().offset().x;
+        assert!(scrolled_x < px(0.), "scroll-end should scroll forward");
+        window.click(part::SCROLL_START, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(
+            h.state.read(cx).scroll_handle().offset().x > scrolled_x,
+            "scroll-start should scroll back once enabled"
+        );
+
+        // Open the all-tabs menu and pick doc9.
+        window.click(part::ALL_TABS, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find(menu_part::SURFACE).is_some());
+        window.click(part::all_tabs_item("doc9"), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find(menu_part::SURFACE).is_none());
+    });
+    assert_eq!(h.active.borrow().as_ref(), "doc9");
+}
+
+// --- New-tab button shortcut tooltip (from X1) -------------------------------
+
+#[gpui_kit::test]
+fn new_tab_tooltip_includes_bound_shortcut(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s);
+    cx.update(|cx| {
+        cx.bind_keys([KeyBinding::new("ctrl-t", NewTab, None)]);
+    });
+    on(cx, h.window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let new_tab = window.find(part::NEW_TAB);
+        let label = new_tab.label().unwrap_or_default();
+        assert!(
+            label.contains("New tab ("),
+            "expected NewTab shortcut in tooltip label, got `{label}`"
+        );
+        window.click(part::NEW_TAB, cx);
+    });
+    assert!(h.log.borrow().iter().any(|e| e == "new-tab"));
+}
+
+// --- TitleBar integration: tabs stop presses; drag area stays draggable ------
+
+fn press_goes_on(
+    window: &mut Window,
+    button: MouseButton,
+    pos: Point<Pixels>,
+    cx: &mut App,
+) -> bool {
+    window.pointer_move(pos, None, cx);
+    let result = window.dispatch_event(
+        MouseDownEvent {
+            button,
+            position: pos,
+            modifiers: window.modifiers(),
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+        cx,
+    );
+    window.pointer_up(pos, button, cx);
+    result.propagate
+}
+
+#[gpui_kit::test]
+fn in_title_bar_tabs_and_buttons_stop_presses_while_drag_area_stays_draggable(
+    cx: &mut TestAppContext,
+) {
+    let reordered = Rc::new(Cell::new(false));
+    let reordered_cb = reordered.clone();
+    let window = mount(cx, size(px(760.), px(300.)), move |window, cx| {
+        let state = window
+            .use_keyed_state("tb-tabs-state", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let bg = cx.fluent().colors.neutral_background_3;
+        let reordered_cb = reordered_cb.clone();
+        vec![
+            div()
+                .w_full()
+                .child(
+                    TitleBar::new().tall().bg(bg).child(
+                        DocumentTabs::new("tb-tabs", &state)
+                            .in_title_bar()
+                            .tab(DocumentTab::new("a", "Q3 budget").icon(IconName::Document))
+                            .tab(DocumentTab::new("b", "Holiday photos").icon(IconName::Document))
+                            .selected_value("a")
+                            .on_reorder(move |_, _, _| reordered_cb.set(true))
+                            .on_new_tab(|_, _, _| {})
+                            .all_tabs_menu(true),
+                    ),
+                )
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    on(cx, window, |window, cx| {
+        // Strip fills the tall title bar (48px), tabs aligned to bottom (32px).
+        let strip = bounds_of(window, "tb-tabs");
+        assert_eq!(strip.size.height, TITLE_BAR_TALL_HEIGHT);
+        let tab_a = bounds_of(window, part::tab("a"));
+        assert_eq!(tab_a.size.height, px(32.));
+        assert_eq!(tab_a.bottom(), strip.bottom());
+        let tab = window.within(part::tab("a"));
+        let icon = tab.find(part::ICON).bounds();
+        let title = tab.find(part::TITLE).bounds();
+        let close = tab.find(part::close("a")).bounds();
+        assert_eq!(title.left() - icon.right(), px(10.));
+        assert_eq!(close.left() - title.right(), px(10.));
+
+        // Drag area is at least 40px wide, separating the tab controls from
+        // the caption buttons (`all-tabs` sits on the 32px tab band before it).
+        let drag_area = bounds_of(window, part::DRAG_AREA);
+        assert!(drag_area.size.width >= px(40.));
+        let all_tabs = bounds_of(window, part::ALL_TABS);
+        assert!(
+            all_tabs.right() <= drag_area.left(),
+            "in title bar, all-tabs button should sit before the drag area"
+        );
+
+        // Left press on tabs, close button, new-tab and all-tabs does NOT propagate to TitleBar.
+        for id in [
+            gpui_kit::ElementId::from(part::tab("a")),
+            gpui_kit::ElementId::from(part::close("a")),
+            gpui_kit::ElementId::from(part::NEW_TAB),
+            gpui_kit::ElementId::from(part::ALL_TABS),
+        ] {
+            let center = bounds_of(window, id.clone()).center();
+            assert!(
+                !press_goes_on(window, MouseButton::Left, center, cx),
+                "left press on `{id:?}` must not propagate to TitleBar"
+            );
+        }
+
+        // Right press on a tab without a context menu still stops before TitleBar's window menu.
+        let tab_b = bounds_of(window, part::tab("b")).center();
+        assert!(
+            !press_goes_on(window, MouseButton::Right, tab_b, cx),
+            "right press on tab in title bar must not reach TitleBar"
+        );
+
+        // Left press on DRAG_AREA propagates to TitleBar (window drag / double-click maximize).
+        let empty = drag_area.center();
+        assert!(
+            press_goes_on(window, MouseButton::Left, empty, cx),
+            "left press on DRAG_AREA must reach TitleBar"
+        );
+
+        // Dragging a tab inside TitleBar reorders instead of dragging the window.
+        let from = bounds_of(window, part::tab("a")).center();
+        let to = bounds_of(window, part::tab("b")).center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert!(reordered.get(), "dragging a tab in title bar must reorder");
+}
+
+// --- Accessibility roles, names, descriptions and zero-based positions -------
+
+#[gpui_kit::test]
+fn accessibility_roles_names_descriptions_and_positions(cx: &mut TestAppContext) {
+    let mut docs = vec![
+        Doc::new("p", "Team roadmap"),
+        Doc::new("d", "Q3 budget"),
+        Doc::new("n", "Holiday photos"),
+    ];
+    docs[0].pinned = true;
+    docs[1].modified = true;
+
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "d", |s| s);
+    let mut vcx = VisualTestContext::from_window(h.window, cx);
+    vcx.simulate_accessibility_activation();
+    vcx.update(|window, cx| window.render_frame(cx));
+
+    vcx.update(|window, _| {
+        let list = window.find(part::LIST);
+        assert_eq!(list.role(), Some(Role::TabList));
+
+        let tab_p = window.find(part::tab("p"));
+        assert_eq!(tab_p.role(), Some(Role::Tab));
+        assert_eq!(tab_p.label(), Some("Team roadmap"));
+        assert_eq!(tab_p.description(), Some("Pinned"));
+        assert_eq!(tab_p.selected(), Some(false));
+
+        let tab_d = window.find(part::tab("d"));
+        assert_eq!(tab_d.role(), Some(Role::Tab));
+        assert_eq!(tab_d.label(), Some("Q3 budget"));
+        assert_eq!(tab_d.description(), Some("Modified"));
+        assert_eq!(tab_d.selected(), Some(true));
+
+        let tab_n = window.find(part::tab("n"));
+        assert_eq!(tab_n.role(), Some(Role::Tab));
+        assert_eq!(tab_n.label(), Some("Holiday photos"));
+        assert_eq!(tab_n.description(), None);
+        assert_eq!(tab_n.selected(), Some(false));
+
+        let close_n = window.find(part::close("n"));
+        assert_eq!(close_n.role(), Some(Role::Button));
+        assert_eq!(close_n.label(), Some("Close Holiday photos"));
+
+        // Verify AccessKit JSON has zero-based positions and container set_size = 3.
+        let json = window
+            .debug_a11y_tree_json()
+            .expect("a11y tree available after activation");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid a11y JSON");
+        let nodes = parsed["nodes"].as_object().expect("nodes map");
+        let tablist_node = nodes
+            .values()
+            .find(|n| n["aria"]["role"] == "TabList")
+            .expect("TabList node");
+        assert_eq!(tablist_node["aria"]["size_of_set"], 3);
+        let mut positions: Vec<i64> = nodes
+            .values()
+            .filter(|n| n["aria"]["role"] == "Tab")
+            .filter_map(|n| n["aria"]["position_in_set"].as_i64())
+            .collect();
+        positions.sort();
+        assert_eq!(positions, vec![0, 1, 2]);
+
+        // All three tabs are discoverable by Role::Tab.
+        assert_eq!(window.find_all_by_role(Role::Tab).len(), 3);
+    });
+
+    vcx.update(|window, cx| {
+        press(window, "tab", cx);
+        press(window, "tab", cx);
+        for (key, label) in [("right", "Holiday photos"), ("left", "Q3 budget")] {
+            press(window, key, cx);
+            let json = window.debug_a11y_tree_json().unwrap();
+            let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let focused = tree["gpui_focus"].as_str().expect("focused tab");
+            let selected: Vec<_> = tree["nodes"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(_, node)| {
+                    node["aria"]["role"] == "Tab" && node["aria"]["selected"] == true
+                })
+                .map(|(id, _)| id.as_str())
+                .collect();
+            assert_eq!(selected, [focused]);
+            assert_eq!(tree["nodes"][focused]["aria"]["label"], label);
+        }
+    });
+    assert_eq!(*h.log.borrow(), ["select n", "select d"]);
+}
+
+// --- Regression tests for review findings ------------------------------------
+
+#[gpui_kit::test]
+fn closing_focused_tab_moves_focus_to_successor_and_keeps_arrows_working(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "budget", |s| s);
+
+    // Tab into the strip (lands on selected tab "budget"), press Delete:
+    // focus must move to the next tab in visual order ("photos") and arrow
+    // keys must keep navigating immediately without extra settle hacks.
+    on(cx, h.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::tab("budget")));
+
+        window.press("delete", cx);
+        window.render_frame(cx);
+        assert!(window.try_find(part::tab("budget")).is_none());
+        assert!(
+            is_focused(window, part::tab("photos")),
+            "Delete on middle tab must move focus to the next visual tab"
+        );
+
+        // Arrow navigation continues working right away.
+        window.press("left", cx);
+        window.render_frame(cx);
+        assert!(is_focused(window, part::tab("roadmap")));
+
+        // Move back to last tab ("photos") and close via CloseTab action:
+        // focus must fall back to previous tab ("roadmap").
+        window.press("right", cx);
+        window.render_frame(cx);
+        assert!(is_focused(window, part::tab("photos")));
+        window.dispatch_action(Box::new(CloseTab), cx);
+    });
+    on(cx, h.window, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(part::tab("photos")).is_none());
+        assert!(
+            is_focused(window, part::tab("roadmap")),
+            "CloseTab on last tab must move focus to the previous tab"
+        );
+
+        // Close the final tab via CloseTab: focus moves to the strip's
+        // container_focus so NewTab still works on an empty strip.
+        window.dispatch_action(Box::new(CloseTab), cx);
+    });
+    on(cx, h.window, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(part::tab("roadmap")).is_none());
+        assert!(
+            h.state.read(cx).focus_handle(cx).is_focused(window),
+            "closing the last tab must move focus to container_focus"
+        );
+
+        window.dispatch_action(Box::new(NewTab), cx);
+    });
+    assert!(
+        h.log.borrow().iter().any(|e| e == "new-tab"),
+        "NewTab must work when container_focus holds focus on an empty strip"
+    );
+}
+
+#[gpui_kit::test]
+fn wheel_scroll_applies_delta_once_on_overflowing_strip(cx: &mut TestAppContext) {
+    let docs: Vec<Doc> = (1..=10)
+        .map(|i| Doc::new(&format!("doc{i}"), &format!("Project {i}")))
+        .collect();
+    let h = mount_strip(cx, size(px(460.), px(360.)), docs, "doc1", |s| s);
+
+    on(cx, h.window, |window, cx| {
+        assert_eq!(h.state.read(cx).scroll_handle().offset().x, px(0.));
+
+        // Vertical wheel delta over a horizontal-only overflowing strip must
+        // scroll horizontally by one delta (not doubled).
+        window.scroll(part::LIST, ScrollDelta::Pixels(point(px(0.), px(-40.))), cx);
+        window.render_frame(cx);
+        assert_eq!(
+            h.state.read(cx).scroll_handle().offset().x,
+            px(-40.),
+            "vertical wheel delta must be applied exactly once"
+        );
+
+        // Horizontal wheel delta must likewise be applied once.
+        window.scroll(part::LIST, ScrollDelta::Pixels(point(px(-30.), px(0.))), cx);
+        window.render_frame(cx);
+        assert_eq!(
+            h.state.read(cx).scroll_handle().offset().x,
+            px(-70.),
+            "horizontal wheel delta must be applied exactly once"
+        );
+    });
+}
+
+fn add_first_overflowing_tab(cx: &mut TestAppContext) -> StripHarness {
+    let docs: Vec<Doc> = ["a", "b", "c"]
+        .into_iter()
+        .map(|id| Doc::new(id, &id.to_uppercase()))
+        .collect();
+    let h = mount_strip(cx, size(px(460.), px(360.)), docs, "a", |s| s);
+
+    on(cx, h.window, |window, cx| {
+        assert!(
+            window.try_find(part::SCROLL_END).is_none(),
+            "the starting strip must fit without overflow"
+        );
+
+        h.docs.borrow_mut().push(Doc::new("d", "D"));
+        *h.active.borrow_mut() = "d".into();
+        for _ in 0..4 {
+            window.render_frame(cx);
+        }
+
+        assert!(window.try_find(part::SCROLL_END).is_some());
+        assert_tab_in_view(window, "d");
+    });
+    h
+}
+
+#[track_caller]
+fn assert_tab_in_view(window: &Window, id: &str) {
+    let list = bounds_of(window, part::LIST);
+    for part in [part::tab(id), part::close(id)] {
+        let bounds = bounds_of(window, part);
+        assert!(
+            bounds.left() >= list.left() - px(0.5) && bounds.right() <= list.right() + px(0.5),
+            "the selected tab and close button must fit the viewport {list:?}, got {bounds:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn first_overflow_reveals_the_selected_tab(cx: &mut TestAppContext) {
+    add_first_overflowing_tab(cx);
+}
+
+#[gpui_kit::test]
+fn first_overflow_reveals_the_selected_tab_in_rtl(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    let h = add_first_overflowing_tab(cx);
+
+    // Keep the selected tab visible as the viewport shrinks.
+    *h.active.borrow_mut() = "a".into();
+    settle(cx, h.window);
+    cx.simulate_window_resize(h.window, size(px(390.), px(360.)));
+    settle(cx, h.window);
+    on(cx, h.window, |window, _| assert_tab_in_view(window, "a"));
+}
+
+#[gpui_kit::test]
+fn resizing_keeps_a_visible_selection_in_view_but_respects_manual_scrolling(
+    cx: &mut TestAppContext,
+) {
+    let docs = (1..=10)
+        .map(|i| Doc::new(&format!("doc{i}"), &format!("Project {i}")))
+        .collect();
+    let h = mount_strip(cx, size(px(460.), px(360.)), docs, "doc1", |s| s);
+    on(cx, h.window, |window, cx| {
+        window.scroll(
+            part::LIST,
+            ScrollDelta::Pixels(point(px(-300.), px(0.))),
+            cx,
+        );
+        window.render_frame(cx);
+        assert_eq!(h.state.read(cx).scroll_handle().offset().x, px(-300.));
+    });
+    cx.simulate_window_resize(h.window, size(px(420.), px(360.)));
+    settle(cx, h.window);
+    on(cx, h.window, |_, cx| {
+        assert_eq!(h.state.read(cx).scroll_handle().offset().x, px(-300.))
+    });
+
+    // A new selection restores automatic reveal, including on the next resize.
+    *h.active.borrow_mut() = "doc10".into();
+    settle(cx, h.window);
+    cx.simulate_window_resize(h.window, size(px(390.), px(360.)));
+    settle(cx, h.window);
+    on(cx, h.window, |window, _| {
+        assert_tab_in_view(window, "doc10")
+    });
+}
+
+#[gpui_kit::test]
+fn overflow_schedules_next_frame_to_reveal_scroll_buttons(cx: &mut TestAppContext) {
+    let docs: Vec<Doc> = (1..=10)
+        .map(|i| Doc::new(&format!("doc{i}"), &format!("Project {i}")))
+        .collect();
+
+    // Mount renders only the first frame (no `settle`, no unrelated input).
+    let window = mount(cx, size(px(460.), px(360.)), move |window, cx| {
+        let state = window
+            .use_keyed_state("overflow-first-frame-state", cx, |_, cx| {
+                cx.new(DocumentTabsState::new)
+            })
+            .read(cx)
+            .clone();
+        vec![
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("strip", &state)
+                        .tabs(docs.iter().map(Doc::to_tab))
+                        .selected_value("doc1"),
+                )
+                .into_any_element(),
+        ]
+    });
+
+    on(cx, window, |window, cx| {
+        // First-frame prepaint discovered overflow and must have scheduled a
+        // next-frame callback via `request_animation_frame()`.
+        let ran = window.simulate_next_frame(cx);
+        assert!(
+            ran > 0,
+            "discovering overflow during prepaint must schedule a next-frame redraw"
+        );
+        // Draw WITHOUT calling `window.refresh()` or dispatching any input:
+        // the notified view alone must re-render and reveal the scroll buttons.
+        window.draw(cx).clear(cx);
+        assert!(
+            window.try_find(part::SCROLL_START).is_some(),
+            "SCROLL_START must appear on the scheduled follow-up frame"
+        );
+        assert!(
+            window.try_find(part::SCROLL_END).is_some(),
+            "SCROLL_END must appear on the scheduled follow-up frame"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn macos_backspace_closes_focused_tab_and_non_mac_ignores_it(cx: &mut TestAppContext) {
+    let set_os = |cx: &mut TestAppContext, os: OperatingSystem| {
+        let info = cx.read(|cx| cx.platform_info());
+        cx.set_platform_info(PlatformInfo { os, ..info });
+    };
+
+    set_os(cx, OperatingSystem::Linux);
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "budget", |s| s);
+
+    // On Linux/Windows, Backspace must not close the focused tab.
+    on(cx, h.window, |window, cx| {
+        window.click(part::tab("budget"), cx);
+        window.render_frame(cx);
+        press(window, "backspace", cx);
+        assert!(
+            window.try_find(part::tab("budget")).is_some(),
+            "Backspace must not close a tab on non-macOS"
+        );
+    });
+
+    // On macOS, Backspace (the physical Delete key) closes the focused tab
+    // and transfers focus to its successor; forward Delete continues to work.
+    set_os(cx, OperatingSystem::Mac);
+    on(cx, h.window, |window, cx| {
+        press(window, "backspace", cx);
+        assert!(
+            window.try_find(part::tab("budget")).is_none(),
+            "Backspace must close the focused tab on macOS"
+        );
+        assert!(is_focused(window, part::tab("photos")));
+
+        press(window, "delete", cx);
+        assert!(
+            window.try_find(part::tab("photos")).is_none(),
+            "Delete must still close the focused tab on macOS"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn next_and_previous_tab_without_selection_start_at_ends_and_empty_strip_tracks_root_focus(
+    cx: &mut TestAppContext,
+) {
+    let log: Log = Rc::default();
+    let log_sel = log.clone();
+    let log_new = log.clone();
+    let state_slot: Rc<RefCell<Option<Entity<DocumentTabsState>>>> = Rc::default();
+    let docs = Rc::new(RefCell::new(default_docs()));
+
+    let window = mount(cx, SMALL_WINDOW, {
+        let docs = docs.clone();
+        let state_slot = state_slot.clone();
+        move |window, cx| {
+            let state = window
+                .use_keyed_state("no-sel-state", cx, |_, cx| cx.new(DocumentTabsState::new))
+                .read(cx)
+                .clone();
+            *state_slot.borrow_mut() = Some(state.clone());
+            let log_sel = log_sel.clone();
+            let log_new = log_new.clone();
+            vec![
+                div()
+                    .w_full()
+                    .child(
+                        DocumentTabs::new("strip", &state)
+                            .tabs(docs.borrow().iter().map(Doc::to_tab))
+                            .on_select(move |id, _, _| {
+                                log_sel.borrow_mut().push(format!("select {id}"));
+                            })
+                            .on_new_tab(move |_, _, _| {
+                                log_new.borrow_mut().push("new-tab".into());
+                            }),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+    settle(cx, window);
+
+    // Focus the strip's new-tab button (inside root, so actions bubble to root,
+    // while neither a tab nor a selection is active).
+    on(cx, window, |window, cx| {
+        press(window, "tab", cx); // enters strip on tab 0
+        press(window, "tab", cx); // moves to NEW_TAB inside root
+        assert!(is_focused(window, part::NEW_TAB));
+
+        window.dispatch_action(Box::new(NextTab), cx);
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(PreviousTab), cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(
+        log.borrow().as_slice(),
+        ["select roadmap", "select photos"],
+        "NextTab with no current tab must select index 0 and PreviousTab must select len - 1"
+    );
+
+    // Empty strip: focus_handle() returns the mounted container_focus.
+    log.borrow_mut().clear();
+    docs.borrow_mut().clear();
+    let state = state_slot.borrow().clone().expect("state initialized");
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let handle = state.read(cx).focus_handle(cx);
+        handle.focus(window, cx);
+        window.render_frame(cx);
+        assert!(handle.is_focused(window));
+        window.dispatch_action(Box::new(NewTab), cx);
+    });
+    assert_eq!(log.borrow().as_slice(), ["new-tab"]);
+}
+
+#[gpui_kit::test]
+fn middle_release_outside_strip_clears_middle_pressed(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s);
+
+    on(cx, h.window, |window, cx| {
+        let tab_center = bounds_of(window, part::tab("budget")).center();
+        let outside = bounds_of(window, "after").center();
+
+        // Press middle button on "budget", move outside the strip and release.
+        window.pointer_move(tab_center, None, cx);
+        window.pointer_down(tab_center, MouseButton::Middle, cx);
+        window.pointer_move(outside, Some(MouseButton::Middle), cx);
+        window.pointer_up(outside, MouseButton::Middle, cx);
+        window.render_frame(cx);
+
+        // A later stray middle release over "budget" must not close it.
+        window.pointer_move(tab_center, None, cx);
+        window.pointer_up(tab_center, MouseButton::Middle, cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find(part::tab("budget")).is_some(),
+            "releasing middle button outside the strip must clear middle_pressed"
+        );
+    });
+}
+
+// --- Close button overlay mode -----------------------------------------------
+
+#[gpui_kit::test]
+fn close_button_overlay_mode_default_hides_unselected_close_until_hover(cx: &mut TestAppContext) {
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| {
+        assert_eq!(
+            s.close_button_overlay_mode(),
+            DocumentTabsCloseButtonOverlayMode::OnPointerOver
+        );
+        s
+    });
+
+    on(cx, h.window, |window, cx| {
+        // Selected tab shows its close button; unselected unhovered tabs hide theirs.
+        assert!(window.find(part::close("roadmap")).visible());
+        assert!(
+            !window.find(part::close("budget")).visible(),
+            "default OnPointerOver must hide close button on unselected unhovered tab"
+        );
+        assert!(!window.find(part::close("photos")).visible());
+
+        // Hovering an unselected tab reveals its close button.
+        let center = bounds_of(window, part::tab("budget")).center();
+        window.pointer_move(center, None, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.find(part::close("budget")).visible());
+    });
+}
+
+#[gpui_kit::test]
+fn close_button_overlay_mode_always_shows_clickable_close_on_unselected_unhovered_tabs(
+    cx: &mut TestAppContext,
+) {
+    let mut docs = vec![
+        Doc::new("pin", "Overview"),
+        Doc::new("active", "Team roadmap"),
+        Doc::new(
+            "long",
+            "Quarterly household budget and travel expense summary for every region",
+        ),
+        Doc::new("fixed", "Read-only archive"),
+        Doc::new("dirty", "Invoice 1042"),
+    ];
+    docs[0].pinned = true;
+    docs[3].closable = false;
+    docs[4].modified = true;
+
+    let h = mount_strip(cx, size(px(1100.), px(320.)), docs, "active", |s| {
+        let s = s.with_close_button_overlay_mode(DocumentTabsCloseButtonOverlayMode::Always);
+        assert_eq!(
+            s.close_button_overlay_mode(),
+            DocumentTabsCloseButtonOverlayMode::Always
+        );
+        s
+    });
+
+    on(cx, h.window, |window, cx| {
+        // Selected and unselected closable unmodified tabs both show their close button at rest.
+        let active_close = window.find(part::close("active"));
+        assert!(active_close.visible());
+
+        let long_close = window.find(part::close("long"));
+        assert!(
+            long_close.visible(),
+            "Always mode must show close button on unselected unhovered tab"
+        );
+        assert_eq!(long_close.role(), Some(Role::Button));
+        assert_eq!(
+            long_close.label(),
+            Some("Close Quarterly household budget and travel expense summary for every region")
+        );
+        assert_eq!(long_close.bounds().size, size(px(24.), px(24.)));
+
+        // Long title still respects the 240px max tab width with close button inside bounds.
+        let long_tab = bounds_of(window, part::tab("long"));
+        assert!(
+            long_tab.size.width <= px(240.5),
+            "long tab width {:?}",
+            long_tab.size.width
+        );
+        assert!(long_close.bounds().right() <= long_tab.right());
+
+        // Pinned and non-closable tabs still have no close button; modified tab keeps its unsaved dot at rest.
+        assert!(window.try_find(part::close("pin")).is_none());
+        assert!(window.try_find(part::close("fixed")).is_none());
+        assert!(window.try_find(part::unsaved("dirty")).is_some());
+        assert!(window.try_find(part::close("dirty")).is_none());
+
+        // Keyboard focus still skips close buttons (single roving stop for tabs).
+        press(window, "tab", cx);
+        assert!(is_focused(window, "before"));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::tab("active")));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::NEW_TAB));
+
+        // Clicking the visible close button on the unselected tab closes it without selecting it.
+        window.click(part::close("long"), cx);
+        window.render_frame(cx);
+    });
+
+    assert_eq!(h.log.borrow().as_slice(), ["close long"]);
+    assert_eq!(h.active.borrow().as_ref(), "active");
+    assert!(h.docs.borrow().iter().all(|d| d.id.as_ref() != "long"));
+}
+
+#[gpui_kit::test]
+fn close_button_overlay_mode_always_works_with_overflowing_strip(cx: &mut TestAppContext) {
+    let docs: Vec<Doc> = (1..=8)
+        .map(|i| Doc::new(&format!("doc{i}"), &format!("Project {i}")))
+        .collect();
+    let h = mount_strip(cx, size(px(460.), px(320.)), docs, "doc1", |s| {
+        s.with_close_button_overlay_mode(DocumentTabsCloseButtonOverlayMode::Always)
+    });
+
+    on(cx, h.window, |window, cx| {
+        assert!(window.try_find(part::SCROLL_START).is_some());
+        assert!(window.try_find(part::SCROLL_END).is_some());
+        assert!(window.find(part::close("doc2")).visible());
+        window.click(part::close("doc2"), cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(h.log.borrow().as_slice(), ["close doc2"]);
+}
+
+// --- Double-click on tabs ----------------------------------------------------
+
+#[gpui_kit::test]
+fn double_click_fires_once_with_tab_id_and_selects_on_first_click(cx: &mut TestAppContext) {
+    let dbl_log: Log = Rc::default();
+    let dbl_cb = dbl_log.clone();
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+        let dbl_cb = dbl_cb.clone();
+        s.on_double_click(move |id, _, _| {
+            dbl_cb.borrow_mut().push(id.to_string());
+        })
+    });
+
+    on(cx, h.window, |window, cx| {
+        window.double_click(part::tab("budget"), cx);
+        window.render_frame(cx);
+    });
+
+    assert_eq!(h.active.borrow().as_ref(), "budget");
+    assert!(
+        h.log.borrow().first().map(String::as_str) == Some("select budget"),
+        "first click must select the tab: {:?}",
+        h.log.borrow()
+    );
+    assert_eq!(
+        dbl_log.borrow().as_slice(),
+        ["budget"],
+        "double-click must fire once with the tab's id"
+    );
+    assert_eq!(
+        h.log
+            .borrow()
+            .iter()
+            .filter(|e| e.as_str() == "select budget")
+            .count(),
+        1,
+        "a double-click selects once, on its first click: {:?}",
+        h.log.borrow()
+    );
+
+    // Drag-to-reorder remains unaffected when on_double_click is set.
+    dbl_log.borrow_mut().clear();
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        let from = bounds_of(window, part::tab("roadmap")).center();
+        let to = bounds_of(window, part::tab("photos")).center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        h.log.borrow().iter().any(|e| e == "move roadmap:0->2"),
+        "drag-to-reorder must still work: {:?}",
+        h.log.borrow()
+    );
+    assert!(dbl_log.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn every_second_click_of_a_run_fires_double_click(cx: &mut TestAppContext) {
+    let dbl_log: Log = Rc::default();
+    let dbl_cb = dbl_log.clone();
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+        let dbl_cb = dbl_cb.clone();
+        s.on_double_click(move |id, _, _| {
+            dbl_cb.borrow_mut().push(id.to_string());
+        })
+    });
+
+    // Four quick clicks on one tab arrive counted 1, 2, 3, 4 where the
+    // platform keeps counting: two double-clicks.
+    on(cx, h.window, |window, cx| {
+        let position = bounds_of(window, part::tab("budget")).center();
+        let modifiers = window.modifiers();
+        window.pointer_move(position, None, cx);
+        for click_count in 1..=4 {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers,
+                    click_count,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers,
+                    click_count,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+        }
+    });
+
+    assert_eq!(
+        dbl_log.borrow().as_slice(),
+        ["budget", "budget"],
+        "the second and the fourth click each end a double-click"
+    );
+    assert_eq!(
+        h.log
+            .borrow()
+            .iter()
+            .filter(|e| e.as_str() == "select budget")
+            .count(),
+        2,
+        "the first and the third click each select: {:?}",
+        h.log.borrow()
+    );
+}
+
+#[gpui_kit::test]
+fn two_single_clicks_on_different_tabs_do_not_fire_double_click(cx: &mut TestAppContext) {
+    let dbl_log: Log = Rc::default();
+    let dbl_cb = dbl_log.clone();
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+        let dbl_cb = dbl_cb.clone();
+        s.on_double_click(move |id, _, _| {
+            dbl_cb.borrow_mut().push(id.to_string());
+        })
+    });
+
+    on(cx, h.window, |window, cx| {
+        // Two ordinary single clicks on different tabs.
+        window.click(part::tab("roadmap"), cx);
+        window.click(part::tab("budget"), cx);
+
+        // Even if the platform delivers click_count == 2 on a second tab right
+        // after click_count == 1 on the first tab, different tabs must not fire
+        // on_double_click.
+        let pos_a = bounds_of(window, part::tab("roadmap")).center();
+        let pos_b = bounds_of(window, part::tab("photos")).center();
+        let mods = window.modifiers();
+        window.pointer_move(pos_a, None, cx);
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: pos_a,
+                modifiers: mods,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: pos_a,
+                modifiers: mods,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        window.pointer_move(pos_b, None, cx);
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: pos_b,
+                modifiers: mods,
+                click_count: 2,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: pos_b,
+                modifiers: mods,
+                click_count: 2,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    });
+
+    assert!(
+        dbl_log.borrow().is_empty(),
+        "clicks on different tabs must not fire on_double_click: {:?}",
+        dbl_log.borrow()
+    );
+}
+
+#[gpui_kit::test]
+fn double_click_on_close_button_or_empty_strip_does_not_fire_double_click(cx: &mut TestAppContext) {
+    // Case 1: close button when tab stays open (on_close does not remove it).
+    let dbl_log: Log = Rc::default();
+    let dbl_cb = dbl_log.clone();
+    let window = mount(cx, SMALL_WINDOW, move |window, cx| {
+        let state = window
+            .use_keyed_state("dbl-close-keep-state", cx, |_, cx| {
+                cx.new(DocumentTabsState::new)
+            })
+            .read(cx)
+            .clone();
+        let dbl_cb = dbl_cb.clone();
+        vec![
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("strip", &state)
+                        .tab(DocumentTab::new("a", "Q3 budget"))
+                        .tab(DocumentTab::new("b", "Holiday photos"))
+                        .selected_value("a")
+                        .on_double_click(move |id, _, _| {
+                            dbl_cb.borrow_mut().push(id.to_string());
+                        }),
+                )
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    on(cx, window, |window, cx| {
+        window.double_click(part::close("a"), cx);
+        window.render_frame(cx);
+
+        // Also double-click the empty trailing strip area.
+        let strip = bounds_of(window, "strip");
+        let empty_pos = point(strip.right() - px(10.), strip.center().y);
+        let mods = window.modifiers();
+        window.pointer_move(empty_pos, None, cx);
+        for click_count in 1..=2 {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: empty_pos,
+                    modifiers: mods,
+                    click_count,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: empty_pos,
+                    modifiers: mods,
+                    click_count,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+        }
+    });
+    assert!(
+        dbl_log.borrow().is_empty(),
+        "double-clicking close button or empty strip must not fire on_double_click: {:?}",
+        dbl_log.borrow()
+    );
+
+    // Case 2: close button that removes the tab so the next tab slides under the cursor before click 2.
+    let dbl_log2: Log = Rc::default();
+    let dbl_cb2 = dbl_log2.clone();
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+        let dbl_cb2 = dbl_cb2.clone();
+        s.on_double_click(move |id, _, _| {
+            dbl_cb2.borrow_mut().push(id.to_string());
+        })
+    });
+    on(cx, h.window, |window, cx| {
+        let close_pos = bounds_of(window, part::close("roadmap")).center();
+        let mods = window.modifiers();
+        window.pointer_move(close_pos, None, cx);
+        for click_count in 1..=2 {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: close_pos,
+                    modifiers: mods,
+                    click_count,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: close_pos,
+                    modifiers: mods,
+                    click_count,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+        }
+    });
+    assert!(h.log.borrow().iter().any(|e| e == "close roadmap"));
+    assert!(
+        dbl_log2.borrow().is_empty(),
+        "double-clicking a close button that removes the tab must not fire on_double_click: {:?}",
+        dbl_log2.borrow()
+    );
+}
+
+#[gpui_kit::test]
+fn rtl_mirrors_document_tabs_strip_internals_and_overflow_scroll(cx: &mut TestAppContext) {
+    // 1. Standard strip: tabs flow right-to-left, new-tab sits to the left of last tab,
+    // all-tabs sits at far left; inside each tab, icon is on the right and close on the left.
+    let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| {
+        s.all_tabs_menu(true)
+            .with_close_button_overlay_mode(DocumentTabsCloseButtonOverlayMode::Always)
+            .on_new_tab(|_, _, _| {})
+    });
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    settle(cx, h.window);
+
+    on(cx, h.window, |window, _| {
+        let t_road = bounds_of(window, part::tab("roadmap"));
+        let t_budget = bounds_of(window, part::tab("budget"));
+        let t_photos = bounds_of(window, part::tab("photos"));
+        let new_tab = bounds_of(window, part::NEW_TAB);
+        let all_tabs = bounds_of(window, part::ALL_TABS);
+
+        assert!(
+            t_road.left() > t_budget.left() && t_budget.left() > t_photos.left(),
+            "RTL tab order: roadmap={t_road:?}, budget={t_budget:?}, photos={t_photos:?}"
+        );
+        assert!(
+            t_photos.left() >= new_tab.right() && new_tab.left() >= all_tabs.right(),
+            "RTL strip controls: photos={t_photos:?}, new_tab={new_tab:?}, all_tabs={all_tabs:?}"
+        );
+
+        // Inside a tab: icon on the right, title in the middle, close on the left.
+        let icon = window
+            .within(part::tab("roadmap"))
+            .find(part::ICON)
+            .bounds();
+        let title = window
+            .within(part::tab("roadmap"))
+            .find(part::TITLE)
+            .bounds();
+        let close = bounds_of(window, part::close("roadmap"));
+        assert!(
+            icon.left() >= title.right() && title.left() >= close.right(),
+            "tab internals in RTL: icon={icon:?}, title={title:?}, close={close:?}"
+        );
+    });
+
+    use fluent_components::{BuiltinText, TextOverrides};
+    cx.update(|cx| {
+        TextOverrides::new(|key| match key {
+            BuiltinText::ScrollTabsRight => Some("Droite".into()),
+            BuiltinText::ScrollTabsLeft => Some("Gauche".into()),
+            _ => None,
+        })
+        .install(cx)
+    });
+
+    // 2. Overflowing strip: starts scrolled to the right edge (tab 0 visible on right,
+    // scroll_start disabled on right, scroll_end enabled on left), and clicking scroll_end
+    // brings trailing tabs into view from the left.
+    let many: Vec<Doc> = (0..10)
+        .map(|i| Doc::new(&format!("t{i}"), &format!("Document {i}")))
+        .collect();
+    let ho = mount_strip(cx, gpui_kit::size(px(420.), px(240.)), many, "t0", |s| s);
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    settle(cx, ho.window);
+    settle(cx, ho.window);
+
+    on(cx, ho.window, |window, cx| {
+        let list = bounds_of(window, part::LIST);
+        let scroll_start = bounds_of(window, part::SCROLL_START);
+        let scroll_end = bounds_of(window, part::SCROLL_END);
+        assert!(
+            scroll_start.left() >= list.right() && list.left() >= scroll_end.right(),
+            "RTL scroll buttons: start={scroll_start:?}, list={list:?}, end={scroll_end:?}"
+        );
+        assert_eq!(window.find(part::SCROLL_START).label(), Some("Droite"));
+        assert_eq!(window.find(part::SCROLL_END).label(), Some("Gauche"));
+        // At initial RTL start: tab 0 is flush at the right edge of the viewport.
+        let t0 = bounds_of(window, part::tab("t0"));
+        assert!(
+            (t0.right() - list.right()).abs() <= px(2.),
+            "tab 0 ({t0:?}) should start at right edge of list ({list:?}) in RTL"
+        );
+        // Clicking scroll_end scrolls leftward to reveal later tabs (moving t0 rightward off-screen).
+        let t0_x_before = t0.left();
+        window.click(part::SCROLL_END, cx);
+        window.render_frame(cx);
+        let t0_x_after = bounds_of(window, part::tab("t0")).left();
+        assert!(
+            t0_x_after > t0_x_before,
+            "clicking scroll_end in RTL should shift tabs rightward to reveal left overflow: before={t0_x_before:?}, after={t0_x_after:?}"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn rtl_preserves_logical_accessibility_tab_order_overflow_scroll_into_view_and_drag(
+    cx: &mut TestAppContext,
+) {
+    // 1. Accessibility children order & Tab-stop order stay logical (Alpha, Beta, Gamma)
+    // while visual layout runs right-to-left (Alpha rightmost, Gamma leftmost).
+    let docs = vec![
+        Doc::new("alpha", "Alpha"),
+        Doc::new("beta", "Beta"),
+        Doc::new("gamma", "Gamma"),
+    ];
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "alpha", |s| {
+        s.on_new_tab(|_, _, _| {}).all_tabs_menu(true)
+    });
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    settle(cx, h.window);
+
+    let mut vcx = VisualTestContext::from_window(h.window, cx);
+    vcx.simulate_accessibility_activation();
+    vcx.update(|window, cx| window.render_frame(cx));
+
+    vcx.update(|window, cx| {
+        // Visual order: Alpha > Beta > Gamma.
+        let alpha = bounds_of(window, part::tab("alpha"));
+        let beta = bounds_of(window, part::tab("beta"));
+        let gamma = bounds_of(window, part::tab("gamma"));
+        assert!(
+            alpha.left() > beta.left() && beta.left() > gamma.left(),
+            "RTL visual order must be right-to-left: alpha={alpha:?}, beta={beta:?}, gamma={gamma:?}"
+        );
+
+        // AccessKit TabList children must be in logical order: Alpha(0), Beta(1), Gamma(2).
+        let json = window
+            .debug_a11y_tree_json()
+            .expect("a11y tree available after activation");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid a11y JSON");
+        let nodes = parsed["nodes"].as_object().expect("nodes map");
+        let tablist = nodes
+            .values()
+            .find(|n| n["aria"]["role"] == "TabList")
+            .expect("TabList node");
+        let child_ids = tablist["children"]
+            .as_array()
+            .expect("TabList children array");
+        let tab_order: Vec<(String, i64)> = child_ids
+            .iter()
+            .filter_map(|id| nodes.get(id.as_str()?))
+            .filter(|n| n["aria"]["role"] == "Tab")
+            .map(|n| {
+                (
+                    n["aria"]["label"].as_str().unwrap_or_default().to_string(),
+                    n["aria"]["position_in_set"].as_i64().unwrap_or(-1),
+                )
+            })
+            .collect();
+        assert_eq!(
+            tab_order,
+            vec![
+                ("Alpha".to_string(), 0),
+                ("Beta".to_string(), 1),
+                ("Gamma".to_string(), 2),
+            ],
+            "TabList a11y children in RTL must stay in logical order"
+        );
+
+        // Tab-stop order in RTL stays logical: first Tab lands on the sentinel
+        // `before` button, second Tab lands on Alpha, visual Left arrow steps
+        // Alpha -> Beta -> Gamma, and Tab leaves to NewTab -> AllTabs
+        // (and Shift-Tab returns in reverse).
+        assert_eq!(window.find_all_by_role(Role::Tab).len(), 3);
+        press(window, "tab", cx);
+        assert!(is_focused(window, "before"));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::tab("alpha")));
+        press(window, "left", cx);
+        assert!(is_focused(window, part::tab("beta")));
+        press(window, "left", cx);
+        assert!(is_focused(window, part::tab("gamma")));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::NEW_TAB));
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::ALL_TABS));
+        press(window, "shift-tab", cx);
+        assert!(is_focused(window, part::NEW_TAB));
+        press(window, "shift-tab", cx);
+        assert!(is_focused(window, part::tab("gamma")));
+    });
+
+    // 2. Drag-to-reorder in RTL preserves logical indices (alpha:0 -> gamma:2) and
+    // paints the insertion indicator on the trailing (left) edge when dragging 0 -> 2.
+    h.log.borrow_mut().clear();
+    on(cx, h.window, |window, cx| {
+        let from = bounds_of(window, part::tab("alpha")).center();
+        let to = bounds_of(window, part::tab("gamma")).center();
+        // Start drag and hover over gamma to verify drop indicator on gamma's left edge.
+        window.pointer_down(from, MouseButton::Left, cx);
+        window.pointer_move(to, Some(MouseButton::Left), cx);
+        window.render_frame(cx);
+        let gamma_box = bounds_of(window, part::tab("gamma"));
+        let brand = cx.fluent().colors.compound_brand_stroke;
+        let has_left_edge_indicator = common::painted_boxes(window).into_iter().any(|b| {
+            b.border_color == brand
+                && (b.bounds.left() - gamma_box.left()).abs() <= px(2.)
+                && (b.bounds.right() - gamma_box.right()).abs() <= px(2.)
+        });
+        assert!(
+            has_left_edge_indicator,
+            "dragging alpha(0) over gamma(2) in RTL should paint the insertion indicator on gamma"
+        );
+        window.pointer_up(to, MouseButton::Left, cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        h.log.borrow().iter().any(|e| e == "move alpha:0->2"),
+        "expected move alpha:0->2 in RTL, got {:?}",
+        h.log.borrow()
+    );
+
+    // 3. Overflowing RTL strip: tab 0 pinned at right edge, clicking scroll_end reaches
+    // the last tab (t9), and selecting an off-screen tab via All tabs scrolls it into view.
+    let many: Vec<Doc> = (0..10)
+        .map(|i| Doc::new(&format!("t{i}"), &format!("Document {i}")))
+        .collect();
+    let ho = mount_strip(cx, gpui_kit::size(px(420.), px(480.)), many, "t0", |s| {
+        s.all_tabs_menu(true)
+    });
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    settle(cx, ho.window);
+    settle(cx, ho.window);
+
+    on(cx, ho.window, |window, cx| {
+        let list = bounds_of(window, part::LIST);
+        let t0 = bounds_of(window, part::tab("t0"));
+        assert!(
+            (t0.right() - list.right()).abs() <= px(2.),
+            "tab 0 ({t0:?}) should be pinned at right edge of {list:?} in RTL"
+        );
+        let t9_initial = bounds_of(window, part::tab("t9"));
+        assert!(
+            t9_initial.left() < list.left(),
+            "last tab t9 ({t9_initial:?}) should initially overflow past left edge of {list:?}"
+        );
+
+        // Step scroll_end until t9 is fully inside the viewport.
+        for _ in 0..10 {
+            window.click(part::SCROLL_END, cx);
+            window.render_frame(cx);
+        }
+        let t9_after = bounds_of(window, part::tab("t9"));
+        assert!(
+            t9_after.left() >= list.left() - px(2.) && t9_after.right() <= list.right() + px(2.),
+            "clicking scroll_end in RTL must reach last tab t9 ({t9_after:?}) inside {list:?}"
+        );
+    });
+
+    // Scroll back to t0, then select off-screen t9 from All tabs menu and verify scroll-into-view.
+    on(cx, ho.window, |window, cx| {
+        window.click(part::ALL_TABS, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window.click(part::all_tabs_item("t0"), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    });
+    on(cx, ho.window, |window, cx| {
+        let list = bounds_of(window, part::LIST);
+        let t0 = bounds_of(window, part::tab("t0"));
+        assert!(
+            t0.left() >= list.left() - px(2.) && t0.right() <= list.right() + px(2.),
+            "selecting off-screen t0 ({t0:?}) in RTL should scroll it back into {list:?}"
+        );
+        window.click(part::ALL_TABS, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window.click(part::all_tabs_item("t9"), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    });
+    on(cx, ho.window, |window, _| {
+        let list = bounds_of(window, part::LIST);
+        let t9 = bounds_of(window, part::tab("t9"));
+        assert!(
+            t9.left() >= list.left() - px(2.) && t9.right() <= list.right() + px(2.),
+            "selecting off-screen t9 ({t9:?}) in RTL should scroll it into {list:?}"
+        );
+    });
+
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Ltr, cx)
+    });
+}
+
+#[gpui_kit::test]
+fn small_document_tabs_metrics_menus_and_keyboard(cx: &mut TestAppContext) {
+    let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+    assert_eq!(DocumentTabs::size(&DocumentTabs::new("dt", &state)), None);
+    assert_eq!(
+        DocumentTabs::size(&DocumentTabs::new("dt", &state).small()),
+        Some(FluentSize::Small)
+    );
+
+    // Connected Small strip: 28px strip (4px pt + 24px tab), 24px tab, 16px caption_1 title,
+    // 16px icon, 20x20 close button, 24x24 compact pinned, 24x24 new-tab & all-tabs, 1x12 separator,
+    // Small all-tabs menu and Small per-tab context menu.
+    let docs = vec![
+        Doc {
+            pinned: true,
+            compact: true,
+            ..Doc::new("pin", "Pinned")
+        },
+        Doc::new("roadmap", "Team roadmap"),
+        Doc::new("budget", "Q3 budget"),
+        Doc::new("photos", "Holiday photos"),
+    ];
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "roadmap", |s| {
+        s.small()
+            .all_tabs_menu(true)
+            .on_new_tab(|_, _, _| {})
+            .context_menu(|_, _, _| MenuList::new().entry(MenuItem::new("ctx-close", "Close")))
+    });
+    on(cx, h.window, |window, cx| {
+        let strip = bounds_of(window, "strip");
+        let pin = bounds_of(window, part::tab("pin"));
+        let roadmap = bounds_of(window, part::tab("roadmap"));
+        let close = bounds_of(window, part::close("roadmap"));
+        let new_tab = bounds_of(window, part::NEW_TAB);
+        let all_tabs = bounds_of(window, part::ALL_TABS);
+        let title = window
+            .within(part::tab("roadmap"))
+            .find(part::TITLE)
+            .bounds();
+        let icon = window
+            .within(part::tab("roadmap"))
+            .find(part::ICON)
+            .bounds();
+        let sep = bounds_of(window, (part::SEPARATOR, 3usize));
+
+        assert_eq!(strip.size.height, px(28.));
+        assert_eq!(roadmap.top() - strip.top(), px(4.));
+        assert_eq!(roadmap.size.height, px(24.));
+        assert_eq!(pin.size, size(px(24.), px(24.)));
+        assert_eq!(title.size.height, px(16.));
+        assert_eq!(icon.size, size(px(16.), px(16.)));
+        assert_eq!(close.size, size(px(20.), px(20.)));
+        assert_eq!(new_tab.size, size(px(24.), px(24.)));
+        assert_eq!(all_tabs.size, size(px(24.), px(24.)));
+        assert_eq!(sep.size, size(px(1.), px(12.)));
+
+        // Focus ring on the selected small tab sits inside the tab bounds (not clipped by strip).
+        press(window, "tab", cx);
+        press(window, "tab", cx);
+        assert!(is_focused(window, part::tab("roadmap")));
+        assert!(roadmap.top() >= strip.top() && roadmap.bottom() <= strip.bottom());
+        press(window, "right", cx);
+        assert!(is_focused(window, part::tab("budget")));
+        assert_eq!(*h.active.borrow(), "budget");
+
+        // All-tabs menu inherits Small (24px rows).
+        window.click(part::ALL_TABS, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(
+            bounds_of(window, part::all_tabs_item("roadmap"))
+                .size
+                .height,
+            px(24.)
+        );
+        window.press("escape", cx);
+        window.render_frame(cx);
+
+        // Per-tab context menu inherits Small (24px rows).
+        let center = bounds_of(window, part::tab("budget")).center();
+        window.pointer_move(center, None, cx);
+        window.pointer_down(center, MouseButton::Right, cx);
+        window.pointer_up(center, MouseButton::Right, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "ctx-close").size.height, px(24.));
+    });
+
+    // Underline Small strip: 24px strip and 24px tabs, 16px caption_1 title.
+    let hu = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| {
+        s.small().with_appearance(DocumentTabsAppearance::Underline)
+    });
+    on(cx, hu.window, |window, _| {
+        assert_eq!(bounds_of(window, "strip").size.height, px(24.));
+        assert_eq!(bounds_of(window, part::tab("roadmap")).size.height, px(24.));
+        assert_eq!(
+            window
+                .within(part::tab("roadmap"))
+                .find(part::TITLE)
+                .bounds()
+                .size
+                .height,
+            px(16.)
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn small_document_tabs_title_bar_rtl_high_contrast_and_control_size(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+    use gpui_kit::base::LayoutDirection;
+
+    // 1. Small DocumentTabs inside a standard 32px TitleBar and a 48px TitleBar::tall():
+    // tabs sit flush at the bottom and the trailing drag area starts below the 4px inset.
+    for (tall, expected_bar_h) in [(false, TITLE_BAR_HEIGHT), (true, TITLE_BAR_TALL_HEIGHT)] {
+        let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+        let win = mount(cx, SMALL_WINDOW, move |_, _| {
+            let bar = if tall {
+                TitleBar::new().tall()
+            } else {
+                TitleBar::new()
+            };
+            vec![
+                bar.window_controls(false)
+                    .child(
+                        DocumentTabs::new("tb-tabs", &state)
+                            .small()
+                            .in_title_bar()
+                            .tab(DocumentTab::new("a", "Doc A").icon(IconName::Document))
+                            .tab(DocumentTab::new("b", "Doc B").icon(IconName::Document))
+                            .selected_value("a")
+                            .on_new_tab(|_, _, _| {}),
+                    )
+                    .into_any_element(),
+            ]
+        });
+        on(cx, win, |window, cx| {
+            window.render_frame(cx);
+            let strip = bounds_of(window, "tb-tabs");
+            let tab_a = bounds_of(window, part::tab("a"));
+            let drag = bounds_of(window, part::DRAG_AREA);
+            assert_eq!(strip.size.height, expected_bar_h);
+            assert_eq!(tab_a.size.height, px(24.));
+            assert_eq!(tab_a.bottom(), strip.bottom());
+            assert_eq!(tab_a.top() - strip.top(), expected_bar_h - px(24.));
+            assert_eq!(drag.size.height, expected_bar_h - px(4.));
+            assert!(drag.size.width >= px(40.));
+            assert!(!press_goes_on(
+                window,
+                MouseButton::Left,
+                tab_a.center(),
+                cx
+            ));
+            assert!(press_goes_on(window, MouseButton::Left, drag.center(), cx));
+        });
+    }
+
+    // 2. Large maps to Medium (40px Connected strip, 32px tabs).
+    let hl = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s.large());
+    on(cx, hl.window, |window, _| {
+        assert_eq!(bounds_of(window, "strip").size.height, px(40.));
+        assert_eq!(bounds_of(window, part::tab("roadmap")).size.height, px(32.));
+    });
+
+    // 3. RTL + High Contrast at Small: tabs mirror right-to-left and HC border paints on selected Connected tab.
+    cx.update(|cx| {
+        LayoutDirection::Rtl.set_global(cx);
+        FluentTheme::change(FluentAppearance::HighContrast, cx);
+    });
+    let h_rtl = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s.small());
+    on(cx, h_rtl.window, |window, cx| {
+        let road = bounds_of(window, part::tab("roadmap"));
+        let budget = bounds_of(window, part::tab("budget"));
+        assert_eq!(road.size.height, px(24.));
+        assert!(road.left() > budget.left());
+        let hc_border = cx.fluent().colors.transparent_stroke;
+        assert!(
+            painted_boxes(window).iter().any(|quad| {
+                quad.bounds == road
+                    && quad.border_widths[0] == px(1.)
+                    && quad.border_color == hc_border
+            }),
+            "high contrast small selected Connected tab must paint its top/side border"
+        );
+    });
+    cx.update(|cx| {
+        LayoutDirection::Ltr.set_global(cx);
+        FluentTheme::change(FluentAppearance::Light, cx);
+    });
+
+    // 4. Global control_size: unset follows Small and maps Large to Medium; explicit Medium wins.
+    let h_unset = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s);
+    let h_med = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s.medium());
+    on(cx, h_unset.window, |window, _| {
+        assert_eq!(bounds_of(window, "strip").size.height, px(40.));
+    });
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    on(cx, h_unset.window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "strip").size.height, px(28.));
+        assert_eq!(bounds_of(window, part::tab("roadmap")).size.height, px(24.));
+    });
+    on(cx, h_med.window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "strip").size.height, px(40.));
+        assert_eq!(bounds_of(window, part::tab("roadmap")).size.height, px(32.));
+    });
+    cx.update(|cx| change_control_size(FluentSize::Large, cx));
+    on(cx, h_unset.window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "strip").size.height, px(40.));
+        assert_eq!(bounds_of(window, part::tab("roadmap")).size.height, px(32.));
+    });
+    cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+}
+
+#[gpui_kit::test]
+fn selected_tab_aligns_with_its_neighbor_at_every_scale(cx: &mut TestAppContext) {
+    use DocumentTabsAppearance::{Connected, Underline};
+    use gpui_kit::InteractiveElement as _;
+    use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
+
+    fn origins(window: &mut Window, cx: &mut App, id: &str) -> [Pixels; 4] {
+        let mark = bounds_of(window, part::unsaved(id));
+        window.pointer_move(mark.center(), None, cx);
+        window.render_frame(cx);
+        // Hover swaps the mark for the close button. Measure the painted
+        // square independently of its pointer target.
+        let close = bounds_of(window, part::close(id));
+        let square = painted_boxes(window)
+            .into_iter()
+            .find(|b| b.bounds.size == close.size && b.bounds.contains(&close.center()))
+            .expect("hover paints a close square");
+        assert_eq!(
+            close,
+            square.bounds,
+            "close {id} at {}×",
+            window.scale_factor()
+        );
+        let tab = window.within(part::tab(id));
+        [
+            tab.find(part::TITLE).bounds().top(),
+            tab.find(part::ICON).bounds().top(),
+            mark.top(),
+            square.bounds.top(),
+        ]
+    }
+
+    for tier in [FluentSize::Small, FluentSize::Medium] {
+        for appearance in [Connected, Underline] {
+            for title_bar in [false, true] {
+                let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+                let win = mount(cx, SMALL_WINDOW, move |_, cx| {
+                    let strip = DocumentTabs::new("strip", &state)
+                        .with_size(tier)
+                        .with_appearance(appearance)
+                        .tabs(["a", "b"].map(|id| {
+                            DocumentTab::new(id, id)
+                                .icon(IconName::Document)
+                                .modified(true)
+                        }))
+                        .selected_value("a");
+                    let header = if title_bar {
+                        let bar = if tier == FluentSize::Small {
+                            TitleBar::new()
+                        } else {
+                            TitleBar::new().tall()
+                        };
+                        bar.window_controls(false)
+                            .child(strip.in_title_bar())
+                            .into_any_element()
+                    } else {
+                        strip.into_any_element()
+                    };
+                    vec![
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .child(header)
+                            .child(
+                                div()
+                                    .id("content-panel")
+                                    .test_support()
+                                    .h(px(40.))
+                                    .bg(cx.fluent().colors.neutral_background_1),
+                            )
+                            .into_any_element(),
+                    ]
+                });
+                on(cx, win, |window, cx| {
+                    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+                        direction.set_global(cx);
+                        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                            window.set_scale_factor(scale);
+                            window.pointer_move(Point::default(), None, cx);
+                            window.render_frame(cx);
+                            let selected = origins(window, cx, "a");
+                            let neighbor = origins(window, cx, "b");
+                            let case = format!(
+                                "{tier:?} {appearance:?}, title bar {title_bar}, {direction:?}, {scale}×"
+                            );
+                            assert_eq!(selected, neighbor, "{case}");
+                            let tab = bounds_of(window, part::tab("a"));
+                            if appearance == Connected {
+                                let join = bounds_of(window, "content-panel").top();
+                                assert_eq!(tab.bottom(), join, "{case}");
+                                assert_eq!(bounds_of(window, "strip").bottom(), join, "{case}");
+                            }
+                            let offsets = if tier == FluentSize::Small {
+                                [4., 4., 2., 2.]
+                            } else {
+                                [6., 8., 4., 4.]
+                            };
+                            assert_eq!(
+                                selected,
+                                offsets.map(|y| window.pixel_snap(tab.top() + px(y))),
+                                "{case}"
+                            );
+                        }
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn selected_pinned_tab_aligns_with_its_neighbor_at_every_scale(cx: &mut TestAppContext) {
+    use gpui_kit::base::LayoutDirection;
+
+    for tier in [FluentSize::Small, FluentSize::Medium] {
+        for compact in [false, true] {
+            let mut docs = default_docs();
+            docs[0].pinned = true;
+            docs[1].pinned = true;
+            let h = mount_strip(cx, SMALL_WINDOW, docs, "roadmap", move |strip| {
+                strip.with_size(tier).compact_pinned(compact)
+            });
+            on(cx, h.window, |window, cx| {
+                for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+                    direction.set_global(cx);
+                    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                        window.set_scale_factor(scale);
+                        window.render_frame(cx);
+                        let mut origins = |id| {
+                            let tab = window.within(part::tab(id));
+                            let icon = tab.find(part::ICON).bounds();
+                            if compact {
+                                assert!(tab.try_find(part::TITLE).is_none());
+                                assert!(tab.try_find(part::pin(id)).is_none());
+                                vec![icon.top()]
+                            } else {
+                                vec![
+                                    icon.top(),
+                                    tab.find(part::TITLE).bounds().top(),
+                                    tab.find(part::pin(id)).bounds().top(),
+                                ]
+                            }
+                        };
+                        assert_eq!(
+                            origins("roadmap"),
+                            origins("budget"),
+                            "{tier:?} compact {compact} {direction:?} {scale}×"
+                        );
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn close_button_hits_match_the_painted_square_at_every_scale(cx: &mut TestAppContext) {
+    for (tier, tab_y, height, edge) in [
+        (FluentSize::Small, 24., 24., 20.),
+        (FluentSize::Medium, 28., 32., 24.),
+    ] {
+        let result = Rc::new(Cell::new(""));
+        let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+        let win = mount(cx, SMALL_WINDOW, {
+            let result = result.clone();
+            move |_, _| {
+                let select = result.clone();
+                let close = result.clone();
+                vec![
+                    DocumentTabs::new("strip", &state)
+                        .with_size(tier)
+                        .tab(DocumentTab::new("a", "A"))
+                        .tab(DocumentTab::new("b", "B"))
+                        .selected_value("a")
+                        .on_select(move |_, _, _| select.set("select"))
+                        .on_close(move |_, _, _| close.set("close"))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, win, |window, cx| {
+            for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                window.set_scale_factor(scale);
+                window.render_frame(cx);
+                let tab = bounds_of(window, part::tab("a"));
+                assert_eq!(tab.origin, point(px(24.), px(tab_y)));
+                assert_eq!(tab.size, size(px(100.), px(height)));
+                let button = window.find(part::close("a"));
+                assert_eq!(button.role(), Some(Role::Button));
+                let close = button.bounds();
+                assert_eq!(close.size, size(px(edge), px(edge)));
+                if tier == FluentSize::Medium {
+                    assert_eq!(
+                        close.right(),
+                        tab.right() - px(4.) - window.pixel_snap(px(1.))
+                    );
+                }
+
+                // Probe the painted edges, even if the hit target is misaligned.
+                window.pointer_move(close.center(), None, cx);
+                let colors = &cx.fluent().colors;
+                let hover = colors.subtle_background_hover;
+                let pressed = colors.subtle_background_pressed;
+                let square = |window: &Window, fill| {
+                    painted_boxes(window)
+                        .into_iter()
+                        .find(|b| {
+                            b.bounds.size == close.size
+                                && b.has_background(fill)
+                                && b.bounds.contains(&close.center())
+                        })
+                        .expect("close square is painted")
+                        .bounds
+                };
+                let painted = square(window, hover);
+                let half = px(0.5 / scale);
+                for (y, expected) in [
+                    (painted.top() + half, "close"),
+                    (painted.bottom() - half, "close"),
+                    (painted.top() - half, "select"),
+                    (painted.bottom() + half, "select"),
+                    (tab.top() - half, ""),
+                    (tab.top() + half, "select"),
+                    (tab.bottom() - half, "select"),
+                    (tab.bottom() + half, ""),
+                ] {
+                    let p = point(painted.center().x, y);
+                    window.pointer_move(p, None, cx);
+                    window.pointer_down(p, MouseButton::Left, cx);
+                    window.pointer_up(p, MouseButton::Left, cx);
+                    assert_eq!(result.replace(""), expected, "{tier:?} {scale}× at {p:?}");
+                }
+                assert_eq!(close, painted, "{tier:?} {scale}×");
+                window.pointer_move(painted.center(), None, cx);
+                window.pointer_down(painted.center(), MouseButton::Left, cx);
+                assert_eq!(square(window, pressed), close, "{tier:?} {scale}× pressed");
+                window.pointer_up(painted.center(), MouseButton::Left, cx);
+                assert_eq!(result.replace(""), "close");
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn document_tabs_explicit_context_menu_list_size_wins_over_strip(cx: &mut TestAppContext) {
+    // Medium MenuList inside Small DocumentTabs stays 32px.
+    let h_med_in_small = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| {
+        s.small().context_menu(|_, _, _| {
+            MenuList::new()
+                .medium()
+                .entry(MenuItem::new("ctx-med", "Medium action"))
+        })
+    });
+    on(cx, h_med_in_small.window, |window, cx| {
+        let center = bounds_of(window, part::tab("roadmap")).center();
+        window.pointer_down(center, MouseButton::Right, cx);
+        window.pointer_up(center, MouseButton::Right, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "ctx-med").size.height, px(32.));
+    });
+
+    // Small MenuList inside Medium DocumentTabs stays 24px.
+    let h_small_in_med = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| {
+        s.medium().context_menu(|_, _, _| {
+            MenuList::new()
+                .small()
+                .entry(MenuItem::new("ctx-small", "Small action"))
+        })
+    });
+    on(cx, h_small_in_med.window, |window, cx| {
+        let center = bounds_of(window, part::tab("roadmap")).center();
+        window.pointer_down(center, MouseButton::Right, cx);
+        window.pointer_up(center, MouseButton::Right, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "ctx-small").size.height, px(24.));
+    });
+}
+
+#[gpui_kit::test]
+fn highlighted_rows_show_the_selected_document_indicator(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        fluent_theme::FluentTheme::change(fluent_theme::FluentAppearance::HighContrast, cx)
+    });
+    let mounted = mount_strip(
+        cx,
+        SMALL_WINDOW,
+        vec![Doc::new("home", "Home")],
+        "home",
+        |s| s.with_appearance(DocumentTabsAppearance::Underline),
+    );
+    on(cx, mounted.window, |window, cx| {
+        window.hover(part::tab("home"), cx);
+        window.render_frame(cx);
+        let bar = bounds_of(window, part::INDICATOR);
+        assert!(
+            painted_boxes(window).iter().any(|b| b.bounds == bar
+                && b.has_background(cx.fluent().colors.neutral_foreground_1_hover))
+        );
+    });
+}
+
+/// A press on a tab shows its pressed indicator, and a press on its close
+/// button shows the button's pressed fill. The indicators follow the tab's
+/// press through its group, so each needs a hitbox of its own to hear it.
+#[gpui_kit::test]
+fn pressing_a_tab_or_its_close_button_shows_the_pressed_look(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+
+    for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
+        cx.update(|cx| FluentTheme::change(appearance, cx));
+        for tier in [FluentSize::Medium, FluentSize::Small] {
+            let mounted = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+                s.with_appearance(DocumentTabsAppearance::Underline)
+                    .with_size(tier)
+            });
+            on(cx, mounted.window, |window, cx| {
+                let theme = cx.fluent().clone();
+                let colors = &theme.colors;
+                let high_contrast = appearance == FluentAppearance::HighContrast;
+                let bar = |window: &Window, tab: &str, fill| {
+                    let tab = bounds_of(window, part::tab(tab));
+                    painted_boxes(window).into_iter().any(|b| {
+                        b.bounds.size.height == theme.stroke.thick
+                            && b.bounds.bottom() == tab.bottom()
+                            && b.bounds.left() >= tab.left()
+                            && b.bounds.right() <= tab.right()
+                            && b.has_background(fill)
+                    })
+                };
+
+                // The selected tab's indicator.
+                let (hover, pressed) = if high_contrast {
+                    (
+                        colors.neutral_foreground_1_hover,
+                        colors.neutral_foreground_1_pressed,
+                    )
+                } else {
+                    (
+                        colors.compound_brand_stroke_hover,
+                        colors.compound_brand_stroke_pressed,
+                    )
+                };
+                let center = bounds_of(window, part::tab("roadmap")).center();
+                window.pointer_move(center, None, cx);
+                assert!(
+                    bar(window, "roadmap", hover),
+                    "{appearance:?} {tier:?}: hovered selected indicator"
+                );
+                window.pointer_down(center, MouseButton::Left, cx);
+                assert!(
+                    bar(window, "roadmap", pressed),
+                    "{appearance:?} {tier:?}: pressed selected indicator"
+                );
+                window.pointer_up(center, MouseButton::Left, cx);
+
+                // An unselected tab's hover indicator.
+                let (hover, pressed) = if high_contrast {
+                    (
+                        colors.neutral_foreground_2_hover,
+                        colors.neutral_foreground_2_pressed,
+                    )
+                } else {
+                    (
+                        colors.neutral_stroke_1_hover,
+                        colors.neutral_stroke_1_pressed,
+                    )
+                };
+                let center = bounds_of(window, part::tab("budget")).center();
+                window.pointer_move(center, None, cx);
+                assert!(
+                    bar(window, "budget", hover),
+                    "{appearance:?} {tier:?}: hovered tab's indicator"
+                );
+                window.pointer_down(center, MouseButton::Left, cx);
+                assert!(
+                    bar(window, "budget", pressed),
+                    "{appearance:?} {tier:?}: pressed tab's indicator"
+                );
+                window.pointer_up(center, MouseButton::Left, cx);
+
+                // The close button of an unselected tab.
+                let close = bounds_of(window, part::close("photos"));
+                let square = |window: &Window, fill| {
+                    painted_boxes(window)
+                        .into_iter()
+                        .any(|b| b.bounds == close && b.has_background(fill))
+                };
+                window.pointer_move(close.center(), None, cx);
+                assert!(
+                    square(window, colors.subtle_background_pressed),
+                    "{appearance:?} {tier:?}: hovered close button"
+                );
+                window.pointer_down(close.center(), MouseButton::Left, cx);
+                assert!(
+                    square(window, colors.neutral_background_3_pressed),
+                    "{appearance:?} {tier:?}: pressed close button"
+                );
+                window.pointer_up(close.center(), MouseButton::Left, cx);
+            });
+        }
+    }
+    cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+}
+
+#[gpui_kit::test]
+fn many_tabs_scale_and_preserve_close_reorder_and_focus(cx: &mut TestAppContext) {
+    use std::time::Instant;
+
+    use gpui_kit::base::LayoutDirection;
+
+    for count in [50usize, 500usize] {
+        let cx = &mut cx.new_app();
+        let mut docs: Vec<Doc> = (0..count)
+            .map(|i| Doc::new(&format!("tab-{i}"), &format!("Document {i}")))
+            .collect();
+        docs[0].pinned = true;
+        docs[1].pinned = true;
+
+        let mount_start = Instant::now();
+        let h = mount_strip(cx, size(px(900.), px(320.)), docs, "tab-0", |s| s);
+        let mount_elapsed = mount_start.elapsed();
+
+        let frames = 10u32;
+        let render_start = Instant::now();
+        on(cx, h.window, |window, cx| {
+            for _ in 0..frames {
+                window.render_frame(cx);
+            }
+        });
+        let render_elapsed = render_start.elapsed();
+        println!(
+            "DocumentTabs timing ({count} tabs): mount={:.2}ms, {frames} render_frames={:.2}ms ({:.2}ms/frame)",
+            mount_elapsed.as_secs_f64() * 1000.,
+            render_elapsed.as_secs_f64() * 1000.,
+            render_elapsed.as_secs_f64() * 1000. / f64::from(frames),
+        );
+
+        let last_id = format!("tab-{}", count - 1);
+
+        // Overflow scroll buttons appear and keyboard navigation spans the strip.
+        on(cx, h.window, |window, cx| {
+            assert!(
+                window.try_find(part::SCROLL_START).is_some(),
+                "{count} tabs should show scroll-start"
+            );
+            assert!(
+                window.try_find(part::SCROLL_END).is_some(),
+                "{count} tabs should show scroll-end"
+            );
+
+            window.click(part::tab("tab-0"), cx);
+            window.render_frame(cx);
+            assert!(is_focused(window, part::tab("tab-0")));
+
+            press(window, "right", cx);
+            assert!(is_focused(window, part::tab("tab-1")));
+            assert_eq!(h.active.borrow().as_ref(), "tab-1");
+
+            press(window, "end", cx);
+            assert!(is_focused(window, part::tab(&last_id)));
+            assert_eq!(h.active.borrow().as_ref(), last_id);
+
+            press(window, "home", cx);
+            assert!(is_focused(window, part::tab("tab-0")));
+            assert_eq!(h.active.borrow().as_ref(), "tab-0");
+        });
+
+        // Jump to the first unpinned tab (index 2) and reorder within the unpinned group.
+        on(cx, h.window, |window, cx| {
+            window.dispatch_action(Box::new(ActivateTab(2)), cx);
+        });
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            assert!(is_focused(window, part::tab("tab-2")));
+            window.dispatch_action(Box::new(MoveTabRight), cx);
+        });
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            assert_eq!(h.docs.borrow()[2].id.as_ref(), "tab-3");
+            assert_eq!(h.docs.borrow()[3].id.as_ref(), "tab-2");
+            assert!(is_focused(window, part::tab("tab-2")));
+            window.dispatch_action(Box::new(MoveTabLeft), cx);
+        });
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            assert_eq!(h.docs.borrow()[2].id.as_ref(), "tab-2");
+            assert_eq!(h.docs.borrow()[3].id.as_ref(), "tab-3");
+            // Another MoveTabLeft stops at the pinned group boundary.
+            window.dispatch_action(Box::new(MoveTabLeft), cx);
+        });
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            assert_eq!(h.docs.borrow()[1].id.as_ref(), "tab-1");
+            assert_eq!(h.docs.borrow()[2].id.as_ref(), "tab-2");
+            // Close via CloseTab action: focus moves to the visual successor ("tab-3").
+            window.dispatch_action(Box::new(CloseTab), cx);
+        });
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            assert_eq!(h.docs.borrow().len(), count - 1);
+            assert!(is_focused(window, part::tab("tab-3")));
+
+            // Close via Delete key: focus moves to "tab-4".
+            press(window, "delete", cx);
+            assert_eq!(h.docs.borrow().len(), count - 2);
+            assert!(is_focused(window, part::tab("tab-4")));
+        });
+
+        // External removal of the focused tab reconciles focus without stranding it.
+        h.docs.borrow_mut().retain(|d| d.id.as_ref() != "tab-4");
+        *h.active.borrow_mut() = SharedString::new_static("tab-5");
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            assert!(
+                is_focused(window, part::tab("tab-5")),
+                "{count} tabs: external removal of focused tab should reconcile focus to selected tab"
+            );
+        });
+
+        // RTL keyboard navigation and reveal remain intact at scale.
+        if count == 50 {
+            cx.update(|cx| LayoutDirection::set_global(LayoutDirection::Rtl, cx));
+            on(cx, h.window, |window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+                for (key, id) in [("end", last_id.as_str()), ("home", "tab-0")] {
+                    press(window, key, cx);
+                    assert!(is_focused(window, part::tab(id)));
+                    let list = bounds_of(window, part::LIST);
+                    let tab = bounds_of(window, part::tab(id));
+                    assert!(
+                        tab.left() >= list.left() - px(2.) && tab.right() <= list.right() + px(2.),
+                        "RTL {key} should reveal {id} ({tab:?}) inside {list:?}"
+                    );
+                }
+            });
+            cx.update(|cx| LayoutDirection::set_global(LayoutDirection::Ltr, cx));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn moving_first_tab_toward_start_edge_is_a_noop_in_ltr_and_rtl(cx: &mut TestAppContext) {
+    use gpui_kit::base::LayoutDirection;
+
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let cx = &mut cx.new_app();
+        let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", |s| s);
+        cx.update(|cx| LayoutDirection::set_global(direction, cx));
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            window.click(part::tab("roadmap"), cx);
+            window.render_frame(cx);
+            assert!(is_focused(window, part::tab("roadmap")));
+        });
+        h.log.borrow_mut().clear();
+
+        // Keyboard binding toward the start edge (`MoveTabLeft` in LTR,
+        // `MoveTabRight` in RTL) must not underflow or reorder.
+        let key = match direction {
+            LayoutDirection::Ltr => "ctrl-shift-pageup",
+            LayoutDirection::Rtl => "ctrl-shift-pagedown",
+        };
+        on(cx, h.window, |window, cx| {
+            press(window, key, cx);
+        });
+
+        // Direct action dispatch toward the start edge must also be a no-op.
+        on(cx, h.window, |window, cx| match direction {
+            LayoutDirection::Ltr => window.dispatch_action(Box::new(MoveTabLeft), cx),
+            LayoutDirection::Rtl => window.dispatch_action(Box::new(MoveTabRight), cx),
+        });
+        on(cx, h.window, |window, cx| {
+            window.render_frame(cx);
+            assert!(
+                is_focused(window, part::tab("roadmap")),
+                "{direction:?}: focus should stay on first tab"
+            );
+        });
+
+        assert!(
+            h.log.borrow().iter().all(|e| !e.starts_with("move ")),
+            "{direction:?}: moving first tab toward start should not reorder: {:?}",
+            h.log.borrow()
+        );
+        let order: Vec<_> = h.docs.borrow().iter().map(|d| d.id.to_string()).collect();
+        assert_eq!(order, vec!["roadmap", "budget", "photos"], "{direction:?}");
+
+        cx.update(|cx| LayoutDirection::set_global(LayoutDirection::Ltr, cx));
+    }
+}
+
+#[gpui_kit::test]
+fn in_title_bar_connected_strip_inherits_title_bar_backdrop(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+
+    let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            div()
+                .w_full()
+                .child(
+                    TitleBar::new().tall().translucent(true).child(
+                        DocumentTabs::new("tb-tabs", &state)
+                            .with_appearance(DocumentTabsAppearance::Connected)
+                            .in_title_bar()
+                            .tab(DocumentTab::new("a", "new 1").icon(IconName::Document))
+                            .tab(DocumentTab::new("b", "gate9").icon(IconName::Document))
+                            .selected_value("b"),
+                    ),
+                )
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    for appearance in [FluentAppearance::Light, FluentAppearance::Dark] {
+        cx.update(|cx| FluentTheme::change(appearance, cx));
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            let theme = cx.fluent();
+            let strip = bounds_of(window, "tb-tabs");
+            let selected = bounds_of(window, part::tab("b"));
+            let painted = painted_boxes(window);
+
+            assert!(
+                !painted
+                    .iter()
+                    .any(|b| b.bounds == strip
+                        && b.has_background(theme.colors.neutral_background_3)),
+                "{appearance:?}: connected in_title_bar strip must not paint opaque neutral_background_3 over the title bar"
+            );
+            assert!(
+                !painted.iter().any(|b| {
+                    b.bounds == strip && !b.has_background(gpui_kit::transparent_black())
+                }),
+                "{appearance:?}: connected in_title_bar strip must stay transparent so it inherits the title bar backdrop"
+            );
+            assert!(
+                painted.iter().any(|b| {
+                    b.bounds == selected && b.has_background(theme.colors.neutral_background_1)
+                }),
+                "{appearance:?}: selected connected tab inside a title bar should still paint neutral_background_1"
+            );
+        });
+    }
+    cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+}

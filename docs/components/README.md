@@ -1,0 +1,195 @@
+# Components
+
+One page per component: what it is for, a picture of it from the gallery, a
+usage example, its variants, its keyboard and accessibility, and how it
+differs from Fluent UI React. An application depends on the one crate
+`gpui-fluent-ui`; every example is written as an application writes it, with
+`use gpui_fluent_ui::...`.
+
+For someone who knows GPUI Kit's own styled components,
+[Coming from `gpui_kit::component`](../coming-from-gpui-component.md) gives
+each name there with the name here beside it.
+
+What is between components (the window's regions, a page's margins, the
+grid its cards are on, the gap between two things) is laid out with the
+layout module, which has [its own page](../layout.md).
+
+This index covers all 74 gallery components — 58 Fluent 2 components, 12 desktop
+application controls (`SettingsCard` also documents `SettingsExpander`), and 4
+components restyled from GPUI Kit — plus `Icon`, `PoliteStatus` and `TitleBar` (77 pages total).
+
+See [localization](../localization.md) for built-in labels and announcements.
+
+## Actions
+
+- [Button](button.md): an action taken with a click, Enter or Space
+- [CompoundButton](compoundbutton.md): a button with a glyph, a label and a second line that says more
+- [Link](link.md): text that navigates or acts
+- [MenuButton](menubutton.md): a button that opens a menu, with a chevron after its label
+- [Overflow](overflow.md): a row that hides what does not fit behind a menu
+- [SplitButton](splitbutton.md): an action joined to a button that opens a menu of related actions
+- [Toolbar](toolbar.md): a row of commands the arrow keys move through
+
+## Inputs
+
+- [Calendar](calendar.md): a month of days to choose a date from, and a picker of months and years
+- [Checkbox](checkbox.md): a choice that is on, off or mixed
+- [ColorPicker](colorpicker.md): a colour chosen on a square of saturation and brightness and on rails of hue and opacity
+- [Combobox](combobox.md): a text field with a list of options, filtered by what is typed
+- [DatePicker](datepicker.md): a text field that opens a calendar to choose a date
+- [Dropdown](dropdown.md): a button that opens a list of options to choose from
+- [Field](field.md): a label, a control, a validation message and a hint
+- [InfoLabel](infolabel.md): a label with an info button that opens a note about what it names
+- [Input](input.md): a single-line text field
+- [Label](label.md): the visible name of a control
+- [Radio](radio.md): one choice out of several
+- [Rating](rating.md): a value of stars, to give or to show
+- [SearchBox](searchbox.md): a text field for a query, with a button that clears it
+- [Select](select.md): Fluent's frame showing one chosen option, which opens a list to choose another
+- [Slider](slider.md): a value picked from a range by dragging a thumb
+- [SpinButton](spinbutton.md): a number typed or stepped with two buttons
+- [SwatchPicker](swatchpicker.md): a row or a grid of colours or pictures, one of which is chosen
+- [Switch](switch.md): a setting that is on or off
+- [TagPicker](tagpicker.md): the chosen options as tags, beside a field to choose more
+- [Textarea](textarea.md): a text field of several lines
+
+## Navigation
+
+- [Breadcrumb](breadcrumb.md): the path from the top of a hierarchy to the current page
+- [Carousel](carousel.md): a row of cards shown a page at a time, with dots and previous and next buttons
+- [Nav](nav.md): the side navigation between an application's places
+- [TabList](tablist.md): tabs that switch between views of one place
+
+## Overlays
+
+- [Dialog](dialog.md): a modal surface that asks for a decision or holds a short task
+- [Drawer](drawer.md): a panel at one edge of the window or of a layout
+- [Menu](menu.md): a list of commands that opens from a trigger
+- [Popover](popover.md): a surface of content that opens next to its trigger
+- [TeachingPopover](teachingpopover.md): a popover that teaches one thing about its trigger, or tours a few
+- [Tooltip](tooltip.md): a line of text about a control, shown beside it
+
+## Content
+
+- [Accordion](accordion.md): headers that open and close the content below them
+- [Avatar](avatar.md): a person as their picture, initials or a glyph
+- [AvatarGroup](avatargroup.md): several people as a row of avatars or a pie, with the rest in an overflow list
+- [Badge](badge.md): a small non-interactive label on something else
+- [Card](card.md): a surface that groups a header, a preview, content and a footer
+- [CounterBadge](counterbadge.md): a count on something else, as a number, "99+" or a dot
+- [DataGrid](datagrid.md): rows of items in columns, sortable and selectable
+- [Divider](divider.md): a line between groups of content
+- [Image](image.md): a picture in a frame, fitted to it and shaped
+- [List](list.md): a column of items, navigable and selectable
+- [Persona](persona.md): a person's avatar beside lines about them
+- [PresenceBadge](presencebadge.md): a person's availability as one small glyph
+- [Table](table.md): a few dozen rows in columns, which grow with what they hold
+- [Tag](tag.md): a short label for a thing, which may be removed or pressed, with an avatar and a second line, in a group that hides what does not fit
+- [Text](text.md): text in a step of the type ramp
+- [Tree](tree.md): a hierarchy of items that open and close
+
+## Feedback
+
+- [MessageBar](messagebar.md): a message about the state of the region it sits in, which stays until dismissed
+- [PoliteStatus](politestatus.md): announces text to a screen reader while a control has focus
+- [ProgressBar](progressbar.md): how far along a task is
+- [Skeleton](skeleton.md): a placeholder for content still loading
+- [Spinner](spinner.md): that something is under way
+- [Toast](toast.md): a short message about something that happened, that goes away by itself
+
+## Window and icons
+
+- [Icon](icon.md): one glyph of the bundled Fluent System Icons
+- [TitleBar](title_bar.md): the window's caption, drawn by the application and the same on every platform
+
+## Restyled from upstream
+
+- [Chart](chart.md): bar, line, area and pie charts (the `charts` feature)
+- [Dock](dock.md): tab groups in splits, rearranged by dragging
+- [Editor](editor.md): a code editor with line numbers and diagnostics
+- [VirtualList](virtual_list.md): a list that builds only the rows in view
+
+## Desktop application
+
+What a desktop application has and Fluent UI React does not. These have no
+Fluent reference to compare with: each page starts with a table of its parts
+and the Fluent tokens they are drawn with.
+
+- [AutoSuggestBox](autosuggestbox.md) accepts free text or a suggested result.
+- [CommandPalette](commandpalette.md): a keyboard-driven command and file picker with app-supplied results
+- [ContextMenu](contextmenu.md): a menu opened from the element it belongs to, at the pointer or, from the keyboard, under the element
+- [DocumentTabs](documenttabs.md): a horizontal strip of open documents, in a tall title bar or above a pane, with close buttons, unsaved marks, pinned tabs, overflow and reordering
+- [FindBar](findbar.md): a floating or docked find and replace bar for documents, messages and other searchable views
+- [FontPicker](fontpicker.md): a combobox of the application's font families, each name drawn in its own face
+- [Keycap](keycap.md): a keyboard shortcut drawn as key caps, in the names of the platform it runs on
+- [MenuBar](menubar.md): the in-window menu bar, walked with Alt, F10, access keys and the arrow keys
+- [SettingsCard](settingscard.md): one setting of a settings page as a card, and an expander that opens to more of them
+- [Splitter](splitter.md): two panes and the line between them, dragged or moved with the arrow keys
+- [StatusBar](statusbar.md): the strip along the bottom of a document window, its items text, buttons and menus
+- [TimePicker](timepicker.md) edits an optional time on a 12-hour or 24-hour clock
+
+## Writing a page
+
+A page is `docs/components/<id>.md`, where `<id>` is the component's module
+name in `crates/fluent-components/src/` (`progressbar`, `virtual_list`). It
+has, in this order:
+
+1. `# Name`, then one or two sentences: what the component is for, and when
+   to use it rather than its nearest neighbour.
+2. The picture: `![What it shows](images/<id>.png)`.
+3. `## Usage`: one complete Rust block, the smallest useful use, written as a
+   view an application would write, with state where the component needs it.
+4. `## Variants`: every builder that selects an appearance, size, shape,
+   state or layout, with its values, in a table when there are many; the
+   controlled and uncontrolled builders; the callbacks with their exact
+   signatures.
+5. `## Keyboard and accessibility`: the role, how it is named, the keys it
+   answers. Take them from the component's tests and from
+   `docs/accessibility.md`.
+6. `## Differences from Fluent UI React`, only when there are any worth
+   knowing: props named differently or not built, and what
+   `apps/gallery/tests/known-differences/<id>.txt` says is drawn differently,
+   in a sentence or two.
+
+Take every fact from the component's source, its tests and its gallery page.
+A page restyled from upstream also says what is upstream's and what is this
+library's, from `docs/upstream-components.md`.
+
+### Register it
+
+Three places, one line each:
+
+- the page: a line in `pages![...]` in `crates/gpui-fluent-ui/src/component_docs.rs`;
+- the picture: an entry in `PICTURES` in
+  `apps/gallery/tests/component_pictures.rs` (the top of that file says how
+  to choose its sections);
+- the index: a link in this file, under the component's group.
+
+### Make its picture
+
+On Linux, where the committed pictures come from:
+
+```text
+COMPONENT_PICTURES=docs/components/images \
+    cargo test -p fluent-gallery --test component_pictures
+```
+
+This writes every page's picture. Look at the new one before committing it,
+and commit only the pictures that changed for a reason.
+
+### Check it
+
+```text
+cargo test --doc -p gpui-fluent-ui --features charts
+cargo test -p fluent-gallery --test component_pictures
+```
+
+The first compiles and runs every Rust block on every page, and fails when a
+page in this directory is not registered, a registered page has no file, or
+this index does not link a page. A block that only shows a signature is
+marked `ignore` or written as `text`; a page's usage example always
+compiles. The second draws every documented component's gallery page and
+fails when a page has no picture entry or no committed picture. `title_bar` is
+an exception: the gallery has no page for it, and its picture is cut from a
+capture of Planner (`NOT_DRAWN` in that test says which). Non-visual components
+such as `politestatus` have no picture at all (`NO_PICTURE`).

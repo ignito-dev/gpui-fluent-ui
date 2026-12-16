@@ -1,0 +1,51 @@
+[package]
+name = "fluent-planner"
+description = "Planner: the demo application built on gpui-fluent-ui's Core components."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+# Non-default benchmark automation hook (`FLUENT_BENCH_EXIT_AFTER_FIRST_FRAME`).
+# Compiled out of default builds.
+bench-hooks = []
+
+[lib]
+name = "fluent_planner"
+
+[[bin]]
+name = "planner"
+path = "src/main.rs"
+
+[dependencies]
+# Store a portable profile thumbnail alongside the workspace.
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# `charts` for the overview's workload chart.
+gpui-fluent-ui = { workspace = true, features = ["all-components", "bundled-fonts", "charts"] }
+planner-core = { path = "../planner-core" }
+# The portraits of the sample workspace's people.
+showcase-assets = { path = "../showcase-assets" }
+
+[dev-dependencies]
+# The capturing target in `tests/pictures.rs` draws the whole window off
+# screen with it.
+fluent-snapshot = { path = "../../crates/fluent-snapshot" }
+# The test harness the UI integration tests mount the Planner window with:
+# `gpui_fluent_ui::test` and GPUI's `TestAppContext`. An application needs no
+# dependency on `gpui-kit` of its own for it.
+gpui-fluent-ui = { workspace = true, features = ["test-support"] }
+# The error type a capture session returns.
+anyhow = "1"
+# A workspace file of its own for every test.
+tempfile = "3.27.0"
+
+# The pictures start the headless app, which macOS allows only on the main
+# thread, so they run under `fluent_snapshot::runner`, as the gallery's do.
+[[test]]
+name = "pictures"
+path = "tests/pictures.rs"
+harness = false

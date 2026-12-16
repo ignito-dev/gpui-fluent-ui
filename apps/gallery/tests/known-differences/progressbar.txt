@@ -1,0 +1,204 @@
+# Known differences of ProgressBar from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+#
+# The reference manifest is captured from Fluent UI React without forced
+# colours, so its High Contrast section records the page's black track, the
+# status fills (white, or none for error, warning and success), and an
+# indeterminate gradient that fades to black. In High Contrast this library
+# follows Fluent's forced-colours rule: the track is the page foreground,
+# every bar is the highlight, an outline in the page background surrounds the
+# bar, and a partial bar has a separator at its moving edge. The outline and
+# the separator also cover the corners, where the suite fits a 1px radius
+# instead of the capture's square one.
+
+high-contrast progressbar/medium/rounded/brand/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/brand/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/brand/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/brand/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/brand/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/brand/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/brand/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/error/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/error/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/error/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/rounded/error/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/rounded/error/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/error/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/error/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/error/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/error/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/warning/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/warning/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/warning/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/rounded/warning/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/rounded/warning/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/warning/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/warning/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/warning/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/warning/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/success/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/success/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/success/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/rounded/success/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/rounded/success/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/rounded/success/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/success/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/success/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/rounded/success/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/brand/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/brand/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/brand/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/brand/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/brand/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/brand/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/brand/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/brand/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/brand/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/error/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/error/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/error/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/square/error/determinate-40 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-40 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/square/error/determinate-100 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-100 borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-100 borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/determinate-100 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/error/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/error/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/error/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/error/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/error/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/warning/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/warning/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/warning/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/square/warning/determinate-40 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-40 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/square/warning/determinate-100 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-100 borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-100 borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/determinate-100 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/warning/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/warning/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/warning/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/warning/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/warning/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/success/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/success/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/success/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/square/success/determinate-40 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-40 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/medium/square/success/determinate-100 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-100 borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-100 borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/determinate-100 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/medium/square/success/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/medium/square/success/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/success/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/success/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/medium/square/success/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/brand/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/brand/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/brand/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/brand/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/brand/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/brand/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/brand/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/error/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/error/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/error/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/rounded/error/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/rounded/error/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/error/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/error/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/error/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/error/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/warning/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/warning/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/warning/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/rounded/warning/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/rounded/warning/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/warning/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/warning/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/warning/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/warning/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/success/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/success/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/success/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/rounded/success/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/rounded/success/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/rounded/success/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/success/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/success/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/rounded/success/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/brand/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/brand/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/brand/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/brand/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/brand/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/brand/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/brand/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/brand/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/brand/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/error/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/error/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/error/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/square/error/determinate-40 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-40 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/square/error/determinate-100 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-100 borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-100 borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/determinate-100 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/error/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/error/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/error/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/error/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/error/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/warning/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/warning/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/warning/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/square/warning/determinate-40 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-40 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/square/warning/determinate-100 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-100 borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-100 borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/determinate-100 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/warning/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/warning/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/warning/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/warning/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/warning/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/success/determinate-0 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/success/determinate-40 backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/success/determinate-40 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/square/success/determinate-40 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-40 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-40 bar.borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-40 bar.borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-100 bar.backgroundColor  # forced colours: the capture has the status fill, or none, where High Contrast draws every bar in the highlight
+high-contrast progressbar/large/square/success/determinate-100 borderTopLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-100 borderTopRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-100 borderBottomRightRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/determinate-100 borderBottomLeftRadius  # the 1px High Contrast outline and fill-edge separator cover the corner, so the fitted radius reads 1px where the unforced capture has none
+high-contrast progressbar/large/square/success/indeterminate backgroundColor  # forced colours: the capture has the black page as the track; High Contrast draws it in the page foreground
+high-contrast progressbar/large/square/success/indeterminate bar.background@start  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/success/indeterminate bar.background@quarter  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/success/indeterminate bar.background@three-quarters  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight
+high-contrast progressbar/large/square/success/indeterminate bar.background@end  # forced colours: the capture fades the indeterminate bar over black; High Contrast fades it over the highlight

@@ -1,0 +1,97 @@
+/*
+ * Page chrome only. Nothing in here touches a Fluent component's own box:
+ * no padding, border, radius, colour, font-size or font-weight is declared for
+ * any .fui-* element anywhere in this project. Every measured number in
+ * manifest.json therefore comes from Fluent UI's own stylesheet.
+ */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+/* The FluentProvider root carries the theme's own background + foreground.
+   Scoped to the page's own provider: Fluent copies a provider's className onto
+   every portal mount node it creates, and an unscoped rule here would give each
+   open overlay an invisible viewport-sized sheet lying over the page. */
+#root > .provider {
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+main {
+  padding: 24px;
+}
+
+.page-header h1 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.page-header p {
+  margin: 0 0 24px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.group {
+  margin: 0 0 28px;
+}
+
+.group > h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  opacity: 0.8;
+}
+
+.group-body {
+  display: flex;
+  flex-wrap: wrap;
+  /* Generous gaps: a forced focus ring is painted outside the element box, and
+     a tight crop of a neighbour must never pick up part of it. */
+  gap: 18px 20px;
+  align-items: flex-start;
+}
+
+.case {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.case-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  line-height: 12px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+/* The control sits alone in its own box so the crop is unambiguous. */
+.case-body {
+  display: flex;
+  align-items: flex-start;
+}
+
+.group-body-column {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+/* Reserved room for a case that paints outside its own box (open overlays,
+   shadows). Sized inline per case, in whole px. */
+.stage {
+  display: flex;
+  box-sizing: border-box;
+  position: relative;
+  flex: none;
+}
+
+/* Core tier: block flow, so an inline component stays inline. */
+.case-body-flow {
+  display: block;
+}

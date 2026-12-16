@@ -1,0 +1,58 @@
+# Known differences of Toolbar from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# The primary Save label's ink box at rest is a row higher and its left edge
+# two columns further left than the reference's. GPUI puts a glyph's baseline
+# on a whole pixel (gpui-pre 0.3.16 `src/text_system.rs:55`, one vertical
+# subpixel variant, and `src/window.rs:5618`, which rounds the origin to it)
+# where Chromium draws the semibold label at a fraction of one, and its
+# horizontal origin to a quarter pixel. The edges are a pixel off, at the
+# tolerance; on white text over the brand fill the faint first column of the
+# "S" crosses the ink threshold in this capture and not in Chromium's. The
+# same toolbar hovered and pressed, drawn identically here, is within it.
+# Seen on macOS and Linux; Windows is not checked.
+light toolbar/horizontal/medium/primary/button/rest save.label.ink os=macos  # glyph baseline on a whole pixel and origin on a quarter pixel (text_system.rs:55, window.rs:5618) where Chromium draws the label at a fraction of one
+dark toolbar/horizontal/medium/primary/button/rest save.label.ink os=macos  # glyph baseline on a whole pixel and origin on a quarter pixel (text_system.rs:55, window.rs:5618) where Chromium draws the label at a fraction of one
+light toolbar/horizontal/medium/primary/button/rest save.label.ink os=linux  # glyph baseline on a whole pixel and origin on a quarter pixel (text_system.rs:55, window.rs:5618) where Chromium draws the label at a fraction of one
+dark toolbar/horizontal/medium/primary/button/rest save.label.ink os=linux  # glyph baseline on a whole pixel and origin on a quarter pixel (text_system.rs:55, window.rs:5618) where Chromium draws the label at a fraction of one
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast toolbar/horizontal/large/primary/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/large/primary/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/large/subtle/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/large/subtle/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/large/transparent/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/large/transparent/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/medium/primary/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/medium/primary/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/medium/subtle/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/medium/subtle/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/medium/transparent/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/medium/transparent/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/small/primary/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/small/primary/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/small/subtle/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/small/subtle/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/small/transparent/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/horizontal/small/transparent/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/large/primary/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/large/primary/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/large/subtle/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/large/subtle/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/large/transparent/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/large/transparent/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/medium/primary/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/medium/primary/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/medium/subtle/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/medium/subtle/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/medium/transparent/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/medium/transparent/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/small/primary/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/small/primary/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/small/subtle/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/small/subtle/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/small/transparent/radio-checked/disabled center.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan
+high-contrast toolbar/vertical/small/transparent/toggle-checked/disabled bold.glyph.color  # the checked button uses HighlightText instead of disabled green on cyan

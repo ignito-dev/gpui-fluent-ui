@@ -1,0 +1,178 @@
+# Known differences of AvatarGroup from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# Where the overflow button's circle touches its box, the pixel on the
+# tangent is a few percent uncovered in Chromium and all but covered in
+# GPUI. GPUI's quad shader covers a pixel by the signed distance from its
+# centre to the edge (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:908`,
+# `saturate(antialias_threshold - outer_sdf)`; Metal's and Direct3D's
+# shaders do the same), which leaves the tangent pixel of a 32px circle 99%
+# covered, as the circle's area there is; Skia leaves it 90 to 95%. The
+# button's strokes are read against the reference PNG where a surface's
+# shadow or a tooltip is over them, and there the difference shows only in
+# high contrast, where the button is cyan or white on black and a twentieth
+# of the colour is ten levels and more. Where the strokes are read against
+# their CSS colour, as on every closed group, they match. The component
+# cannot cover a pixel less than the circle does.
+high-contrast avatargroup/overflow/count/32/open trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/32/open trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/32/open trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/40/open trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/40/open trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/40/open trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/64/open trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/64/open trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/count/64/open trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/32/open trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/32/open trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/32/open trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/40/open trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/40/open trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/40/open trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/64/open trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/64/open trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/overflow/icon/64/open trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/popover/two trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/popover/two trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/popover/two trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/popover/scrolling trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/popover/scrolling trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/popover/scrolling trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/tooltip trigger.strokeLeft  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/tooltip trigger.strokeRight  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+high-contrast avatargroup/tooltip trigger.strokeBottom  # the circle's tangent pixel is covered by its area in GPUI (shaders.wgsl:908) and a few percent less in Chromium, read against the PNG under a shadow
+
+# In dark, on macOS, the open button's bottom stroke under the surface's
+# shadow is seven levels lighter than the reference's, one past the shadow
+# tolerance: the same tangent pixel, a few percent more covered than
+# Chromium's, under Metal's own rendering of the shadow (gpui-pre-apple
+# 0.3.16 `src/shaders.metal:581`, `shadow_fragment`), which differs from
+# Skia's by more than wgpu's does. On Linux the two come to six.
+dark avatargroup/overflow/count/32/open trigger.strokeBottom os=macos  # the circle's tangent pixel is covered by its area in GPUI and a few percent less in Chromium, under Metal's shadow, one level past the tolerance
+dark avatargroup/overflow/icon/32/open trigger.strokeBottom os=macos  # the circle's tangent pixel is covered by its area in GPUI and a few percent less in Chromium, under Metal's shadow, one level past the tolerance
+dark avatargroup/popover/two trigger.strokeBottom os=macos  # the circle's tangent pixel is covered by its area in GPUI and a few percent less in Chromium, under Metal's shadow, one level past the tolerance
+dark avatargroup/popover/scrolling trigger.strokeBottom os=macos  # the circle's tangent pixel is covered by its area in GPUI and a few percent less in Chromium, under Metal's shadow, one level past the tolerance
+
+# The overflow button's dots at 16 to 24px, light on a dark button, are
+# drawn heavier on Linux. The dots are two pixels across at 12 and 16px and
+# no pixel of them is wholly the text's colour, in the reference either, so
+# they are held to the PNG's coverage. The wgpu renderer runs every
+# monochrome sprite through the contrast and gamma correction it applies to
+# text (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:1402`, `fs_mono_sprite`,
+# calling `apply_contrast_and_gamma_correction`), which raises a light
+# glyph's partly covered pixels: the most covered pixel of the dots is a
+# half to a fifth again as bright as Chromium's. A dark glyph on white, in
+# light, barely moves. Badge lists the same for its icon.
+dark avatargroup/spread/16 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/spread/20 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/stack/16 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/stack/20 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/overflow/icon/16/rest overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/overflow/icon/20/rest overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/overflow/icon/24/rest overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/spread/16 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/spread/20 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/stack/16 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/stack/20 overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/overflow/icon/16/rest overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/overflow/icon/20/rest overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/overflow/icon/24/rest overflow.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+
+# The dots on the open button at 40px, dark on its selected fill under the
+# surface's shadow, are lighter at their most covered pixel. `svg()` is
+# painted as a monochrome sprite whose mask GPUI rasterizes at twice the
+# icon's size (gpui-pre 0.3.16 `src/svg_renderer.rs:84`,
+# `SMOOTH_SVG_SCALE_FACTOR`) and draws at its own, so each pixel is the
+# mean of four; the 20px glyph's dots, under two pixels across, then cover
+# no pixel as fully as Chromium's 20px rendering does. At 64px the dots
+# land on the grid so that one pixel is still whole, and at 32px too on
+# Linux, where wgpu's contrast correction raises the dark dots' coverage a
+# little; Metal samples the sprite as it is (gpui-pre-apple 0.3.16
+# `src/shaders.metal:705`).
+light avatargroup/overflow/icon/40/open trigger.color  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84), so the dots' most covered pixel is lighter
+light avatargroup/overflow/icon/32/open trigger.color os=macos  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84), so the dots' most covered pixel is lighter
+
+# The person glyph on a pie's half-size slices is drawn as a monochrome
+# sprite at half its size, as the scaled avatar draws it, and so differs in
+# its coverage for both of the reasons above: everywhere, the sprite is the
+# mean of a rasterization at twice its size (`src/svg_renderer.rs:84`),
+# which leaves the 14px glyph's dark strokes lighter on a light slice; on
+# Linux, the light glyph on a dark slice is raised further by wgpu's
+# contrast and gamma correction (`src/shaders.wgsl:1402`); on macOS, where
+# Metal draws the averaged mask as it is (gpui-pre-apple 0.3.16
+# `src/shaders.metal:705`), the light 14px glyph on a dark slice is lighter
+# than Chromium's too. Avatar draws the glyph the same way at its own sizes.
+light avatargroup/content/pie/icon/64 slice2.color  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84)
+light avatargroup/content/pie/icon/64 slice3.color  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84)
+dark avatargroup/content/pie/icon/32 slice2.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/content/pie/icon/32 slice3.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/content/pie/icon/32 slice2.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+high-contrast avatargroup/content/pie/icon/32 slice3.color os=linux  # wgpu's contrast and gamma correction of monochrome sprites raises a light glyph's coverage (shaders.wgsl:1402)
+dark avatargroup/content/pie/icon/64 slice2.color os=macos  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84), which Metal draws as it is (shaders.metal:705)
+dark avatargroup/content/pie/icon/64 slice3.color os=macos  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84), which Metal draws as it is (shaders.metal:705)
+high-contrast avatargroup/content/pie/icon/64 slice2.color os=macos  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84), which Metal draws as it is (shaders.metal:705)
+high-contrast avatargroup/content/pie/icon/64 slice3.color os=macos  # the svg sprite is rasterized at twice its size and averaged (svg_renderer.rs:84), which Metal draws as it is (shaders.metal:705)
+
+# A pie of three draws two people at half size. Fluent lays their avatars
+# out at full size and scales them by a half with a transform, so their
+# initials are drawn at 5 or 6px with the baseline at a fraction of a
+# pixel. GPUI has no transform for laid-out elements, so the component lays
+# the initials out at half the size, and GPUI puts each glyph's origin on a
+# whole pixel row (gpui-pre 0.3.16 `src/text_system.rs:56`,
+# `SUBPIXEL_VARIANTS_Y = 1`). At these sizes no stem covers a pixel, and
+# where the region the initials are read in is cut down to what is clear of
+# the circle and its border, as it is under the keyboard focus's thicker
+# border at 32px and on the bottom slice at 24px, it holds only the glyphs'
+# edges, which the half pixel moves: the most covered pixel, or whether any
+# reaches a third of the peak, differs. Which edges those are depends on the
+# platform's text rasterizer, so some of these are seen on one platform
+# only, and marked so. Avatar lists the same for its scaled inactive
+# initials.
+light avatargroup/pie/3/24 slice3.ink  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+dark avatargroup/pie/3/24 slice3.ink  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+light avatargroup/pie/focus/32 slice3.color os=linux  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+dark avatargroup/pie/focus/32 slice3.color os=linux  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+dark avatargroup/pie/focus/32 slice3.color os=macos  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+high-contrast avatargroup/pie/focus/32 slice3.color os=linux  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+high-contrast avatargroup/pie/focus/32 slice3.color os=macos  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+light avatargroup/pie/focus/32 slice2.color os=macos  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+dark avatargroup/pie/focus/32 slice2.color os=macos  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+high-contrast avatargroup/pie/focus/32 slice2.color os=macos  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+high-contrast avatargroup/pie/focus/32 slice2.ink os=macos  # half-size initials drawn at their size with the baseline on a whole pixel (text_system.rs:56) where Chromium scales full-size text to a fraction of one
+
+# On macOS, the 16px count overflow button's `+3` (`caption_2_strong`, 10px
+# semibold #242424 on #ffffff) peaks at rgb(47, 47, 47) inside the 6px-wide
+# `content_band` kept clear of the 16px circle's curved border (x = 5..11),
+# 11 levels from rgb(36, 36, 36) and 3 past `TEXT_COLOR_TOLERANCE`. CoreText
+# rasterizes the 10px glyphs with sub-pixel positioning and no vertical hinting
+# (`gpui_platform_apple 0.3.0` `src/text_system.rs:517-520`) and
+# `glyph_dilation_for_color` (`src/text_system.rs:241-252`, `:522-528`) applies
+# only dilation level 1 (`luminance = 0.25`) to #242424 (versus level 4 for
+# #ffffff in dark and high-contrast). That splits the `+` bar across rows 7 and
+# 8 while the fully covered pixels of `3` (rgb(37, 37, 37)) sit at x = 11 and
+# 13 outside the band; on Linux FreeType hints the `+` bar onto row 8 at
+# rgb(36, 36, 36) inside the band. The component passes the exact token colour,
+# font and size and cannot change CoreText's rasterization or dilation.
+light avatargroup/overflow/count/16/rest overflow.color os=macos-aarch64  # CoreText splits the unhinted 10px `+` bar across rows with low dark-text dilation (gpui_platform_apple 0.3.0 src/text_system.rs:241-252,517-528), leaving the 6px content band at rgb(47, 47, 47) against rgb(36, 36, 36)
+
+# On Windows, DirectWrite grid-fits each half-size initial at its final
+# size (gpui_platform_windows 0.3.0, direct_write.rs lines 751–789).
+# The peak coverage changes in the small slices even when the slice boxes,
+# text bounds and fills agree. The focused ring clips a different region.
+light avatargroup/pie/3/28 slice2.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+light avatargroup/pie/3/28 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+light avatargroup/pie/3/32 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+light avatargroup/pie/3/36 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+light avatargroup/pie/3/40 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+dark avatargroup/pie/3/28 slice2.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+dark avatargroup/pie/3/32 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+dark avatargroup/pie/3/36 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+dark avatargroup/pie/3/40 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+high-contrast avatargroup/pie/3/28 slice2.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+high-contrast avatargroup/pie/3/32 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+high-contrast avatargroup/pie/3/36 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+high-contrast avatargroup/pie/3/40 slice3.color os=windows  # DirectWrite grid fits the half-size initials before blending them into the slice
+dark avatargroup/pie/focus/32 slice2.ink os=macos-x86_64  # on Intel Macs CoreText leaves one pixel of the half-size initial above the ink threshold inside the focus ring (text_system.rs:56)

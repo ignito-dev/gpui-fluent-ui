@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluent UI for GPUI · Demos</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 "Segoe UI", system-ui, sans-serif;
+    --brand: light-dark(#075ea9, #8bccff); --edge: light-dark(#dedede, #505050); }
+  body { margin: 0 auto; max-width: 70rem; padding: clamp(1rem, 5vw, 4rem); }
+  h1 { font-size: clamp(2rem, 5vw, 3.25rem); letter-spacing: -.04em; margin: 0; }
+  a { color: var(--brand); text-underline-offset: .2em; }
+  main { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); margin: 2rem 0; }
+  main a { display: grid; grid-template-rows: auto auto 1fr; padding: 1.25rem; gap: .75rem;
+    text-decoration: none; border: 1px solid var(--edge); border-radius: .75rem; }
+  main a:hover, main a:focus-visible { border-color: currentColor; box-shadow: 0 .25rem .8rem #0002; }
+  img { width: 100%; height: auto; border: 1px solid var(--edge); border-radius: .375rem; }
+  strong { font-size: 1.35rem; }
+  span { color: CanvasText; }
+</style>
+<h1>Fluent UI for GPUI</h1>
+<p>Try the alpha in your browser. These Rust apps run locally with WebAssembly. Reloading resets your edits.</p>
+<main>
+  <a href="markdown/">
+    <strong>Open Markdown →</strong>
+    <span>Change the weekend itinerary, format a list and switch to Preview.</span>
+    <img src="markdown.png" alt="A weekend on the coast in Markdown’s dark preview">
+  </a>
+  <a href="planner/">
+    <strong>Open Planner →</strong>
+    <span>Explore a team’s workload, add a task and mark it as done.</span>
+    <img src="planner.png" alt="Planner’s project overview and workload chart">
+  </a>
+</main>
+<footer>Use a desktop browser with WebGPU or WebGL 2.
+  <a href="https://github.com/ignito-dev/gpui-fluent-ui">Source and build instructions</a> ·
+  <a href="notices.txt">Licences and credits</a>
+</footer>
+</html>

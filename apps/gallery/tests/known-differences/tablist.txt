@@ -1,0 +1,52 @@
+# Known differences of TabList from the Fluent UI React v9 reference.
+# See README.md in this directory for the rules.
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast tablist/horizontal/subtle/large/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/large/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/large/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/large/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/medium/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/medium/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/medium/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/medium/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/small/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/small/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/small/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/subtle/small/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/large/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/large/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/large/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/large/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/medium/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/medium/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/medium/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/medium/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/small/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/small/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/small/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/horizontal/transparent/small/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/large/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/large/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/large/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/large/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/medium/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/medium/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/medium/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/medium/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/small/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/small/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/small/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/subtle/small/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/large/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/large/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/large/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/large/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/medium/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/medium/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/medium/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/medium/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/small/label/selected/hover indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/small/label/selected/pressed indicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/small/label/unselected/hover hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan
+high-contrast tablist/vertical/transparent/small/label/unselected/pressed hoverIndicator.backgroundColor  # the underline uses the tab foreground instead of cyan on cyan

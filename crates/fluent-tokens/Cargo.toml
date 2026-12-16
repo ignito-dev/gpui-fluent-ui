@@ -1,0 +1,20 @@
+[package]
+name = "fluent-tokens"
+description = "The Fluent 2 design tokens as Rust values for GPUI. The token layer of gpui-fluent-ui."
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0 AND MIT"
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/fluent-tokens"
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src/**/*.rs", "/README.md", "/LICENSE", "/LICENSE-FLUENTUI-TOKENS"]
+
+[dependencies]
+gpui-kit.workspace = true
+
+[lints.cargo]
+redundant_homepage = "allow"

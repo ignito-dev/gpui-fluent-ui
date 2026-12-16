@@ -1,0 +1,60 @@
+# Known differences of TeachingPopover from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# On the brand surface in the light theme, the footer's primary button and
+# the tour's Next button, under the pointer, fit a 3px corner where Fluent's
+# is 4px. Each is a #ffffff fill inside a 1px #d1d1d1 (#c7c7c7 hovered,
+# #b3b3b3 pressed) stroke, on the #0f6cbd surface, with a 4px radius; on the
+# dark theme's surface and in high contrast the same buttons fit 4px. GPUI
+# covers a quad's edge pixel by the distance of the pixel's centre from the
+# edge (gpui-pre-wgpu 0.3.16 `src/shaders.wgsl:908`), where Chromium covers it
+# by area: the corner's outermost pixels are 152 and 211 green here, 118 and
+# 172 in the reference, so against the strong ground the curve reads tighter.
+# Calendar's chosen day shows the same on its dark ground.
+light teachingpopover/brand/carousel-middle/next-hover next.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/carousel-middle/next-hover next.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/carousel-middle/next-hover next.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/carousel-middle/next-hover next.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/footer-vertical/rest primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/footer-vertical/rest primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/footer-vertical/rest primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/footer-vertical/rest primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-medium/rest primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-medium/rest primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-medium/rest primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-medium/rest primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/dismiss-focus primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/dismiss-focus primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/dismiss-focus primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/dismiss-focus primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-hover primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-hover primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-hover primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-hover primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-pressed primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-pressed primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-pressed primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/primary-pressed primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/rest primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/rest primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/rest primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/rest primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/secondary-hover primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/secondary-hover primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/secondary-hover primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-short/secondary-hover primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-tall/rest primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-tall/rest primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-tall/rest primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/media-tall/rest primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/primary-only/rest primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/primary-only/rest primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/primary-only/rest primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/primary-only/rest primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/text/rest primary.borderBottomLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/text/rest primary.borderBottomRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/text/rest primary.borderTopLeftRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px
+light teachingpopover/brand/text/rest primary.borderTopRightRadius  # GPUI covers a curved edge by pixel-centre distance: on the brand ground the corner fits 3px

@@ -1,0 +1,27 @@
+{
+  "name": "gpui-fluent-reference",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Fluent UI React v9 ground-truth reference page + capture tooling for gpui-fluent",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "capture": "node capture.mjs",
+    "postinstall-browsers": "playwright install chromium"
+  },
+  "dependencies": {
+    "@fluentui/react-calendar-compat": "0.4.9",
+    "@fluentui/react-components": "9.75.3",
+    "@fluentui/react-datepicker-compat": "0.6.42",
+    "@fluentui/react-icons": "2.0.347",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.3.1",
+    "playwright": "1.65.2",
+    "vite": "8.4.2"
+  }
+}

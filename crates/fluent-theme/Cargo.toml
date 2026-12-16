@@ -1,0 +1,38 @@
+[package]
+name = "fluent-theme"
+description = "The Fluent 2 theme for GPUI: light, dark and high-contrast appearances and a swappable brand ramp. The theme of gpui-fluent-ui."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/fluent-theme"
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src/**/*.rs", "/tests/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+features = ["bundled-mono-font"]
+
+[features]
+# Prefer installed Segoe UI Variable Text and Segoe UI, then bundled Selawik.
+# Disable bundled fonts to use the platform's system UI family.
+default = ["bundled-fonts"]
+bundled-fonts = ["fluent-assets/bundled-fonts"]
+# Forward `fluent-assets/bundled-mono-font` and default
+# `FluentTheme::mono_family` to JetBrains Mono (~545 KB). Off by default.
+bundled-mono-font = ["fluent-assets/bundled-mono-font"]
+
+[dependencies]
+gpui-kit.workspace = true
+fluent-tokens.workspace = true
+fluent-assets.workspace = true
+
+[dev-dependencies]
+# Same source and version as the normal dependency, plus the test harness.
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[lints.cargo]
+redundant_homepage = "allow"

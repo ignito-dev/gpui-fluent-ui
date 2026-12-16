@@ -1,0 +1,10 @@
+# Known differences from the Fluent UI React v9 reference on Windows.
+#
+# GPUI uses the face's recommended grid fitting for each glyph run
+# (gpui_platform_windows 0.3.0, direct_write.rs lines 751–789). For these
+# Inter runs the last glyph crosses the ink threshold two pixels farther
+# right than in Chromium. The layout boxes still match. Moving the text
+# would also move its correct left edge and change the other platforms.
+
+dark input/outline/medium/content-before-after/rest text.ink os=windows  # DirectWrite includes two more edge pixels in the value between the adornments
+high-contrast input/outline/medium/content-before-after/rest text.ink os=windows  # DirectWrite includes two more edge pixels in the value between the adornments

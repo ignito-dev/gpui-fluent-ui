@@ -1,0 +1,12 @@
+# Known differences from the Fluent UI React v9 reference on Windows.
+#
+# GPUI uses the face's recommended grid fitting for each glyph run
+# (gpui_platform_windows 0.3.0, direct_write.rs lines 751–789). For these
+# Inter runs the last glyph crosses the ink threshold two pixels farther
+# right than in Chromium. The layout boxes still match. Moving the text
+# would also move its correct left edge and change the other platforms.
+
+light checkbox/required/medium/label-after/disabled label.ink os=windows  # DirectWrite extends the last glyph of the required label by two pixels
+dark checkbox/required/medium/label-after/disabled label.ink os=windows  # DirectWrite extends the last glyph of the required label by two pixels
+dark checkbox/circular-mixed/medium/label-after/disabled label.ink os=windows  # the disabled label on the dark fill includes two more edge pixels with DirectWrite
+high-contrast checkbox/required/medium/label-after/disabled label.ink os=windows  # DirectWrite extends the last glyph of the required label by two pixels

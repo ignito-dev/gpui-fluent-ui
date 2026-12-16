@@ -1,0 +1,13 @@
+# Known differences of Menu from the Fluent UI React v9 reference.
+# See README.md in this directory for the rules.
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast menu/basic/item-shortcut/hover secondaryContent.color  # the shortcut uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-checked/hover switchIndicator.strokeBottom  # the switch uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-checked/hover switchIndicator.strokeLeft  # the switch uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-checked/hover switchIndicator.strokeTop  # the switch uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-unchecked/hover switchIndicator.color  # the switch uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-unchecked/hover switchIndicator.strokeBottom  # the switch uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-unchecked/hover switchIndicator.strokeRight  # the switch uses the row foreground on cyan
+high-contrast menu/checkmarks/switch-unchecked/hover switchIndicator.strokeTop  # the switch uses the row foreground on cyan
+high-contrast menu/icons/item-icon-shortcut/hover secondaryContent.color  # the shortcut uses the row foreground on cyan

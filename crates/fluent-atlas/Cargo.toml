@@ -1,0 +1,20 @@
+[package]
+name = "fluent-atlas"
+description = "Fluent 2 for GPUI: approved-image atlases, pixel comparison and capture bundles, with no GPUI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Tooling of this repository, not something to install from a registry.
+publish = false
+
+[dependencies]
+anyhow = "1"
+# PNG only: nothing else is read or written. The version GPUI resolves, so
+# `image::RgbaImage` here is the type a capture is.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# The dump's metadata and the Hash-Delta manifest.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# `pixel_sha256`, which tells captures apart across machines.
+sha2 = "0.10"

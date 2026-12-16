@@ -1,0 +1,26 @@
+{
+ "portraits": [
+  ["01", "FPQIEQBMPA", 0.50, 0.41, 0.53],
+  ["02", "T8VNJRQH7F", 0.49, 0.39, 0.68],
+  ["03", "S81ZPXJZUU", 0.455, 0.36, 0.48],
+  ["04", "TMACJ6VLZH", 0.49, 0.265, 0.58],
+  ["05", "VTHPEAGBVR", 0.50, 0.50, 1.0],
+  ["06", "UTEZRDTKPP", 0.545, 0.245, 0.44],
+  ["07", "MLEPUKHYUU", 0.50, 0.37, 0.53],
+  ["08", "TGG4JHNHB8", 0.47, 0.31, 0.50],
+  ["09", "LERRJPTMHP", 0.51, 0.255, 0.52],
+  ["10", "7BQNRHB6EX", 0.39, 0.305, 0.57],
+  ["11", "DNROL0GINM", 0.56, 0.51, 0.78],
+  ["12", "IVZBYWKEFM", 0.49, 0.38, 0.55]
+ ],
+ "scenes": [
+  ["tool-wall", "KD30XPQR0A", 0.5, 0.5, 1.0],
+  ["pottery-shelves", "SWDR6XR7YS", 0.5, 0.5, 1.0],
+  ["raised-beds", "LGNABNUOFF", 0.5, 0.5, 1.0],
+  ["glasshouse", "1PH92S4FT5", 0.5, 0.5, 1.0],
+  ["spirit-level", "ROG47AU0LS", 0.5, 0.5, 1.0],
+  ["painters-table", "TCHBOFXNQ1", 0.5, 0.5, 1.0],
+  ["seedlings", "ZWH3M2EJAX", 0.5, 0.5, 1.0],
+  ["window-table", "JQLWMUC4GD", 0.5, 0.5, 1.0]
+ ]
+}

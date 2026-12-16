@@ -1,0 +1,19 @@
+# Known differences of Dropdown from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules. Each is marked with the
+# platforms it has been measured on.
+
+# The truncated value ends 9px sooner: "Screaming hairy armadillo…" where
+# Chromium draws "Screaming hairy armadillo (…". Before it adds the ellipsis
+# GPUI drops trailing whitespace and ASCII punctuation (`trim_truncation_end`,
+# gpui 0.3.0 `src/text_system/line_wrapper.rs:539`, called at `:277`), stripping
+# both the space and the opening parenthesis before the ellipsis. The box
+# (250x32), button (248x30), chevron (x=219) and 202px text slot are identical.
+light dropdown/outline/medium/truncated/rest text.ink os=linux  # 9px short: GPUI drops trailing space and '(' before the ellipsis, Chromium keeps them (gpui 0.3.0 src/text_system/line_wrapper.rs:539, called at :277)
+dark dropdown/outline/medium/truncated/rest text.ink os=linux  # 9px short: GPUI drops trailing space and '(' before the ellipsis, Chromium keeps them (gpui 0.3.0 src/text_system/line_wrapper.rs:539, called at :277)
+high-contrast dropdown/outline/medium/truncated/rest text.ink os=linux  # 9px short: GPUI drops trailing space and '(' before the ellipsis, Chromium keeps them (gpui 0.3.0 src/text_system/line_wrapper.rs:539, called at :277)
+light dropdown/outline/medium/truncated/rest text.ink os=macos  # 9px short: GPUI drops trailing space and '(' before the ellipsis, Chromium keeps them (gpui 0.3.0 src/text_system/line_wrapper.rs:539, called at :277)
+dark dropdown/outline/medium/truncated/rest text.ink os=macos  # 9px short: GPUI drops trailing space and '(' before the ellipsis, Chromium keeps them (gpui 0.3.0 src/text_system/line_wrapper.rs:539, called at :277)
+high-contrast dropdown/outline/medium/truncated/rest text.ink os=macos  # 9px short: GPUI drops trailing space and '(' before the ellipsis, Chromium keeps them (gpui 0.3.0 src/text_system/line_wrapper.rs:539, called at :277)

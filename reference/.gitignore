@@ -1,0 +1,19 @@
+# npm install output
+node_modules/
+
+# capture output: PNGs are large, regenerable and not the comparison contract.
+# The numeric contract lives in reference/manifest.json, which IS checked in.
+captures/
+
+# vite build output
+dist/
+.vite/
+
+# output of `--text-layout whole-pixel`: a what-if, never the contract
+captures-whole-pixel/
+manifest-whole-pixel.json
+CASES-whole-pixel.md
+MEASUREMENTS-whole-pixel.md
+manifests-whole-pixel/
+cases-whole-pixel/
+measurements-whole-pixel/

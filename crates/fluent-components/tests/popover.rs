@@ -1,0 +1,596 @@
+//! UI integration tests for [`fluent_components::Popover`].
+//!
+//! Opening and closing, where focus goes and the dialog role are Base's; the
+//! tests here go through them as a user does, because the styled layer is
+//! what an application mounts. The surface's geometry is the styled layer's
+//! own: where it sits against its trigger, its padding and its arrow.
+
+mod common;
+
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+use common::{SMALL_WINDOW, announced, bounds_of, mount, on};
+use fluent_components::popover::part;
+use fluent_components::{
+    Button, FluentSize, Popover, PopoverAppearance, Sizable as _, SurfacePlacement,
+};
+use fluent_theme::ActiveFluentTheme as _;
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, App, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, Pixels, Role, Styled as _, TestAppContext, VisualTestContext, Window, div,
+    point, px,
+};
+
+/// The open states the popover asked for, in order.
+type Asked = Rc<RefCell<Vec<bool>>>;
+
+/// Mounts a popover (`"popover"`) with a trigger (`"trigger"`) in the middle
+/// of the window, where a surface has room on every side, a button inside
+/// the surface (`"inside"`) and a button elsewhere on the page (`"other"`).
+fn mount_popover(
+    cx: &mut TestAppContext,
+    configure: impl Fn(Popover) -> Popover + 'static,
+) -> (AnyWindowHandle, Asked) {
+    let asked: Asked = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, {
+        let asked = asked.clone();
+        move |_, _| {
+            let asked = asked.clone();
+            vec![
+                Button::new("other").label("Other").into_any_element(),
+                div()
+                    .pt(px(140.))
+                    .pl(px(240.))
+                    .child(configure(
+                        Popover::new("popover")
+                            .trigger(Button::new("trigger").label("Trigger"))
+                            .on_open_change(move |open, _, _| asked.borrow_mut().push(*open))
+                            .child(
+                                div()
+                                    .id("body")
+                                    .test_support()
+                                    .w(px(120.))
+                                    .h(px(40.))
+                                    .child(Button::new("inside").label("Inside")),
+                            ),
+                    ))
+                    .into_any_element(),
+            ]
+        }
+    });
+    // The entrance is tested on its own; everywhere else the surface is
+    // where it ends up.
+    cx.update(|cx| cx.set_reduce_motion(true));
+    (window, asked)
+}
+
+fn unchanged(popover: Popover) -> Popover {
+    popover
+}
+
+fn is_open(window: &Window) -> bool {
+    window.try_find(part::SURFACE).is_some()
+}
+
+fn is_focused(window: &Window, id: &'static str) -> bool {
+    window
+        .try_find(id)
+        .is_some_and(|element| element.focused() == Some(true))
+}
+
+fn open(window: &mut Window, cx: &mut App) {
+    window.click("trigger", cx);
+    window.render_frame(cx);
+    assert!(is_open(window));
+}
+
+// --- opening and closing ---------------------------------------------------
+
+#[gpui_kit::test]
+fn a_popover_starts_closed_and_its_trigger_says_so(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, unchanged);
+    on(cx, window, |window, _| {
+        assert!(!is_open(window));
+        let trigger = window.find("trigger");
+        assert_eq!(trigger.role(), Some(Role::Button));
+        assert_eq!(trigger.expanded(), Some(false));
+    });
+    assert!(asked.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_click_on_the_trigger_opens_it_and_a_second_closes_it(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, unchanged);
+    on(cx, window, |window, cx| {
+        window.click("trigger", cx);
+        window.render_frame(cx);
+        assert!(is_open(window));
+        assert_eq!(window.find("trigger").expanded(), Some(true));
+
+        window.click("trigger", cx);
+        window.render_frame(cx);
+        assert!(!is_open(window));
+        assert_eq!(window.find("trigger").expanded(), Some(false));
+    });
+    assert_eq!(*asked.borrow(), [true, false]);
+}
+
+#[gpui_kit::test]
+fn enter_and_space_on_the_trigger_open_it(cx: &mut TestAppContext) {
+    for key in ["enter", "space"] {
+        let (window, asked) = mount_popover(cx, unchanged);
+        on(cx, window, |window, cx| {
+            // The page's first tab stop is the other button; the trigger is
+            // the second.
+            window.press("tab", cx);
+            window.press("tab", cx);
+            assert!(is_focused(window, "trigger"), "{key}");
+            window.press(key, cx);
+            window.render_frame(cx);
+            assert!(is_open(window), "{key}");
+        });
+        assert_eq!(*asked.borrow(), [true], "{key}");
+    }
+}
+
+#[gpui_kit::test]
+fn opening_moves_focus_into_the_surface_and_escape_gives_it_back(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, unchanged);
+    on(cx, window, |window, cx| {
+        window.press("tab", cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(is_open(window));
+        // Focus is on the surface, not left on the trigger behind it.
+        assert!(!is_focused(window, "trigger"));
+        // The first Tab goes to the first control inside.
+        window.press("tab", cx);
+        assert!(is_focused(window, "inside"));
+
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(!is_open(window));
+        assert!(is_focused(window, "trigger"));
+    });
+    assert_eq!(*asked.borrow(), [true, false]);
+}
+
+#[gpui_kit::test]
+fn a_press_outside_closes_it(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, unchanged);
+    on(cx, window, |window, cx| {
+        open(window, cx);
+        let outside = point(px(600.), px(440.));
+        window.pointer_move(outside, None, cx);
+        window.pointer_down(outside, MouseButton::Left, cx);
+        window.pointer_up(outside, MouseButton::Left, cx);
+        window.render_frame(cx);
+        assert!(!is_open(window));
+    });
+    assert_eq!(*asked.borrow(), [true, false]);
+}
+
+#[gpui_kit::test]
+fn a_press_inside_the_surface_leaves_it_open(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, unchanged);
+    on(cx, window, |window, cx| {
+        open(window, cx);
+        window.click("inside", cx);
+        window.render_frame(cx);
+        assert!(is_open(window));
+    });
+    assert_eq!(*asked.borrow(), [true]);
+}
+
+#[gpui_kit::test]
+fn a_popover_told_not_to_stays_open_on_a_press_outside(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, |popover| popover.overlay_closable(false));
+    on(cx, window, |window, cx| {
+        open(window, cx);
+        window.click("other", cx);
+        window.render_frame(cx);
+        assert!(is_open(window));
+        // Escape still closes it.
+        window.click("inside", cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(!is_open(window));
+    });
+    assert_eq!(*asked.borrow(), [true, false]);
+}
+
+#[gpui_kit::test]
+fn a_popover_can_start_open(cx: &mut TestAppContext) {
+    let (window, asked) = mount_popover(cx, |popover| popover.default_open(true));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert!(is_open(window));
+        assert_eq!(window.find("trigger").expanded(), Some(true));
+    });
+    assert!(asked.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_controlled_popover_reports_what_it_would_like_and_stays_as_it_is_told(
+    cx: &mut TestAppContext,
+) {
+    let (window, asked) = mount_popover(cx, |popover| popover.open(true));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert!(is_open(window));
+        window.click("inside", cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        // The caller still says open.
+        assert!(is_open(window));
+    });
+    assert_eq!(*asked.borrow(), [false]);
+}
+
+// --- focus -----------------------------------------------------------------
+
+#[gpui_kit::test]
+fn tab_stays_inside_a_popover_that_traps_focus(cx: &mut TestAppContext) {
+    let (window, _) = mount_popover(cx, |popover| popover.trap_focus(true));
+    on(cx, window, |window, cx| {
+        open(window, cx);
+        window.press("tab", cx);
+        assert!(is_focused(window, "inside"));
+        // There is one control inside; Tab and Shift-Tab come back to it.
+        window.press("tab", cx);
+        assert!(is_focused(window, "inside"));
+        window.press("shift-tab", cx);
+        assert!(is_focused(window, "inside"));
+        assert!(is_open(window));
+    });
+}
+
+// --- accessibility ---------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_surface_is_a_dialog_to_assistive_technology(cx: &mut TestAppContext) {
+    let (window, _) = mount_popover(cx, unchanged);
+    // The node with the role is Base's, around the surface
+    // (`gpui-base-0.13.0/src/popover.rs:432`).
+    assert!(roles_in_tree(cx, window, "content").is_empty());
+    on(cx, window, open);
+    assert_eq!(roles_in_tree(cx, window, "content"), ["Dialog"]);
+}
+
+/// The roles of the nodes of the accessibility tree whose element id is
+/// `id`, read from the tree GPUI builds once assistive technology has
+/// connected. This reaches nodes Base does not make observable.
+fn roles_in_tree(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Vec<String> {
+    VisualTestContext::from_window(window, cx).simulate_accessibility_activation();
+    let tree = on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window
+            .debug_a11y_tree_json()
+            .expect("an accessibility tree once assistive technology is connected")
+    });
+    let tree: serde_json::Value = serde_json::from_str(&tree).expect("the tree is JSON");
+    let wanted = format!("Name({id:?})");
+    let mut roles = Vec::new();
+    let mut pending = vec![&tree];
+    while let Some(value) = pending.pop() {
+        match value {
+            serde_json::Value::Object(node) => {
+                if node.get("element_id").and_then(|id| id.as_str()) == Some(wanted.as_str())
+                    && let Some(role) = node
+                        .get("aria")
+                        .and_then(|aria| aria.get("role"))
+                        .and_then(|role| role.as_str())
+                {
+                    roles.push(role.to_owned());
+                }
+                pending.extend(node.values());
+            }
+            serde_json::Value::Array(items) => pending.extend(items),
+            _ => {}
+        }
+    }
+    roles
+}
+
+// Base's dialog node takes no name, so a name the caller gives is on a group
+// directly inside it.
+
+#[gpui_kit::test]
+fn a_named_surface_is_a_group_with_that_name(cx: &mut TestAppContext) {
+    let (window, _) = mount_popover(cx, |popover| popover.accessibility_label("Filters"));
+    on(cx, window, |window, cx| {
+        assert!(window.find_all_by_role(Role::Group).is_empty());
+        open(window, cx);
+        let surface = window.find(part::SURFACE);
+        assert_eq!(surface.role(), Some(Role::Group));
+        assert_eq!(surface.label(), Some("Filters"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_surface_without_a_name_adds_no_group(cx: &mut TestAppContext) {
+    let (window, _) = mount_popover(cx, unchanged);
+    on(cx, window, |window, cx| {
+        open(window, cx);
+        assert_eq!(window.find(part::SURFACE).role(), None);
+        assert!(window.find_all_by_role(Role::Group).is_empty());
+    });
+}
+
+// --- geometry --------------------------------------------------------------
+
+const POSITIONS: [SurfacePlacement; 4] = [
+    SurfacePlacement::Above,
+    SurfacePlacement::Below,
+    SurfacePlacement::Before,
+    SurfacePlacement::After,
+];
+
+/// How far the surface is from its trigger, and how far its centre is from
+/// the trigger's along the side it is on.
+fn placement(window: &Window, position: SurfacePlacement) -> (Pixels, Pixels) {
+    let trigger = bounds_of(window, "trigger");
+    let surface = bounds_of(window, part::SURFACE);
+    match position {
+        SurfacePlacement::Above => (
+            trigger.top() - surface.bottom(),
+            surface.center().x - trigger.center().x,
+        ),
+        SurfacePlacement::Below => (
+            surface.top() - trigger.bottom(),
+            surface.center().x - trigger.center().x,
+        ),
+        SurfacePlacement::Before => (
+            trigger.left() - surface.right(),
+            surface.center().y - trigger.center().y,
+        ),
+        SurfacePlacement::After => (
+            surface.left() - trigger.right(),
+            surface.center().y - trigger.center().y,
+        ),
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_without_an_arrow_touches_its_trigger_on_the_side_asked_for(cx: &mut TestAppContext) {
+    for position in POSITIONS {
+        let (window, _) = mount_popover(cx, move |popover| popover.with_placement(position));
+        on(cx, window, |window, cx| {
+            open(window, cx);
+            let (gap, off_centre) = placement(window, position);
+            assert_eq!(gap, px(0.), "{position:?}");
+            assert_eq!(off_centre, px(0.), "{position:?}");
+            assert!(window.try_find(part::ARROW).is_none(), "{position:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn an_arrow_stands_the_surface_off_by_its_height_and_points_at_the_trigger(
+    cx: &mut TestAppContext,
+) {
+    for (size, height) in [
+        (FluentSize::Small, px(6.)),
+        (FluentSize::Medium, px(8.)),
+        (FluentSize::Large, px(8.)),
+    ] {
+        for position in POSITIONS {
+            let (window, _) = mount_popover(cx, move |popover| {
+                popover
+                    .with_arrow(true)
+                    .with_size(size)
+                    .with_placement(position)
+            });
+            on(cx, window, |window, cx| {
+                open(window, cx);
+                let (gap, off_centre) = placement(window, position);
+                assert_eq!(gap, height, "{size:?} {position:?}");
+                assert_eq!(off_centre, px(0.), "{size:?} {position:?}");
+
+                // The arrow's box is the bounds of the rotated square: twice
+                // the arrow's height each way, centred on the surface's
+                // padding edge, one stroke inside its border box.
+                let surface = bounds_of(window, part::SURFACE);
+                let arrow = bounds_of(window, part::ARROW);
+                let stroke = cx.fluent().stroke.thin;
+                assert_eq!(arrow.size.width, height * 2., "{size:?} {position:?}");
+                assert_eq!(arrow.size.height, height * 2., "{size:?} {position:?}");
+                let (centre, edge) = match position {
+                    SurfacePlacement::Above => (arrow.center().y, surface.bottom() - stroke),
+                    SurfacePlacement::Below => (arrow.center().y, surface.top() + stroke),
+                    SurfacePlacement::Before => (arrow.center().x, surface.right() - stroke),
+                    SurfacePlacement::After => (arrow.center().x, surface.left() + stroke),
+                };
+                assert_eq!(centre, edge, "{size:?} {position:?}");
+                let trigger = bounds_of(window, "trigger");
+                match position {
+                    SurfacePlacement::Above | SurfacePlacement::Below => {
+                        assert_eq!(
+                            arrow.center().x,
+                            trigger.center().x,
+                            "{size:?} {position:?}"
+                        )
+                    }
+                    SurfacePlacement::Before | SurfacePlacement::After => {
+                        assert_eq!(
+                            arrow.center().y,
+                            trigger.center().y,
+                            "{size:?} {position:?}"
+                        )
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_size_is_the_padding_around_the_content(cx: &mut TestAppContext) {
+    for (size, padding) in [
+        (FluentSize::Small, px(12.)),
+        (FluentSize::Medium, px(16.)),
+        (FluentSize::Large, px(20.)),
+    ] {
+        let (window, _) = mount_popover(cx, move |popover| popover.with_size(size));
+        on(cx, window, |window, cx| {
+            open(window, cx);
+            let surface = bounds_of(window, part::SURFACE);
+            let content = bounds_of(window, "body");
+            let inset = padding + cx.fluent().stroke.thin;
+            assert_eq!(content.left() - surface.left(), inset, "{size:?}");
+            assert_eq!(content.top() - surface.top(), inset, "{size:?}");
+            assert_eq!(surface.right() - content.right(), inset, "{size:?}");
+            assert_eq!(surface.bottom() - content.bottom(), inset, "{size:?}");
+        });
+    }
+}
+
+// --- motion ----------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_surface_slides_into_place_and_under_reduced_motion_is_simply_there(cx: &mut TestAppContext) {
+    let (window, _) = mount_popover(cx, unchanged);
+    let settled = on(cx, window, |window, cx| {
+        open(window, cx);
+        let settled = bounds_of(window, part::SURFACE);
+        window.click("trigger", cx);
+        window.render_frame(cx);
+        assert!(!is_open(window));
+        settled
+    });
+
+    cx.update(|cx| cx.set_reduce_motion(false));
+    on(cx, window, |window, cx| {
+        open(window, cx);
+        // The first frame of the entrance: 10px nearer the trigger, which is
+        // below a surface that opens above it.
+        let first = bounds_of(window, part::SURFACE);
+        assert_eq!(first.top() - settled.top(), px(10.));
+        assert_eq!(first.left(), settled.left());
+    });
+    cx.executor().advance_clock(Duration::from_millis(400));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, part::SURFACE), settled);
+    });
+}
+
+// --- builders --------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_builders_can_be_read_back(_: &mut TestAppContext) {
+    let popover = Popover::new("popover");
+    assert_eq!(popover.appearance(), PopoverAppearance::Default);
+    assert_eq!(popover.placement(), SurfacePlacement::Above);
+    assert!(!popover.has_arrow());
+    assert!(!popover.is_focus_trapped());
+
+    let popover = Popover::new("popover")
+        .brand()
+        .with_placement(SurfacePlacement::After)
+        .with_arrow(true)
+        .trap_focus(true);
+    assert_eq!(popover.appearance(), PopoverAppearance::Brand);
+    assert_eq!(popover.placement(), SurfacePlacement::After);
+    assert!(popover.has_arrow());
+    assert!(popover.is_focus_trapped());
+    assert_eq!(
+        Popover::new("popover").inverted().appearance(),
+        PopoverAppearance::Inverted
+    );
+}
+
+#[gpui_kit::test]
+fn the_trigger_keeps_its_own_width_in_a_wider_box(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            div()
+                .w_full()
+                .pt(px(140.))
+                .pl(px(240.))
+                .child(
+                    Popover::new("popover")
+                        .trigger(Button::new("trigger").label("Trigger"))
+                        .default_open(true)
+                        .child(div().w(px(120.)).h(px(40.))),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        // The box is the window's width; the button is its own 96px.
+        let trigger = bounds_of(window, "trigger");
+        assert_eq!(trigger.size.width, px(96.));
+        // And the surface is centred on the button, not on the box.
+        let surface = bounds_of(window, part::SURFACE);
+        assert_eq!(surface.center().x, trigger.center().x);
+    });
+}
+
+#[gpui_kit::test]
+fn rtl_mirrors_before_and_after_popover_surface_and_arrow(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    for (asked, physical) in [
+        (SurfacePlacement::Before, SurfacePlacement::After),
+        (SurfacePlacement::After, SurfacePlacement::Before),
+    ] {
+        let (window, _) = mount_popover(cx, move |popover| {
+            popover.with_arrow(true).with_placement(asked)
+        });
+        on(cx, window, |window, cx| {
+            open(window, cx);
+            let (gap, off_centre) = placement(window, physical);
+            assert_eq!(
+                gap,
+                px(8.),
+                "RTL {asked:?} should open on the {physical:?} side"
+            );
+            assert_eq!(off_centre, px(0.), "RTL {asked:?}");
+
+            let surface = bounds_of(window, part::SURFACE);
+            let arrow = bounds_of(window, part::ARROW);
+            let stroke = cx.fluent().stroke.thin;
+            let (centre, edge) = match physical {
+                SurfacePlacement::After => (arrow.center().x, surface.left() + stroke),
+                SurfacePlacement::Before => (arrow.center().x, surface.right() - stroke),
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                centre, edge,
+                "RTL {asked:?} arrow should sit on the edge facing the trigger"
+            );
+        });
+    }
+}
+
+// Opening moves focus into the surface, and closing gives it back, with a
+// focused accessible trigger and a screen reader attached: one claim a frame.
+#[gpui_kit::test]
+fn opening_and_closing_under_a11y_claims_focus_once(cx: &mut TestAppContext) {
+    let (window, _) = mount_popover(cx, unchanged);
+    let _ = announced(cx, window);
+    on(cx, window, |window, cx| {
+        window.press("tab", cx);
+        window.press("tab", cx);
+        assert!(is_focused(window, "trigger"));
+        common::assert_accessible_focus(window);
+        open(window, cx);
+    });
+    on(cx, window, |window, cx| {
+        window.draw(cx).clear(cx);
+    });
+    on(cx, window, |window, cx| {
+        window.press("escape", cx);
+        window.draw(cx).clear(cx);
+        assert!(!is_open(window));
+    });
+    cx.run_until_parked();
+}

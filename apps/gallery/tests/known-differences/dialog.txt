@@ -1,0 +1,18 @@
+# Known differences of Dialog from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# The dialog's body text breaks one word earlier than the reference's, so its
+# first line ends 17px sooner. "…the gap between" shapes to 548.7px, which fits
+# the 552px content box, and Chromium keeps it on the first line. GPUI counts
+# the space after a word toward the line it ends (`compute_wrap_boundaries`,
+# gpui-pre 0.3.16 `src/text_system/line_layout.rs:448`): with its 3.9px space
+# the line is 552.7px, so "between" moves down. CSS lets that space hang past
+# the edge. The content box itself matches, and so does every glyph: this is
+# where the line breaks, not how the text is shaped. Nothing in the component
+# can change it short of laying the paragraph out itself.
+light dialog/modal/content text.ink os=linux  # wraps one word early: GPUI counts the space that ends a line toward its width, CSS hangs it
+dark dialog/modal/content text.ink os=linux  # wraps one word early: GPUI counts the space that ends a line toward its width, CSS hangs it
+high-contrast dialog/modal/content text.ink os=linux  # wraps one word early: GPUI counts the space that ends a line toward its width, CSS hangs it

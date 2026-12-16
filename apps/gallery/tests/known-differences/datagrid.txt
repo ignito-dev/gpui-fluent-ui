@@ -1,0 +1,159 @@
+# Known differences of DataGrid from the Fluent UI React v9 reference.
+
+# With forced colours off the reference draws cyan on cyan. The native
+# row uses the paired black foreground for selection marks on the highlight.
+high-contrast datagrid/extra-small/single/brand/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/brand/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/brand/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/descending/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/descending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/descending/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/none/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/none/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/neutral/none/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/none/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/none/ascending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/none/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/none/descending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/none/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/extra-small/single/none/none/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/brand/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/brand/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/brand/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/ascending/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/ascending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/ascending/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/descending/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/descending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/descending/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/none/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/none/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/neutral/none/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/none/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/none/ascending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/none/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/none/descending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/none/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/medium/single/none/none/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/brand/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/brand/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/brand/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/ascending/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/ascending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/ascending/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/descending/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/descending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/descending/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/none/focus ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/none/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/neutral/none/rest ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/none/ascending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/none/ascending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/none/descending/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/none/descending/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/none/none/hover ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+high-contrast datagrid/small/single/none/none/pressed ReportsSelection.ink  # the selected radio uses the row foreground on cyan
+
+# High Contrast pairs Highlight with HighlightText.
+high-contrast datagrid/extra-small/multiselect/neutral/ascending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/ascending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/ascending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/ascending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/ascending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/descending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/descending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/descending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/descending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/descending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/none/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/none/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/none/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/none/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/multiselect/neutral/none/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/ascending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/descending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/descending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/descending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/descending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/descending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/none/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/none/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/none/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/none/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/extra-small/single/neutral/none/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/ascending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/ascending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/ascending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/ascending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/ascending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/descending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/descending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/descending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/descending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/descending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/none/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/none/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/none/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/none/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/multiselect/neutral/none/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/ascending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/ascending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/ascending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/ascending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/ascending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/descending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/descending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/descending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/descending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/descending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/none/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/none/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/none/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/none/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/medium/single/neutral/none/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/ascending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/ascending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/ascending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/ascending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/ascending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/descending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/descending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/descending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/descending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/descending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/none/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/none/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/none/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/none/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/multiselect/neutral/none/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/ascending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/ascending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/ascending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/ascending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/ascending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/descending/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/descending/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/descending/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/descending/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/descending/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/none/focus Reports-file.outline  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/none/focus Reports-file.outline.height  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/none/focus Reports-file.outline.width  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/none/focus Reports-file.outline.x  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan
+high-contrast datagrid/small/single/neutral/none/focus Reports-file.outline.y  # the focus ring sits inside the cell in the row foreground instead of cyan over cyan

@@ -1,0 +1,32 @@
+[package]
+name = "showcase-assets"
+description = "Sample photographs for the gallery and Planner: portraits and scenes, embedded and handed out by name."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# This crate's own code is Apache-2.0. The photographs in `photos/` are
+# third-party work, each dedicated to the public domain under CC0 1.0:
+# `PHOTOS.md` lists every one. They show real people, so this crate is never
+# published and no published crate may depend on it.
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# `Image` and `ImageSource`, which is all this crate hands out.
+gpui-kit.workspace = true
+
+[dev-dependencies]
+# The version GPUI resolves, with the decoder GPUI reads a JPEG with:
+# `tests/photos.rs` decodes every photograph to check its size.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# `tests/drawn.rs` draws a photograph in an avatar, a persona, a card and a
+# plain image, off screen, and checks that the first picture already has it.
+fluent-snapshot = { path = "../../crates/fluent-snapshot" }
+gpui-fluent-ui = { workspace = true, features = ["avatar", "card", "persona", "bundled-fonts"] }
+
+# Starts the headless app, which macOS allows only on the main thread, so it
+# runs under `fluent_snapshot::runner`, as the apps' picture tests do.
+[[test]]
+name = "drawn"
+path = "tests/drawn.rs"
+harness = false

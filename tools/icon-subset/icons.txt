@@ -1,0 +1,361 @@
+# The bundled Fluent System Icons subset.
+#
+# Format: one icon per line, `<local-name> <source>`, separated by whitespace.
+#
+#   <local-name>  kebab-case; becomes `assets/icons/<local-name>.svg` in the
+#                 `fluent-assets` crate, and the
+#                 `IconName` variant `UpperCamelCase(<local-name>)`.
+#   <source>      a file name inside `<package>/icons/` of the extracted
+#                 `@fluentui/svg-icons` npm package, or `@hand-authored/<file>`
+#                 for an SVG in `tools/icon-subset/hand-authored/`.
+#
+# Upstream names follow `<name>_<size>_<variant>.svg` in the npm package. The
+# same glyphs appear in the GitHub repository as `ic_fluent_<name>_<size>_<variant>.svg`.
+# Prefer the 20px variants: that is the size Fluent UI React v9 uses for controls.
+#
+# Run `tools/icon-subset/subset_icons.py` after editing this file; it rewrites
+# `crates/fluent-assets/assets/icons/` and
+# `crates/fluent-assets/src/icon_name.rs` together so the
+# enum and the files cannot drift. See README.md.
+
+# -- Selection ------------------------------------------------------------
+checkmark                checkmark_20_regular.svg
+checkmark-filled         checkmark_20_filled.svg
+checkmark-circle         checkmark_circle_20_regular.svg
+subtract                 subtract_20_regular.svg
+# The checkbox indicator is the one exception to "20px only". Fluent UI React
+# v9 draws its 16px and 20px indicators with glyphs designed at 12px and 16px,
+# heavier than the 20px ones scaled down would be, and draws the mixed state
+# as a filled square rather than a dash.
+checkmark-12-filled      checkmark_12_filled.svg
+checkmark-16-filled      checkmark_16_filled.svg
+square-12-filled         square_12_filled.svg
+square-16-filled         square_16_filled.svg
+dismiss                  dismiss_20_regular.svg
+dismiss-circle           dismiss_circle_20_regular.svg
+
+# -- Disclosure and navigation -------------------------------------------
+chevron-down             chevron_down_20_regular.svg
+chevron-up               chevron_up_20_regular.svg
+chevron-left             chevron_left_20_regular.svg
+chevron-right            chevron_right_20_regular.svg
+chevron-double-left      chevron_double_left_20_regular.svg
+chevron-double-right     chevron_double_right_20_regular.svg
+arrow-up                 arrow_up_20_regular.svg
+arrow-down               arrow_down_20_regular.svg
+arrow-left               arrow_left_20_regular.svg
+arrow-right              arrow_right_20_regular.svg
+navigation               navigation_20_regular.svg
+home                     home_20_regular.svg
+# The filled home a Nav shows while its Home row is the selected one, and
+# the glyphs of rows that stand for a kind of component: what starts
+# something, what goes somewhere, what opens over the page.
+home-filled              home_20_filled.svg
+cursor-click             cursor_click_20_regular.svg
+compass-northwest        compass_northwest_20_regular.svg
+square-multiple          square_multiple_20_regular.svg
+
+# -- Commands -------------------------------------------------------------
+add                      add_20_regular.svg
+copy                     copy_20_regular.svg
+delete                   delete_20_regular.svg
+edit                     edit_20_regular.svg
+save                     save_20_regular.svg
+open                     open_20_regular.svg
+attach                   attach_20_regular.svg
+search                   search_20_regular.svg
+filter                   filter_20_regular.svg
+settings                 settings_20_regular.svg
+more-horizontal          more_horizontal_20_regular.svg
+more-vertical            more_vertical_20_regular.svg
+arrow-undo               arrow_undo_20_regular.svg
+archive                  archive_20_regular.svg
+pin                      pin_20_regular.svg
+flag                     flag_20_regular.svg
+text-bold                text_bold_20_regular.svg
+text-align-left          text_align_left_20_regular.svg
+text-align-center        text_align_center_20_regular.svg
+
+# -- Status ---------------------------------------------------------------
+info                     info_20_regular.svg
+warning                  warning_20_regular.svg
+error-circle             error_circle_20_regular.svg
+spinner-ios              spinner_ios_20_regular.svg
+# The filled status glyphs a MessageBar and a Toast show for an intent:
+# info, success, warning and error.
+info-filled              info_20_filled.svg
+checkmark-circle-filled  checkmark_circle_20_filled.svg
+warning-filled           warning_20_filled.svg
+diamond-dismiss-filled   diamond_dismiss_20_filled.svg
+
+# -- Fields and data ------------------------------------------------------
+calendar-ltr             calendar_ltr_20_regular.svg
+clock                    clock_20_regular.svg
+eye                      eye_20_regular.svg
+eye-off                  eye_off_20_regular.svg
+person                   person_20_regular.svg
+mic                      mic_20_regular.svg
+image                    image_20_regular.svg
+lock-closed              lock_closed_20_regular.svg
+important-16             important_16_regular.svg
+people                   people_20_regular.svg
+star                     star_20_regular.svg
+star-filled              star_20_filled.svg
+heart                    heart_20_regular.svg
+heart-filled             heart_20_filled.svg
+folder                   folder_20_regular.svg
+folder-filled            folder_20_filled.svg
+document                 document_20_regular.svg
+tag                      tag_20_regular.svg
+board                    board_20_regular.svg
+data-bar-vertical        data_bar_vertical_20_regular.svg
+task-list-ltr            task_list_ltr_20_regular.svg
+keyboard                 keyboard_20_regular.svg
+color                    color_20_regular.svg
+# A choice of appearance: light, dark and high contrast. The filled glyph is
+# the choice in force, as Fluent draws a selected toggle.
+weather-sunny            weather_sunny_20_regular.svg
+weather-sunny-filled     weather_sunny_20_filled.svg
+weather-moon             weather_moon_20_regular.svg
+weather-moon-filled      weather_moon_20_filled.svg
+dark-theme               dark_theme_20_regular.svg
+dark-theme-filled        dark_theme_20_filled.svg
+# The topics of a design language, for a page or a card that stands for one:
+# elevation, shapes, typography, iconography, layout, material and motion.
+layer                    layer_20_regular.svg
+shapes                   shapes_20_regular.svg
+text-font                text_font_20_regular.svg
+icons                    icons_20_regular.svg
+slide-layout             slide_layout_20_regular.svg
+blur                     blur_20_regular.svg
+play                     play_20_regular.svg
+# What an application is and who it is for: a window, everyone, delight.
+window                   window_20_regular.svg
+accessibility            accessibility_20_regular.svg
+sparkle                  sparkle_20_regular.svg
+# Source code, for a control that shows it.
+code                     code_20_regular.svg
+arrow-sort               arrow_sort_20_regular.svg
+arrow-sort-up            arrow_sort_up_20_regular.svg
+arrow-sort-down          arrow_sort_down_20_regular.svg
+
+# -- Radio -----------------------------------------------------------------
+circle                   circle_20_regular.svg
+circle-filled            circle_20_filled.svg
+
+# -- Accordion ---------------------------------------------------------------
+# Fluent's ExpandIcon story replaces an accordion header's chevron with a
+# filled plus while the item is closed and a filled minus while it is open
+# (`Add20Filled`, `Subtract20Filled`; `Accordion::expand_icons`).
+add-filled               add_20_filled.svg
+subtract-filled          subtract_20_filled.svg
+
+# -- Window chrome ---------------------------------------------------------
+# Fluent System Icons carries no chrome caption glyphs: it has `maximize_20_*`
+# as a 20px solid-path application icon, but no minimize, restore or close in
+# the 1px-stroke caption-button idiom, and no 10px size. These four are
+# hand-authored to the Windows caption convention instead of substituting
+# differently drawn upstream icons. See "Hand-authored glyphs" in README.md.
+window-minimize          @hand-authored/window-minimize.svg
+window-maximize          @hand-authored/window-maximize.svg
+window-restore           @hand-authored/window-restore.svg
+window-close             @hand-authored/window-close.svg
+
+# -- Core components ---------------------------------------------------------
+# Bundled ahead of the Core components, so that building one needs neither the
+# upstream package nor an edit to this file. The list is what the reference
+# pages (`reference/src/sections/*.jsx`) and Fluent UI React v9's own
+# components import from `@fluentui/react-icons`.
+#
+# Sizes other than 20px are here for the same reason as the checkbox glyphs:
+# Fluent draws these at 10, 12 and 16px with glyphs designed at that size,
+# which are not the 20px glyph scaled down.
+
+# What the reference pages put in a Card, a Menu and a Tab.
+share                    share_20_regular.svg
+arrow-reply              arrow_reply_20_regular.svg
+cut                      cut_20_regular.svg
+clipboard-paste          clipboard_paste_20_regular.svg
+calendar-month           calendar_month_20_regular.svg
+calendar-month-filled    calendar_month_20_filled.svg
+
+# A TabList's overflow button: Fluent's WithOverflow story bundles the filled
+# drawing with the regular one, and a hovered or pressed button shows it.
+more-horizontal-filled   more_horizontal_20_filled.svg
+
+# SpinButton's step buttons.
+chevron-up-16            chevron_up_16_regular.svg
+chevron-down-16          chevron_down_16_regular.svg
+
+# A Menu's submenu indicator, filled while its item is hovered.
+chevron-left-filled      chevron_left_20_filled.svg
+chevron-right-filled     chevron_right_20_filled.svg
+
+# A Dialog's close button: Fluent's "Title custom action" story passes the
+# 24px drawing to a medium button, which draws it at its glyph's 20px.
+dismiss-24               dismiss_24_regular.svg
+
+# Field's validation message: error, warning and success.
+diamond-dismiss-12-filled    diamond_dismiss_12_filled.svg
+warning-12-filled            warning_12_filled.svg
+checkmark-circle-12-filled   checkmark_circle_12_filled.svg
+
+# InfoLabel's info button. Fluent's InfoButton imports the Info glyph at 12,
+# 16 and 20px, one for each size of label, regular at rest and filled while
+# the button is hovered or its popover is open. The 20px pair is `info` and
+# `info-filled` above.
+info-12                      info_12_regular.svg
+info-12-filled               info_12_filled.svg
+info-16                      info_16_regular.svg
+info-16-filled               info_16_filled.svg
+
+# PresenceBadge, which an Avatar's badge is. Fluent picks the glyph by status,
+# by whether the person is out of office (the regular variant), and by size.
+presence-available-10-filled     presence_available_10_filled.svg
+presence-available-10-regular    presence_available_10_regular.svg
+presence-available-12-filled     presence_available_12_filled.svg
+presence-available-12-regular    presence_available_12_regular.svg
+presence-available-16-filled     presence_available_16_filled.svg
+presence-available-16-regular    presence_available_16_regular.svg
+presence-available-20-filled     presence_available_20_filled.svg
+presence-available-20-regular    presence_available_20_regular.svg
+presence-away-10-filled          presence_away_10_filled.svg
+presence-away-10-regular         presence_away_10_regular.svg
+presence-away-12-filled          presence_away_12_filled.svg
+presence-away-12-regular         presence_away_12_regular.svg
+presence-away-16-filled          presence_away_16_filled.svg
+presence-away-16-regular         presence_away_16_regular.svg
+presence-away-20-filled          presence_away_20_filled.svg
+presence-away-20-regular         presence_away_20_regular.svg
+presence-busy-10-filled          presence_busy_10_filled.svg
+presence-busy-12-filled          presence_busy_12_filled.svg
+presence-busy-16-filled          presence_busy_16_filled.svg
+presence-busy-20-filled          presence_busy_20_filled.svg
+presence-dnd-10-filled           presence_dnd_10_filled.svg
+presence-dnd-10-regular          presence_dnd_10_regular.svg
+presence-dnd-12-filled           presence_dnd_12_filled.svg
+presence-dnd-12-regular          presence_dnd_12_regular.svg
+presence-dnd-16-filled           presence_dnd_16_filled.svg
+presence-dnd-16-regular          presence_dnd_16_regular.svg
+presence-dnd-20-filled           presence_dnd_20_filled.svg
+presence-dnd-20-regular          presence_dnd_20_regular.svg
+presence-offline-10-regular      presence_offline_10_regular.svg
+presence-offline-12-regular      presence_offline_12_regular.svg
+presence-offline-16-regular      presence_offline_16_regular.svg
+presence-offline-20-regular      presence_offline_20_regular.svg
+presence-oof-10-regular          presence_oof_10_regular.svg
+presence-oof-12-regular          presence_oof_12_regular.svg
+presence-oof-16-regular          presence_oof_16_regular.svg
+presence-oof-20-regular          presence_oof_20_regular.svg
+presence-blocked-10-regular      presence_blocked_10_regular.svg
+presence-blocked-12-regular      presence_blocked_12_regular.svg
+presence-blocked-16-regular      presence_blocked_16_regular.svg
+presence-blocked-20-regular      presence_blocked_20_regular.svg
+presence-unknown-10-regular      presence_unknown_10_regular.svg
+presence-unknown-12-regular      presence_unknown_12_regular.svg
+presence-unknown-16-regular      presence_unknown_16_regular.svg
+presence-unknown-20-regular      presence_unknown_20_regular.svg
+
+# -- Navigation destinations --------------------------------------------------
+# Fluent draws a navigation item's glyph regular at rest and filled while the
+# item is selected (`NavItem::selected_icon`). These are the filled halves of
+# glyphs bundled above, and the one pair a destination needed that was not:
+# a person nobody has named.
+archive-filled                   archive_20_filled.svg
+board-filled                     board_20_filled.svg
+calendar-ltr-filled              calendar_ltr_20_filled.svg
+clock-filled                     clock_20_filled.svg
+person-filled                    person_20_filled.svg
+person-question-mark             person_question_mark_20_regular.svg
+person-question-mark-filled      person_question_mark_20_filled.svg
+settings-filled                  settings_20_filled.svg
+task-list-ltr-filled             task_list_ltr_20_filled.svg
+
+# -- Glyphs shown under the pointer ---------------------------------------------
+# Fluent's stories pass a Menu item's and a Breadcrumb item's icon as a
+# regular and a filled drawing bundled together, and the item shows the
+# filled one while it is hovered (`MenuItem::hover_icon`,
+# `BreadcrumbItem::hover_icon`). An outline InteractionTag does the same
+# (`InteractionTag::hover_icon`). These are the filled halves of the glyphs
+# the reference pages put there, and of the one the gallery's tags show;
+# `folder-filled` is bundled above.
+cut-filled                       cut_20_filled.svg
+clipboard-paste-filled           clipboard_paste_20_filled.svg
+edit-filled                      edit_20_filled.svg
+copy-filled                      copy_20_filled.svg
+
+# -- The 24px drawings a Drawer and a Toolbar are given -----------------------
+# Fluent's Drawer and Toolbar stories pass the 24px drawing of each glyph
+# (`Dismiss24Regular`, `TextBold24Regular`), and the button's 20px icon slot
+# scales it down: the strokes come out heavier and the glyph a little wider
+# than the 20px drawing's. These are separate designs, bundled for the same
+# reason as the 12 and 16px ones above. A Drawer's close button draws
+# `dismiss-24`, bundled above for a Dialog's; these are what the reference
+# pages put in a toolbar and in a drawer's navigation row.
+arrow-left-24                    arrow_left_24_regular.svg
+save-24                          save_24_regular.svg
+text-bold-24                     text_bold_24_regular.svg
+text-align-left-24               text_align_left_24_regular.svg
+text-align-center-24             text_align_center_24_regular.svg
+arrow-clockwise-24               arrow_clockwise_24_regular.svg
+settings-24                      settings_24_regular.svg
+
+# -- A Toolbar's vertical buttons and far group ------------------------------
+# Fluent's VerticalButton and FarGroup stories give their buttons
+# `FontIncreaseRegular`, `FontDecreaseRegular` and `TextFontRegular`: the
+# 20px drawings, which a vertical button draws at 24px. `text-font` is
+# bundled above.
+font-increase                    font_increase_20_regular.svg
+font-decrease                    font_decrease_20_regular.svg
+
+# -- Nav's drawer ---------------------------------------------------------
+# Fluent's Hamburger draws `Navigation20Filled`. Its stories give the app
+# item `PersonCircle24Regular` in the small density and
+# `PersonCircle32Regular` in the medium one, and a split row's pin toggle
+# `bundleIcon(Pin20Filled, Pin20Regular)` once it is checked.
+navigation-filled                navigation_20_filled.svg
+person-circle-24-regular         person_circle_24_regular.svg
+person-circle-32-regular         person_circle_32_regular.svg
+pin-filled                       pin_20_filled.svg
+
+# -- TeachingPopover's header ---------------------------------------------
+# Fluent's TeachingPopoverHeader draws `Lightbulb16Regular` before its text
+# and `Dismiss12Regular` in its dismiss button.
+lightbulb-16                     lightbulb_16_regular.svg
+dismiss-12                       dismiss_12_regular.svg
+
+# -- Carousel's autoplay toggle ---------------------------------------------
+# Fluent's CarouselAutoplayButton draws `PlayCircleRegular` while autoplay is
+# off and `PauseCircleRegular` while it runs, in the button's 20px icon slot.
+play-circle                      play_circle_20_regular.svg
+pause-circle                     pause_circle_20_regular.svg
+
+# -- Desktop application components ------------------------------------------
+# No Fluent UI React component draws these; the desktop application tier
+# (docs/components/README.md, "Desktop application") does. The find bar's
+# option toggles and find in files' scopes take the 20px drawings in a
+# button's 20px slot. Document tabs take the sizes WinUI's TabView draws at
+# in a 16px close button and a 12px pin and unsaved mark, which are separate
+# designs, not the 20px glyph scaled. A settings card's example draws
+# `text-wrap` in its 20px header icon.
+text-case-title                  text_case_title_20_regular.svg
+text-case-title-filled           text_case_title_20_filled.svg
+text-whole-word                  text_whole_word_20_regular.svg
+text-whole-word-filled           text_whole_word_20_filled.svg
+text-asterisk                    text_asterisk_20_regular.svg
+text-period-asterisk             text_period_asterisk_20_regular.svg
+text-period-asterisk-filled      text_period_asterisk_20_filled.svg
+document-search                  document_search_20_regular.svg
+folder-search                    folder_search_20_regular.svg
+text-wrap                        text_wrap_20_regular.svg
+dismiss-16                       dismiss_16_regular.svg
+pin-12                           pin_12_regular.svg
+pin-16                           pin_16_regular.svg
+circle-12-filled                 circle_12_filled.svg
+chevron-down-12                  chevron_down_12_regular.svg
+
+# -- Dock's zoom toggle ------------------------------------------------------
+# A dock group's zoom button draws `FullScreenMaximize20Regular` while the
+# group is restored and `FullScreenMinimize20Regular` while it fills the area.
+full-screen-maximize             full_screen_maximize_20_regular.svg
+full-screen-minimize             full_screen_minimize_20_regular.svg

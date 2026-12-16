@@ -1,0 +1,58 @@
+# Known differences of Badge from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# GPUI covers a small icon's pixels differently from Chromium, on every
+# platform, and on Linux draws it heavier on top of that.
+#
+# Everywhere: `svg()` is painted as a monochrome sprite whose mask GPUI
+# rasterizes with tiny-skia at twice the icon's size (gpui-pre 0.3.16
+# `src/window.rs:5797`, `SMOOTH_SVG_SCALE_FACTOR` at
+# `src/svg_renderer.rs:84`) and draws at its own size, so each pixel is the
+# mean of four. The badge's `SaveRegular` (`assets/icons/save.svg`, the
+# reference's icon, the same path at the same place) has strokes thinner
+# than a pixel and an outline 0.9px inside its box at `tiny`, 6px: rendered
+# at 12px and averaged, it covers an eighth of the edge pixel at the middle
+# of the top and the bottom where Chromium's 6px rendering covers under a
+# twentieth, and inside the glyph each pixel differs by up to a fifth. On
+# macOS the capture is exactly that mask (resvg 0.49 rendering `save.svg`
+# at 12px and averaging gives its pixels to the level): Metal samples it
+# with a linear filter and nothing else (gpui-pre-apple 0.3.16
+# `src/shaders.metal:705`, `monochrome_sprite_fragment`).
+#
+# On Linux as well: the wgpu renderer runs every monochrome sprite through
+# the contrast and gamma correction it applies to text (gpui-pre-wgpu
+# 0.3.16 `src/shaders.wgsl:1402`, `fs_mono_sprite`, calling
+# `apply_contrast_and_gamma_correction`), which raises a white glyph's
+# partly covered pixels further: a pixel Chromium covers a quarter, it
+# covers more than two fifths. That is what moves the left and right edge
+# pixels of the light and dark `tiny` glyph past the reference too, and,
+# after a text at `medium`, where the glyph sits on a fractional pixel in
+# the reference, its edge columns from just under a third of its peak,
+# the line the ink box is drawn at, to just over it. A dark glyph on white,
+# in high contrast, it barely moves.
+#
+# At `tiny` the 6px glyph fills the 6px badge, so every pixel the fill and
+# the strokes are read from is part glyph, in the reference too, and those
+# reads are compared with the reference PNG: they differ by the glyph's
+# coverage. The component cannot paint a glyph without the sprite path:
+# `Icon` is the shared glyph element.
+light badge/content/icon-only/tiny/circular backgroundColor  # 6px glyph over the whole fill; GPUI rasterizes an icon at twice its size and averages it (window.rs:5797), covering it differently from Chromium
+light badge/content/icon-only/tiny/circular strokeTop  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+light badge/content/icon-only/tiny/circular strokeRight os=linux  # 6px glyph reaches the edge pixel; Linux's mono sprite contrast correction draws it heavier (shaders.wgsl:1402)
+light badge/content/icon-only/tiny/circular strokeBottom  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+light badge/content/icon-only/tiny/circular strokeLeft os=linux  # 6px glyph reaches the edge pixel; Linux's mono sprite contrast correction draws it heavier (shaders.wgsl:1402)
+light badge/content/icon-after/medium/circular icon.ink os=linux  # glyph edges cross the ink threshold: Linux's mono sprite contrast correction draws them heavier (shaders.wgsl:1402)
+dark badge/content/icon-only/tiny/circular backgroundColor  # 6px glyph over the whole fill; GPUI rasterizes an icon at twice its size and averages it (window.rs:5797), covering it differently from Chromium
+dark badge/content/icon-only/tiny/circular strokeTop  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+dark badge/content/icon-only/tiny/circular strokeRight os=linux  # 6px glyph reaches the edge pixel; Linux's mono sprite contrast correction draws it heavier (shaders.wgsl:1402)
+dark badge/content/icon-only/tiny/circular strokeBottom  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+dark badge/content/icon-only/tiny/circular strokeLeft os=linux  # 6px glyph reaches the edge pixel; Linux's mono sprite contrast correction draws it heavier (shaders.wgsl:1402)
+dark badge/content/icon-after/medium/circular icon.ink os=linux  # glyph edges cross the ink threshold: Linux's mono sprite contrast correction draws them heavier (shaders.wgsl:1402)
+high-contrast badge/content/icon-only/tiny/circular backgroundColor  # 6px glyph over the whole fill; GPUI rasterizes an icon at twice its size and averages it (window.rs:5797), covering it differently from Chromium
+high-contrast badge/content/icon-only/tiny/circular strokeTop  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+high-contrast badge/content/icon-only/tiny/circular strokeRight  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+high-contrast badge/content/icon-only/tiny/circular strokeBottom  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)
+high-contrast badge/content/icon-only/tiny/circular strokeLeft  # 6px glyph reaches the edge pixel; GPUI's twice-size icon mask covers an eighth of it where Chromium covers a twentieth (window.rs:5797)

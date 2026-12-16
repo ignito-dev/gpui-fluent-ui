@@ -1,0 +1,150 @@
+# Checks and window captures on the three platforms the project targets.
+#
+# The captures are the cross-platform half of the fidelity comparison: each
+# platform uploads real-window screenshots of the same binary in the same
+# states, to be laid side by side.
+#
+# One job per platform, so each builds the dependency tree once. Formatting
+# and Clippy run on Linux only; the other two still build with warnings as
+# errors, which is what catches a mistake in platform-specific code.
+name: CI
+
+# Started by hand only. A run costs runner minutes on three platforms (macOS
+# and Windows at a multiple), so it is spent deliberately — when there is
+# something to learn from the other two platforms — and not on every push.
+#
+#   gh workflow run ci.yml                         all three platforms
+#   gh workflow run ci.yml -f platforms=windows    one of them
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which platforms to run
+        type: choice
+        default: all
+        options: [all, linux, macos, windows]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  # GPUI's dependency tree with debug info, built once for Clippy and again
+  # for the tests, does not fit on a hosted Linux runner's disk.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  platform:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(
+          inputs.platforms == 'linux' && '["ubuntu-24.04"]' ||
+          inputs.platforms == 'macos' && '["macos-15"]' ||
+          inputs.platforms == 'windows' && '["windows-2025"]' ||
+          '["ubuntu-24.04", "macos-15", "windows-2025"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install Linux build dependencies, a software Vulkan driver and display servers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-xkb-dev \
+            libwayland-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers \
+            xvfb ffmpeg weston
+      - name: Format
+        if: runner.os == 'Linux'
+        # Every tracked file, not `cargo fmt --all`: a component's module is
+        # declared by a macro in `registry.rs`, where cargo fmt does not look.
+        run: git ls-files '*.rs' | xargs rustfmt --edition 2024 --check
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        # Includes the reference comparison, which renders off screen and
+        # needs no display on Linux and macOS; on Windows, off-screen Direct3D
+        # captures need a signed-in desktop session and skip in session 0 on
+        # hosted runners. The approved-image pixel and atlas checks also skip
+        # cleanly unless the optional companion approved-images bundle is
+        # supplied via FLUENT_APPROVED_IMAGES_DIR (set
+        # FLUENT_REQUIRE_APPROVED_IMAGES=1 to fail when absent).
+        run: cargo test --workspace --no-fail-fast
+      - name: Feature checks (no-default-features and bundled-mono-font)
+        shell: bash
+        run: |
+          cargo test --locked --no-default-features -p fluent-assets -p fluent-theme
+          cargo check --locked --no-default-features -p gpui-fluent-ui
+          cargo test --locked --features bundled-mono-font -p fluent-assets -p fluent-theme
+          cargo check --locked --features bundled-mono-font -p gpui-fluent-ui
+          cargo check --locked --no-default-features --features bundled-mono-font -p gpui-fluent-ui
+      - name: Check component selection from a standalone consumer
+        if: runner.os == 'Linux'
+        run: scripts/check-component-features.sh --each
+      - name: Doc tests (default and all features)
+        shell: bash
+        run: |
+          cargo test --locked --doc -p fluent-icons -p fluent-tokens -p fluent-assets -p fluent-theme -p fluent-components -p gpui-fluent-ui
+          cargo test --locked --doc -p fluent-icons -p fluent-tokens -p fluent-assets -p fluent-theme -p fluent-components -p gpui-fluent-ui --all-features
+      - name: Rustdoc
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps -p fluent-icons -p fluent-tokens -p fluent-assets -p fluent-theme -p fluent-components -p gpui-fluent-ui --all-features
+      - name: Build the spike
+        if: always()
+        run: cargo build -p gpui-fluent-ui --example spike
+      - name: Capture windows
+        if: always()
+        shell: bash
+        run: tools/window-capture/capture-all.sh target/debug/examples/spike captures
+      - name: Upload the window captures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captures-${{ matrix.os }}
+          path: captures
+          if-no-files-found: warn
+      - name: Upload the comparison report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: comparison-report-${{ matrix.os }}
+          path: target/fluent-snapshot
+          if-no-files-found: ignore
+
+  markdown-winui:
+    name: Markdown comparison (WinUI 3)
+    if: inputs.platforms == 'all' || inputs.platforms == 'windows'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the standalone Windows comparison
+        run: dotnet publish reference/markdown-winui/MarkdownWinUI.csproj -p:Platform=x64 -c Release -r win-x64 --self-contained true -o dist/markdown-winui
+      - name: Include the shared example document
+        run: Copy-Item apps/markdown/sample.md dist/markdown-winui/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: markdown-winui-x64
+          path: dist/markdown-winui
+          if-no-files-found: error

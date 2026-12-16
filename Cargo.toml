@@ -1,0 +1,135 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",
+    "apps/*",
+    "tools/bench",
+    "tools/bench/minimal-fluent",
+    "tools/bench/minimal-gpui-kit",
+    "tools/approved-images",
+]
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/ignito-dev/gpui-fluent-ui"
+homepage = "https://github.com/ignito-dev/gpui-fluent-ui"
+# The oldest Rust the workspace builds with, which is the oldest official
+# GPUI 0.3.0 builds with: neither it nor GPUI Kit declares one, and
+# gpui-macros 0.3.0 and gpui_platform_linux 0.3.0 call `str::trim_prefix`,
+# stable from 1.100. Found by building: 1.100.0 builds the published
+# crates with every feature. (Below it, cargo refuses anything older than
+# 1.95 for what `oo7` 0.7.3, GPUI's keyring on Linux, declares. On GPUI Kit
+# 0.13.0 and gpui-pre 0.3.16 the floor was also 1.100, for the same call in
+# gpui-pre-macros.) The workspace's own code needs only 1.88, for the 2024
+# edition and let chains. A release that raises it raises the minor version:
+# see the crate docs of `gpui-fluent-ui`.
+rust-version = "1.100"
+keywords = ["gpui", "fluent", "ui", "gui", "desktop"]
+categories = ["gui"]
+
+[workspace.dependencies]
+# The behaviour foundation. `default-features = false` drops `gpui-component`,
+# the styled layer this project replaces, and keeps GPUI, `gpui-base` and the
+# desktop platform. Pinned exactly because the library re-exports its types.
+# The feature is still called `gpui-pre`, but it now selects the official
+# standalone `gpui` 0.3.0 crates (GPUI Kit #4576).
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }
+fluent-tokens = { path = "crates/fluent-tokens", version = "0.1.0-alpha.1" }
+fluent-theme = { path = "crates/fluent-theme", version = "0.1.0-alpha.1", default-features = false }
+fluent-assets = { path = "crates/fluent-assets", version = "0.1.0-alpha.1", default-features = false }
+fluent-icons = { path = "crates/fluent-icons", version = "0.1.0-alpha.1" }
+fluent-components = { path = "crates/fluent-components", version = "0.1.0-alpha.1", default-features = false }
+gpui-fluent-ui = { path = "crates/gpui-fluent-ui", version = "0.1.0-alpha.1", default-features = false }
+
+[profile.dev]
+# GPUI is large; debug info dominates link time for a UI gallery.
+debug = 1
+
+# No debug info for what the workspace depends on. Every test target links
+# GPUI statically, and with its line tables each one is a 385 MB binary: the
+# forty of them are most of a 40 GB target directory and of the time a test
+# run spends linking. Without, the same binary is 76 MB. A backtrace through
+# a dependency then names its functions and not their lines; the workspace's
+# own crates keep theirs.
+[profile.dev.package."*"]
+debug = false
+
+# What reads, writes, cuts up and hashes images, optimized in test builds
+# too. The approved-image test goes through atlases of thousands of pictures,
+# a hundred megabytes of pixels a platform, and unoptimized that was most of
+# its run time.
+[profile.dev.package.fluent-snapshot]
+opt-level = 3
+# The atlas code is the same image work, and `fluent-approved-tool` links it
+# without GPUI: a comparison of thousands of pictures is unoptimized most of a
+# run time too.
+[profile.dev.package.fluent-atlas]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+[profile.dev.package.adler2]
+opt-level = 3
+
+# What draws a picture's icons and, on Windows, the picture itself,
+# optimized in test builds too. On Windows and macOS the harness empties the
+# renderer's glyph atlas before every picture (`forget_drawn` in
+# `fluent-snapshot`, so that no picture depends on the ones before it), and
+# GPUI then draws every icon again from its SVG for every picture: usvg
+# parses the file each time, with roxmltree and svgtypes, and resvg
+# rasterizes it with tiny-skia and tiny-skia-path. On Windows the glyphs are
+# rasterized again too, by the DirectWrite text system in gpui_platform_windows,
+# and gpui_renderer_d3d11 is the renderer the pictures are drawn and read back
+# with. GPUI itself (gpui) is left as it is: the accessibility audit
+# and build times depend on how it is built.
+#
+# gpui_renderer_d3d11 is also built without debug assertions. With them it asks
+# for Direct3D's debug layer whenever the machine has Graphics Tools
+# installed (`check_debug_layer_available` in its `directx_devices.rs`), so
+# the same test would run on a debug device on one machine and not on
+# another. The project's Windows machine does not have Graphics Tools.
+# Its build script reads the same setting (`CARGO_CFG_DEBUG_ASSERTIONS`,
+# which cargo leaves unset for a package built without them): the sixteen
+# shaders are then compiled by fxc with `/O3` where they were `/Od /Zi`, as
+# in a release build, and a build for Windows on another host, which has no
+# fxc, needs `GPUI_SHADERS_DIR` where it used to get placeholder shaders.
+[profile.dev.package.gpui_renderer_d3d11]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.gpui_platform_windows]
+opt-level = 3
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.roxmltree]
+opt-level = 3
+[profile.dev.package.svgtypes]
+opt-level = 3
+
+# The accessibility audit (`apps/gallery/tests/accessibility`) presses Tab
+# through every page, and each key lays out and paints the whole page. At
+# opt-level 0 that is minutes a page; optimised it is seconds. Debug
+# assertions stay on: the audit reads the tree GPUI records only with them,
+# and they catch what a debug build would (two nodes with one id).
+#   cargo test --profile audit -p fluent-gallery --test accessibility
+[profile.audit]
+inherits = "release"
+debug-assertions = true

@@ -1,0 +1,108 @@
+[package]
+name = "fluent-gallery"
+description = "Every Fluent 2 component in every state and theme."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+# Non-default benchmark automation hooks (`FLUENT_BENCH_EXIT_AFTER_FIRST_FRAME`,
+# `FLUENT_BENCH_VISIT_ALL_PAGES`, `FLUENT_BENCH_SCROLL_LIST`). Compiled out of
+# default builds.
+bench-hooks = []
+
+[dependencies]
+# `charts`: the gallery shows every component, the ones restyled from
+# upstream included, and the charts are behind a feature because they are
+# the one thing that compiles GPUI Kit's styled layer. `all-icons` is opt-in
+# and named because the Iconography page browses every Fluent System Icon.
+gpui-fluent-ui = { workspace = true, features = ["all-components", "bundled-fonts", "charts", "all-icons"] }
+# The photographs the live examples and the home page show: portraits for
+# avatars and personas, scenes for cards. Not published, as the gallery is
+# not. A reference case never shows one.
+showcase-assets = { path = "../showcase-assets" }
+# Rust's grammar for the code of the live examples: upstream's tree-sitter
+# highlighter, the one its code editor uses, coloured by the library's
+# `editor::SyntaxColors`. The styled layer is compiled for the charts anyway.
+gpui-kit = { workspace = true, features = ["tree-sitter-rust"] }
+
+[dev-dependencies]
+# The reference comparison suite in `tests/reference/` captures every case
+# headlessly and compares it with `reference/manifest.json`, and the gate's
+# pixel proof in `tests/gate_pixels.rs` captures the whole window with it.
+fluent-snapshot = { path = "../../crates/fluent-snapshot" }
+# Same source and version as `gpui-fluent-ui` resolves, plus the test harness the
+# UI integration tests in `tests/gate.rs` mount the gallery window with.
+gpui-kit = { workspace = true, features = ["test-support"] }
+# The error type a capture session returns.
+anyhow = "1"
+# The version GPUI resolves, for the pixel types a capture is made of.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Writes `target/fluent-snapshot/report.json`.
+serde_json = "1"
+
+# The suite starts the headless app, which macOS allows only on the main
+# thread, and the standard test harness runs every test on a thread of its
+# own. It runs under `fluent_snapshot::runner` instead: see the top of
+# `tests/reference/main.rs` for how to run all of it, a page, or one case.
+[[test]]
+name = "reference"
+path = "tests/reference/main.rs"
+harness = false
+
+# The Phase 1 gate in pixels: the same reason, the same runner. See the top of
+# `tests/gate_pixels.rs` for what it proves and how to write its images out.
+[[test]]
+name = "gate_pixels"
+path = "tests/gate_pixels.rs"
+harness = false
+
+# Each platform against its own approved images, to the pixel: the same
+# runner, and the reference suite's own captures. See the top of
+# `tests/approved/main.rs` for how to run it and how an image is approved.
+[[test]]
+name = "approved"
+path = "tests/approved/main.rs"
+harness = false
+
+# The components restyled from upstream, which have no reference case and so
+# no approved image: each page of `pages::upstream` drawn in each theme. The
+# same runner; see the top of `tests/upstream_pictures.rs`.
+[[test]]
+name = "upstream_pictures"
+path = "tests/upstream_pictures.rs"
+harness = false
+
+# The pictures of the component pages in `docs/components/`, cropped from
+# the gallery's pages. The same runner; see the top of
+# `tests/component_pictures.rs`.
+[[test]]
+name = "component_pictures"
+path = "tests/component_pictures.rs"
+harness = false
+
+# Pictures of the whole window, on any page, in any theme, at any size: a
+# tool for designing the gallery, which writes nothing unless it is told
+# where. The same runner; see the top of `tests/window_pictures.rs`.
+[[test]]
+name = "window_pictures"
+path = "tests/window_pictures.rs"
+harness = false
+
+# The accessibility audit: every page's whole accessibility tree, the Tab
+# order and the overlays, checked against `docs/accessibility.md`. The standard
+# harness, as `tests/gate.rs` uses. See the top of `tests/accessibility/main.rs`.
+[[test]]
+name = "accessibility"
+path = "tests/accessibility/main.rs"
+
+# Every hover case of every registered page, hovered and then given a key
+# press under the still pointer: the two captures must be the same. The same
+# runner; see the top of `tests/hover_agreement.rs`.
+[[test]]
+name = "hover_agreement"
+path = "tests/hover_agreement.rs"
+harness = false

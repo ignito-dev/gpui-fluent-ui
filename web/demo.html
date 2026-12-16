@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APP_NAME · Fluent UI for GPUI</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; color-scheme: light dark;
+    font: 1rem/1.5 "Segoe UI", system-ui, sans-serif; }
+  section { position: fixed; inset: 0; display: grid; place-content: center;
+    text-align: center; background: Canvas; padding: 2rem; }
+</style>
+<body>
+<section>
+  <h1>APP_NAME</h1>
+  <p role="status">Loading the WebAssembly demo…</p>
+  <p>Edits last until you reload or leave this page.</p>
+  <a href="../">Back to demos</a>
+  <noscript>Enable JavaScript to run this app.</noscript>
+</section>
+<script type="module">
+  const panel = document.querySelector('section');
+  const observer = new MutationObserver(() => {
+    const canvas = document.querySelector('body > canvas');
+    if (canvas) {
+      canvas.setAttribute('aria-label', 'APP_NAME demo');
+      panel.remove();
+      observer.disconnect();
+    } else if (document.querySelector('body > p')) {
+      // GPUI displays the graphics backend's own diagnostic here.
+      panel.remove();
+      observer.disconnect();
+    }
+  });
+  observer.observe(document.body, {childList: true});
+  try {
+    const {default: init} = await import('./app.js');
+    await init();
+  } catch (error) {
+    observer.disconnect();
+    console.error(error);
+    document.body.append(panel);
+    panel.querySelector('[role=status]').textContent =
+      'Couldn’t start APP_NAME. Check your connection and try a browser with WebGPU or WebGL 2.';
+  }
+</script>
+</body>
+</html>

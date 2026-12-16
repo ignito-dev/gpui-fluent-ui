@@ -1,0 +1,26 @@
+[package]
+name = "fluent-bench"
+description = "Benchmark yardstick for gpui-fluent-ui: binary size, compile time, headless render, on-screen Metal render, and app metrics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1"
+fluent-gallery = { path = "../../apps/gallery" }
+fluent-planner = { path = "../../apps/planner" }
+gpui-fluent-ui = { workspace = true, features = ["all-components", "bundled-fonts", "charts", "all-icons", "test-support"] }
+gpui-kit = { workspace = true, features = ["test-support"] }
+miniz_oxide = "0.9.1"
+planner-core = { path = "../../apps/planner-core" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }

@@ -1,0 +1,113 @@
+# Known differences of Text from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+#
+# Every one of these is where GPUI's text system puts something, in a text the
+# component hands it whole: Text sets the font, the line and the colour, and
+# GPUI lays the line out and paints it. All are `os=linux` because that is the
+# only platform they have been measured on.
+
+# An underline is one row lower than Chromium's. GPUI puts it 0.618 of the
+# descent below the baseline whatever the font says (`underline_y_offset`,
+# gpui-pre 0.3.16 `src/text_system.rs:62`): for 14px Inter in a 20px line that
+# is row 16 of the glyph box. Chromium reads the font's own underline position
+# and paints row 15. `UnderlineStyle` has a thickness, a colour and a wavy
+# flag and no offset, so nothing a caller sets moves it.
+light text/decoration/underline underline.y os=linux  # underline a row low: GPUI puts it 0.618 of the descent under the baseline, Chromium where the font says (gpui-pre 0.3.16 src/text_system.rs:59,62)
+dark text/decoration/underline underline.y os=linux  # underline a row low: GPUI puts it 0.618 of the descent under the baseline, Chromium where the font says (gpui-pre 0.3.16 src/text_system.rs:59,62)
+high-contrast text/decoration/underline underline.y os=linux  # underline a row low: GPUI puts it 0.618 of the descent under the baseline, Chromium where the font says (gpui-pre 0.3.16 src/text_system.rs:59,62)
+light text/decoration/underline-strikethrough underline.y os=linux  # underline a row low: GPUI puts it 0.618 of the descent under the baseline, Chromium where the font says (gpui-pre 0.3.16 src/text_system.rs:59,62)
+dark text/decoration/underline-strikethrough underline.y os=linux  # underline a row low: GPUI puts it 0.618 of the descent under the baseline, Chromium where the font says (gpui-pre 0.3.16 src/text_system.rs:59,62)
+high-contrast text/decoration/underline-strikethrough underline.y os=linux  # underline a row low: GPUI puts it 0.618 of the descent under the baseline, Chromium where the font says (gpui-pre 0.3.16 src/text_system.rs:59,62)
+
+# A line through the text is one row lower than Chromium's. GPUI puts it
+# midway between the baseline and half the ascent above the line's top
+# (gpui-pre 0.3.16 `src/text_system/line.rs:683`), which is row 10 of the
+# glyph box at 14px in a 20px line; Chromium reads the font's strikeout
+# position and paints row 9. `StrikethroughStyle` has no offset either.
+light text/decoration/strikethrough lineThrough.y os=linux  # line a row low: GPUI derives its place from the ascent and the line height, Chromium from the font (gpui-pre 0.3.16 src/text_system/line.rs:683)
+dark text/decoration/strikethrough lineThrough.y os=linux  # line a row low: GPUI derives its place from the ascent and the line height, Chromium from the font (gpui-pre 0.3.16 src/text_system/line.rs:683)
+high-contrast text/decoration/strikethrough lineThrough.y os=linux  # line a row low: GPUI derives its place from the ascent and the line height, Chromium from the font (gpui-pre 0.3.16 src/text_system/line.rs:683)
+light text/decoration/underline-strikethrough lineThrough.y os=linux  # line a row low: GPUI derives its place from the ascent and the line height, Chromium from the font (gpui-pre 0.3.16 src/text_system/line.rs:683)
+dark text/decoration/underline-strikethrough lineThrough.y os=linux  # line a row low: GPUI derives its place from the ascent and the line height, Chromium from the font (gpui-pre 0.3.16 src/text_system/line.rs:683)
+high-contrast text/decoration/underline-strikethrough lineThrough.y os=linux  # line a row low: GPUI derives its place from the ascent and the line height, Chromium from the font (gpui-pre 0.3.16 src/text_system/line.rs:683)
+
+# Centred and end-aligned paragraphs sit left of the reference's: by 2px
+# centred and by 4px at the end, on every line but the last. GPUI aligns a
+# wrapped line by its width up to the first glyph of the next line
+# (`aligned_origin_x`, gpui-pre 0.3.16 `src/text_system/line.rs:948`), which
+# counts the 4px space the line ends with. CSS hangs that space past the edge
+# and aligns the words alone. The column, the line breaks and the last line
+# all match.
+light text/align/center text.ink os=linux  # 2px left: GPUI centres a wrapped line with the space that ends it, CSS without (gpui-pre 0.3.16 src/text_system/line.rs:948)
+dark text/align/center text.ink os=linux  # 2px left: GPUI centres a wrapped line with the space that ends it, CSS without (gpui-pre 0.3.16 src/text_system/line.rs:948)
+high-contrast text/align/center text.ink os=linux  # 2px left: GPUI centres a wrapped line with the space that ends it, CSS without (gpui-pre 0.3.16 src/text_system/line.rs:948)
+light text/align/end text.ink os=linux  # 4px left on all but the last line: GPUI aligns a wrapped line with the space that ends it, CSS without (gpui-pre 0.3.16 src/text_system/line.rs:948)
+dark text/align/end text.ink os=linux  # 4px left on all but the last line: GPUI aligns a wrapped line with the space that ends it, CSS without (gpui-pre 0.3.16 src/text_system/line.rs:948)
+high-contrast text/align/end text.ink os=linux  # 4px left on all but the last line: GPUI aligns a wrapped line with the space that ends it, CSS without (gpui-pre 0.3.16 src/text_system/line.rs:948)
+
+# A justified paragraph is set like a start-aligned one, so its lines end
+# where their words do instead of at the column's edge. GPUI's `TextAlign` is
+# `Left`, `Center` or `Right` (gpui-pre 0.3.16 `src/style.rs:423`): it has no
+# justification, and a line is shaped and painted as one run whose word
+# spacing nothing outside GPUI can stretch.
+light text/align/justify text.ink os=linux  # not justified: GPUI's TextAlign has Left, Center and Right only (gpui-pre 0.3.16 src/style.rs:423)
+dark text/align/justify text.ink os=linux  # not justified: GPUI's TextAlign has Left, Center and Right only (gpui-pre 0.3.16 src/style.rs:423)
+high-contrast text/align/justify text.ink os=linux  # not justified: GPUI's TextAlign has Left, Center and Right only (gpui-pre 0.3.16 src/style.rs:423)
+
+# The truncated line ends 4px sooner. Before it adds the ellipsis GPUI drops
+# the spaces and punctuation the cut text ends with (`trim_truncation_end`,
+# gpui-pre 0.3.16 `src/text_system/line_wrapper.rs:539`, called at `:277`), so
+# the ellipsis follows the last word directly. Chromium keeps the space
+# between them. The column and the cut are the same.
+light text/wrap/truncate text.ink os=linux  # 4px short: GPUI drops the space before the ellipsis, Chromium keeps it (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:539, called at :277)
+dark text/wrap/truncate text.ink os=linux  # 4px short: GPUI drops the space before the ellipsis, Chromium keeps it (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:539, called at :277)
+high-contrast text/wrap/truncate text.ink os=linux  # 4px short: GPUI drops the space before the ellipsis, Chromium keeps it (gpui-pre 0.3.16 src/text_system/line_wrapper.rs:539, called at :277)
+
+# 24px text in a 32px line is one row lower than Chromium's. GPUI centres the
+# font's unrounded ascent and descent in the line
+# (gpui-pre 0.3.16 `src/text_system/line.rs:547`) and rounds the baseline it
+# gets, 24.73, to the nearest row (`paint_glyph`, `src/window.rs:5618`): row
+# 25. Chromium rounds the ascent and the descent first and rounds the half
+# leading down: row 24. One row is inside what the suite allows, and the top
+# of the text passes on it. The bottom does not on a dark ground: the last row
+# of the "g" is 26% covered in Chromium and 48% in GPUI there, which is over
+# the third that counts as ink, so the ink ends two rows lower instead of one.
+# On a light ground that row is under a third in both. The same text as an
+# inline box (`text/preset/title-3`) is read only as far as the box goes and
+# matches.
+dark text/preset-block/title-3 text.ink os=linux  # a row low: GPUI rounds the centred baseline, Chromium the ascent and descent; the descender's last row is then heavy enough to count on a dark ground (gpui-pre 0.3.16 src/text_system/line.rs:548, src/window.rs:5618)
+high-contrast text/preset-block/title-3 text.ink os=linux  # a row low: GPUI rounds the centred baseline, Chromium the ascent and descent; the descender's last row is then heavy enough to count on a dark ground (gpui-pre 0.3.16 src/text_system/line.rs:548, src/window.rs:5618)
+
+# On Windows the last italic glyph reaches one pixel past the right edge of
+# the text's box. No italic face is bundled, so each platform slants the
+# upright one itself. GPUI asks DirectWrite for the italic style
+# (`font_style_to_dwrite`, gpui-pre-windows 0.3.16 `src/direct_write.rs:1685`,
+# used at `:432`), DirectWrite simulates it by shearing the glyphs about the
+# baseline, and the sheared top of the final letter overhangs its advance
+# width; the text's box is the sum of the advances, as it is everywhere. The
+# reference's and the other platforms' slant keeps the ink inside the box.
+# Seen on the Windows 11 machine; it is DirectWrite's, so it is listed for
+# Windows alone.
+light text/decoration/italic outline os=windows  # DirectWrite's simulated italic shears the last glyph 1px past the box's right edge (gpui-pre-windows direct_write.rs:1685)
+dark text/decoration/italic outline os=windows  # DirectWrite's simulated italic shears the last glyph 1px past the box's right edge (gpui-pre-windows direct_write.rs:1685)
+high-contrast text/decoration/italic outline os=windows  # DirectWrite's simulated italic shears the last glyph 1px past the box's right edge (gpui-pre-windows direct_write.rs:1685)
+
+# On Windows the 40px text of size 900 is grid-fitted. GPUI rasterises a
+# glyph in the mode and with the grid fitting DirectWrite recommends for the
+# font and size (`rendering_mode`, gpui-pre-windows 0.3.16
+# `src/direct_write.rs:743-768`, passed to `CreateGlyphRunAnalysis` at
+# `:784`) and offers no way to ask for another. For the bundled Inter, whose
+# outlines are PostScript ones with alignment zones, DirectWrite then pulls
+# the tops of the letters onto whole pixels: the capitals are 30 rows tall
+# where Chromium's unhinted ones are 29, and the overshoot of the `f`, two
+# rows above the capitals in the reference, is one faint row. In the dark
+# themes that row is bright enough to count as ink and the box is within
+# the tolerance; on white it is not, and the box starts two rows low. The
+# other sizes fit. A TrueType build of Inter that asks for no grid fitting
+# is drawn unhinted here as it is everywhere else, and was tried: this line
+# goes, and 639 Badge cases leave the text colour's tolerance instead, so the
+# bundled faces stayed.
+light text/size/900 text.ink os=windows  # DirectWrite grid-fits Inter's outlines at 40px: the `f`'s overshoot is a faint row, so the ink starts two rows low (gpui-pre-windows direct_write.rs:743)

@@ -1,0 +1,16 @@
+# Known differences of Carousel from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# An elevated card is rounded and hides what is outside it (`overflow:
+# hidden`), so the browser cuts the picture that fills it to the card's
+# rounded corners. GPUI clips a box's children to a rectangle only
+# (`ContentMask`, gpui-pre 0.3.16 `src/window.rs:2772`, from
+# `Style::overflow_mask`, `src/style.rs:638`), so the picture keeps its square
+# corners over the card's rounded ones: a few pixels at each corner of the card
+# show the picture where the reference shows the page or the card's shadow.
+# The picture is the application's element, which the card cannot round.
+light carousel/appearance/elevated flat  # GPUI clips children to rectangles only (window.rs:2772): the picture's corners stay square in the rounded card
+high-contrast carousel/appearance/elevated flat  # GPUI clips children to rectangles only (window.rs:2772): the picture's corners stay square in the rounded card

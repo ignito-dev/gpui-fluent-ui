@@ -1,0 +1,18 @@
+# Known differences of Radio from the Fluent UI React v9 reference.
+#
+#   <theme> <case> <property> [os=<os>]  # why it is there
+#
+# See README.md in this directory for the rules.
+
+# On macOS, in high contrast, the required asterisk after the group's label
+# has an ink box two columns wider on the left and a row taller at the top
+# than the reference's (x 50..57, y 6..13 against x 52..57, y 7..13); its
+# right and bottom edges are the reference's. The asterisk is white on
+# black there, and GPUI's macOS text system thickens a glyph's strokes by
+# its colour's luminance, as CoreGraphics font smoothing does, white the
+# most (`glyph_dilation_for_color`, gpui_platform_apple 0.3.0
+# `src/text_system.rs:241-251`, applied at `:522`; the same in
+# gpui-pre-apple 0.3.16). Chromium draws the reference's asterisk without
+# that thickening, so the glyph's faint edge pixels cross the ink threshold
+# one pixel further out. The component sets only the colour and the face.
+high-contrast radio/group/required/rest fieldRequired.ink os=macos  # white text is thickened by luminance on macOS (gpui_platform_apple text_system.rs:241), so the asterisk's faint edges reach a pixel further out than Chromium's

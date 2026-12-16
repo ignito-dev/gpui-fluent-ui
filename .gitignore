@@ -1,0 +1,15 @@
+/target
+__pycache__/
+/apps/gallery/tests/approved-images/
+
+# Local configuration and private signing material
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+.DS_Store
+Thumbs.db
+/dist/markdown-winui/

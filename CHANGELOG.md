@@ -1,0 +1,26 @@
+# Changelog
+
+## 0.1.0-alpha.1 (2026-12-16)
+
+The first release of Fluent UI for GPUI brings Fluent 2 controls to macOS,
+Windows and Linux. Applications can use a single dependency, `gpui-fluent-ui`,
+for GPUI, keyboard and focus handling, components, themes and assets.
+
+- Browse the [component guides](docs/components/README.md) for examples of
+  buttons, inputs, data grids, dialogs, navigation and desktop controls.
+- Choose [individual controls](docs/feature-matrix.md) or use the default
+  set with GPUI Kit 1.0.0.
+- [Translate built-in labels](docs/localization.md), customise contrast
+  colours and scale text. Keyboard users can resize text areas and inspect
+  editor diagnostics.
+- Switch between light, dark and high-contrast appearances, customise the
+  brand palette and [adapt layouts](docs/layout.md) for right-to-left text.
+- Use Segoe UI Variable Text or Segoe UI where available, with bundled
+  Selawik as the fallback. Enable `bundled-mono-font` for JetBrains Mono,
+  `all-icons` for the full Fluent System Icons collection and `charts`
+  for themed charts.
+- Build the [desktop demos](README.md#build-the-demo-apps) from source. Edit and preview files
+  in [Markdown](apps/markdown/README.md) or switch between a sample team
+  and a personal workspace in [Planner](docs/planner-design.md).
+
+See the [getting started guide](README.md) for requirements and build commands.
