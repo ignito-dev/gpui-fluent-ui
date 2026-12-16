@@ -894,17 +894,6 @@ impl Planner {
     /// and moves with the page when the navigation is hidden.
     fn render_title_bar(&self, window: &Window, navigation: bool, cx: &Context<Self>) -> TitleBar {
         let open = self.open();
-        let theme = cx.fluent();
-        let store = open.map(|open| open.store.read(cx));
-        let personal_start = self
-            .title_bar_start
-            .get()
-            .filter(|_| store.is_some_and(|store| store.mode() == WorkspaceMode::Personal));
-        let search =
-            layout::search_box(TitleBar::content_bounds(window), navigation, personal_start);
-        let mark = Icon::new(IconName::CheckmarkCircleFilled)
-            .with_edge(theme.typography.caption_1.line_height)
-            .with_color(theme.colors.compound_brand_foreground_1);
         // Title-bar chrome stays at Fluent's medium tier across densities so
         // its 32px controls sit on the 4px row grid inside the 48px bar.
         let toggle = if open.is_some() {
@@ -925,6 +914,45 @@ impl Planner {
                 )
                 .into_any_element()
         };
+        let field = || {
+            div().id(id::SEARCH).test_support().child(
+                SearchBox::new(&self.search)
+                    .medium()
+                    .accessibility_label("Search tasks and projects")
+                    .clear_label("Clear search")
+                    // Escape restores the previous focus through Planner.
+                    .clear_on_escape(false)
+                    .w_full()
+                    .min_w_0(),
+            )
+        };
+        let account = open.map(|open| {
+            div()
+                .mr(LayoutSpace::S)
+                .child(self.render_account(open, cx))
+        });
+        let bar = TitleBar::new().tall().child(toggle);
+        // Embedded viewports can be narrower than a native window. Give
+        // search the space between navigation and the account button.
+        let viewport = window.viewport_size();
+        let minimum = layout::window_minimum();
+        if viewport.width < minimum.width || viewport.height < minimum.height {
+            return bar
+                .window_controls(false)
+                .when(open.is_some(), |bar| bar.child(field().flex_1().min_w_0()))
+                .children(account);
+        }
+        let theme = cx.fluent();
+        let store = open.map(|open| open.store.read(cx));
+        let personal_start = self
+            .title_bar_start
+            .get()
+            .filter(|_| store.is_some_and(|store| store.mode() == WorkspaceMode::Personal));
+        let bounds = TitleBar::content_bounds(window);
+        let search = layout::search_box(bounds, navigation, personal_start);
+        let mark = Icon::new(IconName::CheckmarkCircleFilled)
+            .with_edge(theme.typography.caption_1.line_height)
+            .with_color(theme.colors.compound_brand_foreground_1);
         // Preserve the mode indicator when the centred search field leaves
         // too little room for the wordmark and the full label.
         let available = self.title_bar_start.get().map(|start| search.left - start);
@@ -934,72 +962,50 @@ impl Planner {
             .map(Store::window_title)
             .unwrap_or_else(|| "Planner".into());
         let title_width = available.map(|room| (room - layout::TITLE_CHROME).max(Pixels::ZERO));
-        TitleBar::new()
-            .tall()
-            .child(toggle)
-            .child(
-                h_flex()
-                    .gap(Space::of(cx).close)
-                    .when(!demo || wide, |brand| {
-                        brand.child(
-                            h_flex().gap(Space::of(cx).tight).child(mark).child(
-                                Text::new(title)
-                                    .with_id(id::PROFILE_TITLE)
-                                    .with_role(TextRole::Caption1Strong)
-                                    .truncate()
-                                    .when_some(title_width, |text, width| text.max_w(width)),
-                            ),
-                        )
-                    })
-                    .when(demo, |brand| {
-                        brand.child(
-                            Badge::new(id::MODE)
-                                .label(if wide { "Multi-user demo" } else { "Demo" })
-                                .with_badge_size(BadgeSize::Large)
-                                .accessibility_label("Multi-user demo")
-                                .with_shape(BadgeShape::Rounded)
-                                .with_appearance(BadgeAppearance::Tint),
-                        )
-                    }),
-            )
-            .when_some(
-                open.and_then(|_| self.title_bar_start.get()),
-                |bar, start| {
-                    bar.child(
-                        // Placed from where the bar's content starts, which the
-                        // probe after it measures: the platform decides that.
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(search.left - start)
-                            .flex()
-                            .items_center()
-                            .child(
-                                div().id(id::SEARCH).test_support().child(
-                                    // Escape is the window's: it ends the search and
-                                    // gives the focus back to where it was, which the
-                                    // field's own clearing would not.
-                                    SearchBox::new(&self.search)
-                                        .medium()
-                                        .accessibility_label("Search tasks and projects")
-                                        .clear_label("Clear search")
-                                        .clear_on_escape(false)
-                                        .w(search.width),
-                                ),
-                            ),
+
+        bar.child(
+            h_flex()
+                .gap(Space::of(cx).close)
+                .when(!demo || wide, |brand| {
+                    brand.child(
+                        h_flex().gap(Space::of(cx).tight).child(mark).child(
+                            Text::new(title)
+                                .with_id(id::PROFILE_TITLE)
+                                .with_role(TextRole::Caption1Strong)
+                                .truncate()
+                                .when_some(title_width, |text, width| text.max_w(width)),
+                        ),
                     )
-                },
-            )
-            .child(title_bar_probe(self.title_bar_start.clone()))
-            .child(div().flex_1())
-            .children(open.map(|open| {
-                // Keep breathing room between the Account button and the
-                // platform window controls (or trailing edge on macOS).
-                div()
-                    .mr(LayoutSpace::S)
-                    .child(self.render_account(open, cx))
-            }))
+                })
+                .when(demo, |brand| {
+                    brand.child(
+                        Badge::new(id::MODE)
+                            .label(if wide { "Multi-user demo" } else { "Demo" })
+                            .with_badge_size(BadgeSize::Large)
+                            .accessibility_label("Multi-user demo")
+                            .with_shape(BadgeShape::Rounded)
+                            .with_appearance(BadgeAppearance::Tint),
+                    )
+                }),
+        )
+        .when_some(
+            open.and_then(|_| self.title_bar_start.get()),
+            |bar, start| {
+                bar.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(search.left - start)
+                        .flex()
+                        .items_center()
+                        .child(field().w(search.width)),
+                )
+            },
+        )
+        .child(title_bar_probe(self.title_bar_start.clone()))
+        .child(div().flex_1())
+        .children(account)
     }
 
     /// The account menu: who Planner is being used as, and the way to
@@ -1687,7 +1693,12 @@ impl Planner {
                                 .flex_1()
                                 .h_full(),
                         )
-                        .child(div().flex_none().w(layout::PANEL_WIDTH).h_full()),
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(layout::PANEL_WIDTH.min(available_page))
+                                .h_full(),
+                        ),
                 )
                 .surface(
                     div()
@@ -1783,7 +1794,8 @@ impl Planner {
                         .child(
                             SkeletonItem::new("filters")
                                 .with_item_size(control)
-                                .w(layout::PANEL_WIDTH),
+                                .w(layout::PANEL_WIDTH)
+                                .max_w_full(),
                         )
                         .child(
                             surface::card("loading-list", cx)
@@ -1907,16 +1919,14 @@ fn project_name(document: &Document, project: ProjectId) -> String {
         .unwrap_or_default()
 }
 
-/// One search result: what it is, a line about it, and a badge at the end.
-/// The results of one kind are a list in one card, each a control's height
-/// and a step apart: the space parts them, and no line is drawn between.
-/// How a search result's row is split: the result's name over the first
-/// half of the page's columns, what it is in from the next column on.
+/// A result uses half the columns for its name. On a small page,
+/// its project and status move to a second line under the name.
 #[derive(Clone, Copy)]
 struct ResultColumns {
     /// From the card's keyline to the end of the last column of the first
     /// half.
     name: Pixels,
+    stacked: bool,
     /// The gutter: the detail starts on a column of the page.
     gap: Pixels,
 }
@@ -1932,6 +1942,7 @@ impl ResultColumns {
             (READING_WIDTH + class.margin().pixels() * 2.).min(region),
         );
         Self {
+            stacked: class == SizeClass::Small,
             name: lines.span_width(lines.columns() / 2) - surface::padding(cx).pixels(),
             gap: lines.gutter(),
         }
@@ -1984,16 +1995,25 @@ fn result_row(
     let space = Space::of(cx);
     let theme = cx.fluent();
     let inset = space.close.pixels();
-    let row_height = if match_hint.is_some() {
+    let mut row_height = if match_hint.is_some() {
         theme.typography.body_1.line_height
             + theme.typography.caption_1.line_height
             + surface::padding(cx).pixels()
     } else {
         control_size(cx).control_height()
     };
+    if columns.stacked {
+        row_height += theme.typography.body_1.line_height;
+    }
     let title_column = v_flex()
         .flex_none()
-        .w(columns.name)
+        .map(|column| {
+            if columns.stacked {
+                column.w_full()
+            } else {
+                column.w(columns.name)
+            }
+        })
         .min_w_0()
         .child(result_title(title))
         .children(match_hint.clone().map(|hint| {
@@ -2004,6 +2024,7 @@ fn result_row(
                 .truncate()
         }));
     let content = h_flex()
+        .when(columns.stacked, |row| row.flex_col())
         .w_full()
         .min_w_0()
         .items_center()
@@ -2012,9 +2033,14 @@ fn result_row(
             h_flex()
                 .id(id::RESULT_DETAIL)
                 .test_support()
-                .flex_1()
+                .map(|column| {
+                    if columns.stacked {
+                        column.w_full()
+                    } else {
+                        column.flex_1().ml(columns.gap)
+                    }
+                })
                 .min_w_0()
-                .ml(columns.gap)
                 .gap(space.group)
                 .items_center()
                 .child(div().flex_1().min_w_0().child(detail))

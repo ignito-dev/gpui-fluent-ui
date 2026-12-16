@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui_fluent_ui::assets::IconName;
 use gpui_fluent_ui::base::input::{InputEvent, InputState};
 use gpui_fluent_ui::base::{CheckboxState, TestSupportExt as _};
-use gpui_fluent_ui::component::layout::{GridLines, Page, region_width, rhythm, stack};
+use gpui_fluent_ui::component::layout::{GridLines, Page, SizeClass, region_width, rhythm, stack};
 use gpui_fluent_ui::component::{
     Avatar, AvatarSize, Badge, BadgeAppearance, BadgeColor, BadgeShape, BadgeSize, Breadcrumb,
     BreadcrumbItem, Button, Checkbox, Combobox, ComboboxState, DataGrid, DataGridCell,
@@ -42,6 +42,8 @@ use gpui_fluent_ui::component::layout::Space as Step;
 /// Element ids a test finds the screen's parts by.
 pub mod id {
     pub const SCREEN: &str = "tasks";
+    pub const PROJECT_MORE: &str = "project-more";
+    pub const FILTER_TOGGLE: &str = "toggle-task-filters";
     pub const TOOLBAR: &str = "task-filters";
     /// The text filter, first of the filters.
     pub const TEXT_FILTER: &str = "filter-text";
@@ -236,6 +238,7 @@ pub struct Tasks {
     store: Entity<Store>,
     scope: Scope,
     chosen: Chosen,
+    filters_expanded: bool,
     sort: TaskSort,
     status: Entity<DropdownState>,
     priority: Entity<DropdownState>,
@@ -289,6 +292,7 @@ impl Tasks {
                 WorkspaceMode::Personal => Scope::All,
             },
             chosen: Chosen::default(),
+            filters_expanded: false,
             sort: TaskSort {
                 key: TaskSortKey::DueDate,
                 ..TaskSort::default()
@@ -732,9 +736,8 @@ impl Tasks {
     }
 
     /// Keep project commands next to the project name.
-    fn render_page(&self, document: &Document, cx: &Context<Self>) -> Page {
+    fn render_page(&self, document: &Document, phone: bool, cx: &Context<Self>) -> Page {
         let mut page = Page::new(id::SCREEN)
-            .fill()
             .title(self.title(document))
             .description(self.description(document));
         let project = match self.scope {
@@ -788,7 +791,34 @@ impl Tasks {
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(Request::DeleteProject(id));
                 }));
-            page = if archived {
+            page = if phone {
+                page.action(
+                    Menu::new("project-actions")
+                        .trigger(
+                            Button::new(id::PROJECT_MORE)
+                                .icon(IconName::MoreHorizontal)
+                                .accessibility_label("Project actions"),
+                        )
+                        .item(
+                            MenuItem::new(
+                                if archived { id::RESTORE } else { id::ARCHIVE },
+                                if archived {
+                                    "Restore project"
+                                } else {
+                                    "Archive project"
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |tasks, _, _, cx| tasks.set_archived(id, !archived, cx),
+                            )),
+                        )
+                        .item(
+                            MenuItem::new(id::DELETE_PROJECT, "Delete project\u{2026}").on_click(
+                                cx.listener(move |_, _, _, cx| cx.emit(Request::DeleteProject(id))),
+                            ),
+                        ),
+                )
+            } else if archived {
                 // Archived projects cannot take new tasks: promote Restore to
                 // the trailing primary slot (stepping back when the task panel
                 // is open) and omit disabled New task.
@@ -808,6 +838,23 @@ impl Tasks {
                 ))
                 .action(delete)
             };
+        }
+        // Leave the height of the list to its rows until filters are requested.
+        if phone && (!self.rows.is_empty() || self.has_filters()) {
+            page = page.action(
+                Button::new(id::FILTER_TOGGLE)
+                    .icon(IconName::Filter)
+                    .label(if self.has_filters() {
+                        "Filtered"
+                    } else {
+                        "Filters"
+                    })
+                    .expanded(self.filters_expanded)
+                    .on_click(cx.listener(|tasks, _, _, cx| {
+                        tasks.filters_expanded = !tasks.filters_expanded;
+                        cx.notify();
+                    })),
+            );
         }
         // Let the empty state or the open drawer own the primary action.
         if !archived && self.scope != Scope::Completed && !self.has_empty_action() {
@@ -1495,6 +1542,8 @@ fn row(document: &Document, task: &Task, today: Date) -> Row {
 
 impl Render for Tasks {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let short = window.viewport_size().height < layout::window_minimum().height;
+        let phone = short || SizeClass::of_region(window, cx) == SizeClass::Small;
         let width = self.list_width(window, cx);
         let theme = cx.fluent();
         // What the grid puts on each side of a cell's content, which decides
@@ -1591,34 +1640,33 @@ impl Render for Tasks {
         let list = surface::card(id::LIST, cx)
             .p(list_inset(cx))
             .gap(space.group)
-            .flex_1()
-            .min_h_0()
-            .when(!empty_unfiltered, |list| {
-                list.child(self.render_toolbar(document, line, cx))
-            });
-        let list = if empty_unfiltered {
-            list.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.render_empty(document, cx)),
-            )
-        } else if self.rows.is_empty() {
-            list.child(grid.flex_none()).child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.render_empty(document, cx)),
-            )
+            .when(!short, |card| card.flex_1().min_h_0())
+            .when(
+                !empty_unfiltered && (!phone || self.filters_expanded),
+                |list| list.child(self.render_toolbar(document, line, cx)),
+            );
+        // In a short viewport the whole page can scroll. Keep a bounded
+        // viewport for the virtual grid even with the filters expanded.
+        let body = || {
+            if short {
+                div().h(layout::TASK_BODY_MIN_HEIGHT).flex_none()
+            } else {
+                div().flex_1().min_h_0()
+            }
+        };
+        let list = if self.rows.is_empty() {
+            // Keep Clear filters in reach on phones by dropping the unused header.
+            list.when(!phone && !empty_unfiltered, |list| {
+                list.child(grid.flex_none())
+            })
+            .child(body().child(self.render_empty(document, cx)))
         } else {
             // Shift+F10 / Menu key opens the focused task row's menu at the
             // row's action trigger, matching right-click parity.
             list.child(
-                div()
+                body()
                     .flex()
                     .flex_col()
-                    .flex_1()
-                    .min_h_0()
                     .on_action(cx.listener(|tasks, _: &ShowContextMenu, _, cx| {
                         let Some(index) = tasks.grid.read(cx).active_row() else {
                             return;
@@ -1640,18 +1688,19 @@ impl Render for Tasks {
             _ => false,
         };
 
-        self.render_page(document, cx).child(
-            stack(rhythm::GROUP)
-                .flex_1()
-                .min_h_0()
-                .children(archived.then(|| {
-                    MessageBar::new(
-                        id::ARCHIVED,
-                        "Existing tasks are still available. Restore the project to add tasks.",
-                    )
-                    .title("This project is archived")
-                }))
-                .child(list),
-        )
+        self.render_page(document, phone, cx)
+            .when(!short, Page::fill)
+            .child(
+                stack(rhythm::GROUP)
+                    .when(!short, |group| group.flex_1().min_h_0())
+                    .children(archived.then(|| {
+                        MessageBar::new(
+                            id::ARCHIVED,
+                            "Existing tasks are still available. Restore the project to add tasks.",
+                        )
+                        .title("This project is archived")
+                    }))
+                    .child(list),
+            )
     }
 }

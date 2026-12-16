@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Planner fits phone viewports down to 320px wide. Task details stay on
+  screen, search results stack, and filters and project actions collapse
+  to leave room for tasks in portrait and landscape.
+
 ## 0.1.0-alpha.1 (2026-12-16)
 
 The first release of Fluent UI for GPUI brings Fluent 2 controls to macOS,

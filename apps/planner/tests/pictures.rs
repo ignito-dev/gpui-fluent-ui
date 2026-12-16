@@ -524,6 +524,20 @@ fn the_project_view() {
     });
 }
 
+/// Render the phone layout in each theme and open a real task from the list.
+fn phone_screens() {
+    with_planner_on(
+        (390., 844.),
+        |_| Ok(()),
+        |stage| {
+            stage.each_theme("phone-tasks", &[tasks::id::GRID, tasks::id::FILTER_TOGGLE])?;
+            let first = stage.first_task()?;
+            stage.open_task(first)?;
+            stage.each_theme("phone-details", &[panel::id::PANEL, panel::id::TITLE])
+        },
+    );
+}
+
 fn narrow_overview() {
     let smallest = fluent_planner::layout::window_minimum();
     with_planner_on(
@@ -664,6 +678,7 @@ fn main() -> std::process::ExitCode {
         the_settings,
         the_personal_planner,
         the_project_view,
+        phone_screens,
         narrow_overview,
         narrow_settings,
         narrow_search,

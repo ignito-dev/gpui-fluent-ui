@@ -1961,7 +1961,7 @@ fn narrow_windows_fold_navigation_and_overlay_the_task_panel(cx: &mut TestAppCon
         docked.0,
         gpui_fluent_ui::component::layout::NAVIGATION_WIDTH
     );
-    for width in [640., 683., 768.] {
+    for width in [320., 390., 480., 640., 683., 768.] {
         let home = home();
         let viewport = gpui_fluent_ui::size(px(width), px(600.));
         let launched = launch_at(cx, &home.path, viewport);
@@ -2039,21 +2039,112 @@ fn narrow_windows_fold_navigation_and_overlay_the_task_panel(cx: &mut TestAppCon
             "task panel should overlay rather than shrink the page at {width}px"
         );
         assert_eq!(panel_bounds.right(), content_with_panel.right());
-        assert_eq!(panel_bounds.size.width, layout::PANEL_WIDTH);
+        assert_eq!(panel_bounds.size.width, layout::PANEL_WIDTH.min(px(width)));
 
-        // Escape closes the overlaid panel cleanly.
-        press(cx, &launched, "escape");
-        assert!(!drawn(cx, &launched, panel::id::PANEL));
+        // A full-width panel leaves no backdrop to tap. Check the
+        // close button and footer without relying on the keyboard.
+        if panel_bounds.left() == content_with_panel.left() {
+            on(cx, &launched, |window, cx| {
+                for id in [
+                    drawer::part::CLOSE,
+                    panel::id::COMPLETE,
+                    panel::id::DUPLICATE,
+                    panel::id::DELETE,
+                ] {
+                    let control = window.find(id).bounds();
+                    assert!(
+                        control.is_contained_within(&panel_bounds),
+                        "{id} at {width}px: {control:?}"
+                    );
+                }
+                window.click(drawer::part::CLOSE, cx);
+            });
+            settle(cx, &launched);
+            assert!(!drawn(cx, &launched, panel::id::PANEL));
+        } else {
+            // Escape closes the overlaid panel cleanly.
+            press(cx, &launched, "escape");
+            assert!(!drawn(cx, &launched, panel::id::PANEL));
 
-        // Clicking the backdrop closes the overlaid panel too.
-        open_task(cx, &launched, task);
-        assert!(drawn(cx, &launched, app::id::PANEL_BACKDROP));
-        click(cx, &launched, app::id::PANEL_BACKDROP);
-        assert!(!drawn(cx, &launched, panel::id::PANEL));
-
+            // Clicking the backdrop closes the overlaid panel too.
+            open_task(cx, &launched, task);
+            assert!(drawn(cx, &launched, app::id::PANEL_BACKDROP));
+            click(cx, &launched, app::id::PANEL_BACKDROP);
+            assert!(!drawn(cx, &launched, panel::id::PANEL));
+        }
         on(cx, &launched, |window, _| window.remove_window());
         cx.run_until_parked();
     }
+}
+
+#[gpui::test]
+fn phone_filters_search_and_project_creation_work_by_pointer(cx: &mut TestAppContext) {
+    start(cx);
+    let launched = launch_with(cx, None, gpui_fluent_ui::size(px(320.), px(568.)));
+
+    assert!(!drawn(cx, &launched, tasks::id::TOOLBAR));
+    click(cx, &launched, tasks::id::FILTER_TOGGLE);
+    click(cx, &launched, tasks::id::TEXT_FILTER);
+    type_text(cx, &launched, "zzzz");
+    assert!(shown(cx, &launched).is_empty());
+    on(cx, &launched, |window, _| {
+        assert!(window.find(tasks::id::CLEAR).bounds().bottom() <= window.viewport_size().height);
+    });
+    click(cx, &launched, tasks::id::CLEAR);
+    assert!(!shown(cx, &launched).is_empty());
+    click(cx, &launched, tasks::id::FILTER_TOGGLE);
+    assert!(!drawn(cx, &launched, tasks::id::TOOLBAR));
+
+    click(cx, &launched, app::id::SEARCH);
+    type_text(cx, &launched, "garden");
+    let project = document(cx, &launched, |document| {
+        document
+            .projects()
+            .find(|project| project.name() == "Station garden")
+            .unwrap()
+            .id()
+    });
+    click(cx, &launched, (app::id::RESULT_PROJECT, project.get()));
+    assert_eq!(
+        read(cx, &launched, |planner, _| planner.route()),
+        Some(Route::Tasks(Scope::Project(project)))
+    );
+    click(cx, &launched, tasks::id::PROJECT_MORE);
+    assert!(drawn(cx, &launched, tasks::id::DELETE_PROJECT));
+    click(cx, &launched, tasks::id::ARCHIVE);
+    assert!(document(cx, &launched, |document| document
+        .project(project)
+        .unwrap()
+        .is_archived()));
+
+    click(cx, &launched, app::id::NAVIGATION_TOGGLE);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    settle(cx, &launched);
+    scroll_down(cx, &launched, drawer::part::BODY, 400.);
+    click(cx, &launched, app::id::NEW_PROJECT);
+    click_field(cx, &launched, projects::id::NAME);
+    type_text(cx, &launched, "Phone project");
+    click(cx, &launched, projects::id::NEXT);
+    click(cx, &launched, projects::id::NEXT);
+    on(cx, &launched, |window, _| {
+        let dialog = window.find(projects::id::DIALOG).bounds();
+        for id in [
+            projects::id::CANCEL,
+            projects::id::BACK,
+            projects::id::CREATE,
+        ] {
+            let button = window.find(id).bounds();
+            assert!(
+                button.is_contained_within(&dialog),
+                "{id}: {button:?} in {dialog:?}"
+            );
+        }
+    });
+    click(cx, &launched, projects::id::CREATE);
+    assert!(document(cx, &launched, |document| document
+        .projects()
+        .any(|project| project.name() == "Phone project")));
 }
 
 #[gpui::test]

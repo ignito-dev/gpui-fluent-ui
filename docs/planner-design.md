@@ -145,7 +145,7 @@ The rule, which is the library's:
 | Base unit | 4. Every edge Planner places is on a 4px row counted from the window's top |
 | Title bar | 48 (`TitleBar::tall()`): it holds a search box and the account, as Windows 11's bar does when it holds either |
 | Navigation | 260 wide (`NAVIGATION_WIDTH`) |
-| Task panel | 400 wide, the frame's side panel; the page beside it is laid out in the width it leaves |
+| Task panel | Up to 400 wide, overlaid when the list would have less than 480 left |
 | Page margin, every side | 16 in a small page, 24 from medium to x-large, 32 from xx-large up |
 | Columns and gutter | 4 columns in a small page, 8 in a medium one, 12 above; the gutter between columns and between rows of cards is 16, and 24 from xx-large up |
 | Title to the line under it | 4 (`rhythm::TITLE`) |
@@ -157,14 +157,14 @@ The rule, which is the library's:
 
 | Size class | Page width | Where Planner is in it |
 | --- | --- | --- |
-| Small | 320 to 479 | Below the minimum page width |
-| Medium | 480 to 639 | The default window with a task open |
-| Large | 640 to 1023 | The smallest window, even with a task open |
+| Small | 320 to 479 | Phone viewports in portrait |
+| Medium | 480 to 639 | Wider phones and the default window with a task open |
+| Large | 640 to 1023 | The smallest native window, even with a task open |
 | X-large | 1024 to 1365 | The default window |
 | Xx-large, xxx-large | 1366 and up | A wide or maximised window |
 
 The window opens at 1284 by 800, with the navigation beside the narrowest
-x-large page (`layout::window_default`). The minimum is 640 by 600, the
+x-large page (`layout::window_default`). The native minimum is 640 by 600, the
 width of the narrowest large page (`layout::window_minimum`). The task
 panel sits beside the list only when the list can keep at least 480 pixels
 (`layout::panel_inline_width`).
@@ -308,7 +308,14 @@ bar of the chart has its count at its end on one scale.
   message bar over the page with "Save again".
 - **Compact.** Controls at Fluent's small size and every gap one step down
   the ladder (`metrics.rs`).
-- **The smallest window.** At 640 by 600 the navigation folds into an overlay
+- **Phone viewports.** Below the native minimum in either dimension, the
+  title bar gives search the space between navigation and the account.
+  Task details fit the viewport and can be dismissed with the close button.
+  Below 480 pixels wide or 600 tall, use **Filters** to show the filter
+  controls and **…** for project actions. Short pages scroll so the list
+  remains reachable when filters are open. On small pages, search results
+  put the project and status below the title.
+- **The smallest native window.** At 640 by 600 the navigation folds into an overlay
   drawer and the task panel opens over the list. The list keeps the full
   width of the window.
 

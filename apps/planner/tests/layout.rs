@@ -211,6 +211,19 @@ fn shell(check: &mut LayoutCheck, window: &mut Window, cx: &App, width: Width) {
 }
 
 fn check_mode_clearance(window: &Window) {
+    if let Some(search) = window.try_find(app::id::SEARCH) {
+        let toggle = bounds(window, app::id::NAVIGATION_TOGGLE);
+        let account = window
+            .try_find(app::id::ACCOUNT)
+            .or_else(|| window.try_find(app::id::ACCOUNT_SETTINGS))
+            .expect("search and account are shown together")
+            .bounds();
+        assert!(
+            toggle.right() <= search.bounds().left() && search.bounds().right() <= account.left(),
+            "search overlaps navigation or account at {:?}",
+            window.viewport_size()
+        );
+    }
     if let (Some(mode), Some(search)) = (
         window
             .try_find(app::id::MODE)
@@ -945,8 +958,8 @@ fn every_view_is_on_the_rule_at_the_compact_density(cx: &mut TestAppContext) {
     assert_views("compact", &views);
 }
 
-/// The observed element that reaches furthest past the right edge of `limit`
-/// (either the page region or the viewport), and by how much.
+/// The observed element that reaches furthest outside its page or window.
+/// A right-aligned overlay that is too wide spills past the left edge.
 fn sideways_overflow(window: &Window) -> Option<(String, Pixels)> {
     let limit = window.viewport_size().width;
     let content_id = ElementId::from(part::CONTENT);
@@ -962,7 +975,7 @@ fn sideways_overflow(window: &Window) -> Option<(String, Pixels)> {
                 .split_last()
                 .is_some_and(|(_, ancestors)| ancestors.contains(&content_id));
             let edge = if in_content { content_right } else { limit };
-            let by = observed.bounds().right() - edge;
+            let by = (observed.bounds().right() - edge).max(-observed.bounds().left());
             (by > px(0.5)).then(|| (format!("{:?}", observed.path().last()), by))
         })
         .max_by(|a, b| f32::from(a.1).total_cmp(&f32::from(b.1)))
@@ -970,7 +983,17 @@ fn sideways_overflow(window: &Window) -> Option<(String, Pixels)> {
 
 #[gpui::test]
 fn no_view_scrolls_sideways_at_the_smallest_window(cx: &mut TestAppContext) {
-    let viewport = layout::window_minimum();
+    check_viewport(cx, layout::window_minimum());
+}
+
+#[gpui::test]
+fn phone_views_fit_the_viewport(cx: &mut TestAppContext) {
+    for (width, height) in [(320., 568.), (390., 844.), (480., 800.), (568., 320.)] {
+        check_viewport(cx, size(px(width), px(height)));
+    }
+}
+
+fn check_viewport(cx: &mut TestAppContext, viewport: Size<Pixels>) {
     let home = tempfile::tempdir().expect("a temporary directory");
     let launched = launch(cx, &home.path().join("workspace.json"), viewport);
     let mut overflowing = Vec::new();
@@ -978,7 +1001,10 @@ fn no_view_scrolls_sideways_at_the_smallest_window(cx: &mut TestAppContext) {
         on(cx, &launched, |window, _| {
             check_mode_clearance(window);
             if let Some((id, by)) = sideways_overflow(window) {
-                overflowing.push(format!("{name}: {id} extends {:?} past the right edge", by));
+                overflowing.push(format!(
+                    "{name}: {id} extends {:?} outside the viewport",
+                    by
+                ));
             }
         });
     };
@@ -1109,7 +1135,7 @@ fn no_view_scrolls_sideways_at_the_smallest_window(cx: &mut TestAppContext) {
     on(cx, &failed, |window, _| {
         if let Some((id, by)) = sideways_overflow(window) {
             overflowing.push(format!(
-                "load error: {id} extends {:?} past the right edge",
+                "load error: {id} extends {:?} outside the viewport",
                 by
             ));
         }

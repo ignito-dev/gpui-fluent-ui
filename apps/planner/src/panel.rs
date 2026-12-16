@@ -9,8 +9,8 @@ use gpui_fluent_ui::component::layout::KeptInView;
 use gpui_fluent_ui::component::{
     Button, Checkbox, Combobox, ComboboxState, DatePickerError, DatePickerInput, DatePickerState,
     Drawer, DrawerPlacement, DrawerState, Dropdown, DropdownState, Field, FieldValidationState,
-    Input, ProgressBar, Sizable as _, TagPicker, TagPickerState, Text, TextRole, Textarea, Toast,
-    ToastIntent, Tooltip, TooltipRelationship,
+    Input, ProgressBar, Sizable as _, TagPicker, TagPickerState, Text, TextRole, Textarea,
+    TitleBar, Toast, ToastIntent, Tooltip, TooltipRelationship,
 };
 use gpui_fluent_ui::{
     App, AppContext as _, Context, ElementId, Entity, EventEmitter, Focusable as _,
@@ -335,7 +335,7 @@ impl TaskPanel {
 }
 
 impl Render for TaskPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cx = &*cx;
         let space = Space::of(cx);
         let store = self.store.clone();
@@ -674,6 +674,7 @@ impl Render for TaskPanel {
                     .tertiary(),
             );
 
+        let width = PANEL_WIDTH.min(TitleBar::content_bounds(window).size.width);
         let drawer = Drawer::new(id::DRAWER)
             .inline()
             .with_state(&self.drawer)
@@ -691,7 +692,7 @@ impl Render for TaskPanel {
                     cx.emit(PanelEvent::Close);
                 }
             }))
-            .w(PANEL_WIDTH)
+            .w(width)
             .child(fields)
             .action(
                 Button::new(id::COMPLETE)
@@ -701,7 +702,13 @@ impl Render for TaskPanel {
                     } else {
                         IconName::Checkmark
                     })
-                    .label(if done { "Reopen" } else { "Mark as done" })
+                    .label(if done {
+                        "Reopen"
+                    } else if width < PANEL_WIDTH {
+                        "Done"
+                    } else {
+                        "Mark as done"
+                    })
                     .on_click(cx.listener(|panel, _, _, cx| {
                         panel.toggle_done(cx);
                     })),

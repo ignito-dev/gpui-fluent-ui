@@ -3,6 +3,7 @@
 use gpui_fluent_ui::assets::IconName;
 use gpui_fluent_ui::base::{TestSupportExt as _, h_flex, v_flex};
 use gpui_fluent_ui::component::calendar::Weekday;
+use gpui_fluent_ui::component::layout::SizeClass;
 use gpui_fluent_ui::component::{
     DatePicker, DatePickerError, DatePickerState, Icon, Text, TextAlignment, TextRole,
 };
@@ -62,7 +63,7 @@ impl EmptyState {
 }
 
 impl RenderOnce for EmptyState {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let space = Space::of(cx);
         let theme = cx.fluent();
         let glyph = if self.failed {
@@ -79,7 +80,11 @@ impl RenderOnce for EmptyState {
             .size_full()
             .items_center()
             .justify_center()
-            .p(space.page)
+            .p(if SizeClass::of_region(window, cx) == SizeClass::Small {
+                space.close
+            } else {
+                space.page
+            })
             .gap(space.close)
             .children(
                 self.icon

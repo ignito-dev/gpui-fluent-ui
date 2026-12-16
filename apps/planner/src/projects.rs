@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use gpui_fluent_ui::base::input::{InputEvent, InputState, TextareaState};
 use gpui_fluent_ui::base::{CheckboxState, DialogHandle, h_flex, v_flex};
+use gpui_fluent_ui::component::layout::SizeClass;
 use gpui_fluent_ui::component::{
     Avatar, AvatarColor, AvatarShape, AvatarSize, Button, Checkbox, DatePickerError,
     DatePickerInput, DatePickerState, Dialog, Field, FieldValidationState, Input, MessageBar,
@@ -517,6 +518,7 @@ impl NewProject {
         field.child(
             h_flex()
                 .items_center()
+                .flex_wrap()
                 .gap(space.group)
                 .child(
                     SwatchPicker::new(id::COLOUR)
@@ -670,7 +672,8 @@ impl NewProject {
 }
 
 impl Render for NewProject {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let narrow = window.viewport_size().width < SizeClass::Medium.min_width();
         let cx = &*cx;
         let space = Space::of(cx);
         let step = self.step;
@@ -708,12 +711,14 @@ impl Render for NewProject {
                 .child(
                     TabList::new(id::STEPS)
                         .medium()
+                        .overflow(narrow)
                         .tabs(steps.iter().copied().enumerate().map(|(index, step)| {
-                            Tab::new(step_value(step)).label(format!(
-                                "{}. {}",
-                                index + 1,
-                                step_label(step)
-                            ))
+                            let label = step_label(step);
+                            Tab::new(step_value(step)).label(if narrow {
+                                label.to_owned()
+                            } else {
+                                format!("{}. {label}", index + 1)
+                            })
                         }))
                         .selected_value(step_value(step))
                         .on_select(
@@ -764,6 +769,7 @@ impl Render for NewProject {
             .action(
                 Button::new(id::CANCEL)
                     .medium()
+                    .when(narrow, |button| button.min_w_0())
                     .label("Cancel")
                     .disabled(saving)
                     .on_click(cx.listener(|dialog, _, window, cx| dialog.close(window, cx))),
@@ -772,6 +778,7 @@ impl Render for NewProject {
                 dialog.action(
                     Button::new(id::BACK)
                         .medium()
+                        .when(narrow, |button| button.min_w_0())
                         .label("Back")
                         .disabled(saving)
                         .on_click(cx.listener(|dialog, _, _, cx| dialog.back(cx))),
@@ -780,8 +787,9 @@ impl Render for NewProject {
             .action(if last {
                 Button::new(id::CREATE)
                     .medium()
+                    .when(narrow, |button| button.min_w_0())
                     .primary()
-                    .label("Create project")
+                    .label(if narrow { "Create" } else { "Create project" })
                     .disabled(saving)
                     .on_click(cx.listener(|dialog, _, window, cx| dialog.create(window, cx)))
             } else {

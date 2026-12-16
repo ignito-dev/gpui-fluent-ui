@@ -37,7 +37,7 @@ pub fn window_default() -> Size<Pixels> {
     }
 }
 
-/// The smallest the window goes: the start of Fluent's large size class
+/// The smallest native window (embedded views can be smaller): the start of Fluent's large size class
 /// (640px wide, matching Windows half-screen Snap on a 1080p laptop at
 /// 150% scaling), where the navigation folds into a drawer and the task
 /// panel overlays the list.
@@ -48,8 +48,8 @@ pub fn window_minimum() -> Size<Pixels> {
     }
 }
 
-/// The task panel: one column of form fields, and room for its three footer
-/// buttons on one line. Fluent's small drawer, 320, does not hold them.
+/// Preferred width for task details. Narrow overlays use the available
+/// width and a shorter completion label to fit all three footer actions.
 pub const PANEL_WIDTH: Pixels = px(400.);
 
 /// The least width the page region needs to hold the task panel beside the
@@ -118,6 +118,10 @@ pub fn search_box(
 /// The new-project dialog: one column of fields. Fluent's dialog is 600 wide
 /// at most; a form reads better narrower.
 pub const DIALOG_WIDTH: Pixels = px(560.);
+
+/// Enough room for a grid header, a few task rows or an empty state.
+/// Short windows scroll the page so filters cannot crowd out the list.
+pub const TASK_BODY_MIN_HEIGHT: Pixels = px(232.);
 
 /// A filter in the task list's toolbar. Fluent's dropdown is at least 250
 /// wide, which five filters side by side cannot be.
