@@ -130,6 +130,7 @@ applications that draw their own menu; for a menu, use `context_menu`.
 
 | What | Where | Values |
 | --- | --- | --- |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | Small uses a 12px label on a 16px line and a 20px check box slot. Medium (default) and large use a 14px label on a 20px line and a 24px slot |
 | Selection | `ListState::with_selection_mode(ListSelectionMode)`, `set_selection_mode` | `None` (default): rows are activated and never selected. `Single`: one row at a time; choosing the selected row keeps it. `Multiselect`: any number; choosing a row again clears it. `Extended`: any number, chosen as on a desktop (below), with no check boxes |
 | Rows | `ListState::with_rows(impl IntoIterator<Item = ListRow>)`, `set_rows` | `set_rows` keeps the keyboard on the row of the same value; if that value is gone, on the row of the same number (or the last). It keeps the selection, reports nothing and does not scroll |
 | Selected rows | `ListState::with_selected(impl IntoIterator<Item = impl Into<SharedString>>)`, `set_selected` | |
@@ -146,7 +147,11 @@ applications that draw their own menu; for a menu, use `context_menu`.
 | Name | `List::accessibility_label(impl Into<SharedString>)` | |
 | Tab order | `List::tab_index(isize)` (0 by default), `List::tab_stop(bool)` (on by default) | Off: Tab passes the list. The controls in a composite list's rows are then ordinary stops of the window, and Tab goes through them one by one, also from a list or grid beside it or around it. A composite list with a tab index keeps the controls of its rows with it: see "Limits of the tab order" |
 
-`appearance()` and `has_selection_indicator()` return the settings passed
+An unsized list follows `change_control_size`. An explicit size also sets
+the default for the row's context menu. Custom content keeps its own sizing,
+and `virtualized(height)` always uses the supplied row height.
+
+`size()`, `appearance()` and `has_selection_indicator()` return the settings passed
 to the builders. An `Extended` list always uses subtle fills and omits
 check boxes, even with the default settings.
 

@@ -777,28 +777,47 @@ fn a_required_checkbox_marks_its_label_and_is_announced_required(cx: &mut TestAp
     assert!(!Checkbox::new("a").is_required());
 }
 
-// Small is not a Fluent Checkbox size (its sizes are medium and large); it is
-// drawn as medium.
 #[gpui_kit::test]
-fn small_is_drawn_as_medium(cx: &mut TestAppContext) {
+fn compact_checkbox_keeps_the_box_and_fits_its_label_and_marker(cx: &mut TestAppContext) {
     let window = mount(cx, SMALL_WINDOW, |_, _| {
-        [("medium", FluentSize::Medium), ("small", FluentSize::Small)]
-            .map(|(id, size)| {
-                Checkbox::new(id)
-                    .label("Agree")
-                    .with_size(size)
-                    .into_any_element()
-            })
-            .into()
+        vec![
+            Checkbox::new("after")
+                .small()
+                .label("Agree")
+                .into_any_element(),
+            Checkbox::new("before")
+                .small()
+                .with_label_position(CheckboxLabelPosition::Before)
+                .label("Agree")
+                .required(true)
+                .into_any_element(),
+            Checkbox::new("bare")
+                .small()
+                .accessibility_label("Agree")
+                .into_any_element(),
+        ]
     });
     on(cx, window, |window, _| {
-        let mut indicator =
-            |id: &'static str| window.within(id).find(part::INDICATOR).bounds().size;
-        assert_eq!(indicator("small"), indicator("medium"));
-        assert_eq!(indicator("small").width, px(16.));
-        assert_eq!(
-            bounds_of(window, "small").size,
-            bounds_of(window, "medium").size
+        for id in ["after", "before", "bare"] {
+            let root = bounds_of(window, id);
+            let indicator = window.within(id).find(part::INDICATOR).bounds();
+            assert_eq!(root.size.height, FluentSize::Small.control_height());
+            assert_eq!(indicator.size.height, px(16.));
+            assert_eq!(indicator.center().y, root.center().y);
+        }
+        assert_eq!(bounds_of(window, "bare").size.width, px(24.));
+        let label = window.within("before").find(part::LABEL).bounds();
+        let marker = window.within("before").find(part::REQUIRED).bounds();
+        assert_eq!(label.size.height, px(16.));
+        assert_eq!(marker.size.height, label.size.height);
+        assert!(label.contains(&marker.center()));
+        assert!(
+            label.right()
+                < window
+                    .within("before")
+                    .find(part::INDICATOR)
+                    .bounds()
+                    .left()
         );
     });
 }

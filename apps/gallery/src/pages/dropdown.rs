@@ -641,6 +641,8 @@ impl DropdownPage {
             .selected_values(selected)
             .multiselect(mode.multiselect())
             .with_size(mode.size().tier)
+            // React's reference specimens use 32px options at every field size.
+            .with_listbox_size(Size::MEDIUM.tier)
             .accessibility_label("Dropdown")
             .on_change(Self::on_change(key, cx))
             .into_any_element()

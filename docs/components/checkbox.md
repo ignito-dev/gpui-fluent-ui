@@ -53,7 +53,7 @@ impl Render for Options {
 | Label side | `with_label_position(CheckboxLabelPosition)` | `After` the box (default), or `Before` it, for a row of labelled controls in a form |
 | Required | `required(bool)` | Marks the label with a red asterisk after its text, as Fluent's `Label` does, and describes the checkbox as required to a screen reader. The asterisk is grey while the checkbox is disabled |
 | Shape | `with_shape(CheckboxShape)`, or `circular()` | `Square` (default), or `Circular`: a round box. A mixed circular checkbox shows a filled circle |
-| Size | `small()`, `medium()`, `large()` (`Sizable`) | Medium (default) is a 16px box; large a 20px one. Fluent has no small checkbox: `small()` is drawn as medium. The label is body text at every size |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | Small fits a 16px box and a 12px label in a 24px row. Medium (default) and large use 14px labels with 16px and 20px boxes respectively |
 | Disabled | `disabled(bool)` | Prevents activation. A disabled checked box keeps its tick |
 | Name | `accessibility_label(impl Into<SharedString>)` | For a checkbox with no visible label, or whose label is not its name |
 | Focus | `track_focus(&FocusHandle)`, `tab_index(isize)` (0 by default), `tab_stop(bool)` (on by default) | A checkbox that is not a tab stop can still be focused by the pointer or through its handle |
@@ -61,6 +61,9 @@ impl Render for Options {
 The label is part of the control: a click on it changes the checkbox, and
 the pointer over it shows the hover colours. A checkbox with no label is
 the box and its margins.
+
+`Checkbox` follows `change_control_size` unless given an explicit size.
+`Checkbox::size(&checkbox)` returns that choice or `None` when unset.
 
 `Checkbox` is `Styled`. `is_disabled()`, `is_required()` and `shape()`
 report what the builders set. Under a right-to-left layout direction, the
@@ -90,6 +93,9 @@ On a highlighted row, the label, required marker and exposed parts of the indica
 the row foreground, including when the control is disabled.
 
 ## Differences from Fluent UI React
+
+The compact tier is a desktop extension. Fluent UI React has medium and
+large checkboxes.
 
 Fluent's uncontrolled `defaultChecked` is not built: the value is always
 the application's. `checked="mixed"` is `indeterminate(true)` or

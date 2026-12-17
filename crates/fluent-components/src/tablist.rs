@@ -1721,6 +1721,7 @@ impl Element for OverflowTabs {
                 }
             });
             let menu = Menu::new(ElementId::from((context.id.clone(), "fluent-tab-overflow")))
+                .with_size(context.size)
                 .has_icons(has_icons)
                 .trigger(more)
                 .entries(items);

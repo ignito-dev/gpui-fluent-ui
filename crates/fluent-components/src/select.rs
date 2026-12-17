@@ -691,6 +691,7 @@ impl RenderOnce for Select {
         };
         *trigger_hitbox.borrow_mut() = None;
         let list = (open && trigger.is_some()).then(|| List {
+            metrics: crate::dropdown::OptionMetrics::new(size, cx.fluent()),
             owner: ElementId::View(state.entity_id()),
             truncate_labels: false,
             items: self.items.clone(),

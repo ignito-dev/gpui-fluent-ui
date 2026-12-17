@@ -59,6 +59,7 @@ pub fn select_only(window: &mut Window, cx: &mut App) -> impl IntoElement {
     });
     stack(Space::S).child(
         Field::new("tagpicker-example/days-field", "Open on")
+            .small()
             .control(
                 TagPicker::new("tagpicker-example/days-picker", &picker)
                     .select_only(true)

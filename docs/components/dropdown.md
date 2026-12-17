@@ -68,7 +68,8 @@ every value it would like chosen, or none.
 | Select | `on_select(impl Fn(&SharedString, &mut Window, &mut App) + 'static)` | The value of the chosen option. Not called in a multiselect dropdown, nor when the selection is cleared. With both set, `on_change` is called first |
 | Multiselect | `multiselect(bool)` | Several options can be chosen, each with a checkbox, and the list stays open while they are |
 | Clearable | `clearable(bool)` | A button that clears the selection in place of the chevron while something is chosen. Delete and Backspace on the trigger clear it too |
-| Size | `small()`, `medium()`, `large()` (`Sizable`) | 24px, 32px (default) and 40px tall |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | 24px, 32px (default) and 40px tall. Single-line options are 24px in a small field and 32px otherwise |
+| Option size | `with_listbox_size(FluentSize)` | Overrides the field tier for options and group labels. Use `Medium` to keep Fluent UI React’s 32px rows in a compact field |
 | Appearance | `with_appearance(InputAppearance)` | `Outline` (default), `Underline`, `FilledDarker`, `FilledLighter`: the frame, as an `Input`'s. `FilledLighter` has Background 1's fill (`neutral_background_1`) and is for a surface that is not: Fluent shows it on Background 3 (`neutral_background_3`), and `FilledDarker` on Background 1 |
 | Button text | `display_text(impl Into<SharedString>)`, `placeholder(impl Into<SharedString>)` | What the button shows; without it, the chosen options' texts joined by commas. A value longer than the button truncates with an ellipsis without widening the control. The placeholder is shown while nothing is chosen |
 | Width | `with_min_width(Pixels)` | 250px unless set, Fluent's minimum for a field. A narrower one lets the dropdown fit a toolbar, and the value is truncated. A width set through `Styled` cannot go below it. The open list is at least 160px |

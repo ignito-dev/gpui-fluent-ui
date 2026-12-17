@@ -1066,3 +1066,31 @@ fn highlighted_rows_show_the_selected_tab_indicator(cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui_kit::test]
+fn overflow_menu_inherits_the_explicit_tab_size(cx: &mut TestAppContext) {
+    for tier in [FluentSize::Small, FluentSize::Medium] {
+        let window = mount_overflowing(cx, Overflowing::new(200., "t1"), move |list| {
+            list.with_size(tier)
+        });
+        on(cx, window, |window, cx| {
+            let global = if tier == FluentSize::Small {
+                FluentSize::Medium
+            } else {
+                FluentSize::Small
+            };
+            fluent_components::change_control_size(global, cx);
+            window.render_frame(cx);
+            window.click(tablist::part::MORE, cx);
+            window.render_frame(cx);
+            assert_eq!(
+                window
+                    .find(tablist::part::menu_item("t8"))
+                    .bounds()
+                    .size
+                    .height,
+                tier.control_height()
+            );
+        });
+    }
+}

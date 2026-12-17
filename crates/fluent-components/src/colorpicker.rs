@@ -86,6 +86,8 @@ use smallvec::SmallVec;
 
 use crate::focus::{is_focus_visible, outline};
 use crate::raster::paint_outer_box_shadow;
+use crate::slider::Geometry;
+use crate::{FluentSize, Sizable};
 
 /// The element ids of the parts, below each component's own id.
 ///
@@ -112,17 +114,6 @@ pub mod part {
     pub const ALPHA: &str = "alpha";
 }
 
-/// The thumb's diameter inside its border: Fluent's `--fui-Slider__thumb--size`
-/// of 20px, on the area and on both sliders (`reference/measurements/colorpicker.md`).
-const THUMB: Pixels = px(20.);
-
-/// The rail's thickness: Fluent's `--fui-Slider__rail--size`.
-const RAIL: Pixels = px(20.);
-
-/// A horizontal slider's height: Fluent's `min-height` of 32px, the rail
-/// with 6px above and below it.
-const SLIDER_CROSS: Pixels = px(32.);
-
 /// A horizontal slider's shortest width: Fluent's `min-width`.
 const SLIDER_MIN_WIDTH: Pixels = px(200.);
 
@@ -131,6 +122,8 @@ const SLIDER_MIN_HEIGHT: Pixels = px(280.);
 
 /// The area's side: Fluent's `min-width` and `min-height` of 300px.
 const AREA_SIDE: Pixels = px(300.);
+/// Keep the area in proportion to the slider thumb (16px instead of 20px).
+const SMALL_AREA_SIDE: Pixels = px(240.);
 
 /// The checker under the alpha rail: Fluent's
 /// `transparent-pattern.png`, a 10px tile with a 5px square of `#eaeaea`
@@ -408,6 +401,7 @@ fn state_id(scope: &ElementId, name: &'static str) -> ElementId {
 #[must_use]
 pub struct ColorArea {
     id: ElementId,
+    size: Option<FluentSize>,
     state: Entity<ColorPickerState>,
     shape: ColorPickerShape,
     x_label: Option<SharedString>,
@@ -425,6 +419,7 @@ impl ColorArea {
         Self {
             id: id.into(),
             state: state.clone(),
+            size: None,
             shape: ColorPickerShape::default(),
             x_label: None,
             y_label: None,
@@ -434,6 +429,11 @@ impl ColorArea {
             tab_stop: true,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// The explicit size, or `None` to follow the application density.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Sets the corners: rounded, the default, or square.
@@ -487,6 +487,13 @@ impl ColorArea {
     /// Sets whether Tab stops on the area.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
+        self
+    }
+}
+
+impl Sizable for ColorArea {
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
         self
     }
 }
@@ -598,6 +605,13 @@ impl RenderOnce for ColorArea {
             is_focus_visible(&handle_x, window) || is_focus_visible(&handle_y, window);
 
         let theme = cx.fluent();
+        let tier = crate::size::resolve_control_size(self.size, cx);
+        let thumb_edge = Geometry::of(tier).thumb;
+        let (side, margin) = if tier == FluentSize::Small {
+            (SMALL_AREA_SIDE, theme.spacing.vertical.xs)
+        } else {
+            (AREA_SIDE, theme.spacing.vertical.s_nudge)
+        };
         // Fluent puts the thumb at the whole percentage of each axis.
         let x = (color.s.clamp(0., 1.) * 100.).round() / 100.;
         let y = (color.v.clamp(0., 1.) * 100.).round() / 100.;
@@ -704,7 +718,7 @@ impl RenderOnce for ColorArea {
         };
 
         let thumb_look = ThumbLook::of(theme, fluent_hsla(color), None, false, focus_visible);
-        let thumb = thumb_element(part::AREA_THUMB, THUMB + border * 2., thumb_look);
+        let thumb = thumb_element(part::AREA_THUMB, thumb_edge + border * 2., thumb_look);
         // The thumb's place is a share of the box inside the border, as
         // Fluent's `left` and `bottom` are of the area's padding box.
         let travel = div().absolute().inset(border).child(
@@ -716,8 +730,8 @@ impl RenderOnce for ColorArea {
                 .child(
                     thumb
                         .absolute()
-                        .left(-(THUMB / 2. + border))
-                        .top(-(THUMB / 2. + border)),
+                        .left(-(thumb_edge / 2. + border))
+                        .top(-(thumb_edge / 2. + border)),
                 ),
         );
 
@@ -781,12 +795,10 @@ impl RenderOnce for ColorArea {
             .map(crate::row::block_row_keys)
             .relative()
             .flex_none()
-            .w(AREA_SIDE)
-            .h(AREA_SIDE)
-            .min_w(AREA_SIDE)
-            .min_h(AREA_SIDE)
-            // Fluent's `marginBottom: spacingVerticalSNudge`.
-            .mb(theme.spacing.vertical.s_nudge)
+            .size(side)
+            .min_w(side)
+            .min_h(side)
+            .mb(margin)
             .on_key_down(on_key)
             // Fluent's `pointerdown` prevents the default: a press moves the
             // thumb and does not focus the area. Prevented before the
@@ -895,6 +907,7 @@ impl SliderLink {
 /// What a slider draws, by kind and orientation.
 struct RailSlider {
     id: ElementId,
+    size: Option<FluentSize>,
     state: Entity<ColorPickerState>,
     kind: RailKind,
     axis: Axis,
@@ -912,6 +925,7 @@ impl RailSlider {
         Self {
             id,
             state: state.clone(),
+            size: None,
             kind,
             axis: Axis::Horizontal,
             shape: ColorPickerShape::default(),
@@ -1080,7 +1094,9 @@ impl RailSlider {
         };
         let look = ThumbLook::of(theme, fill, inner, focus_visible, false);
         let stroke = look.stroke_width;
-        let half = THUMB / 2. + stroke;
+        // The gradient rail is as thick as the thumb inside its border.
+        let geometry = Geometry::of(crate::size::resolve_control_size(self.size, cx));
+        let half = geometry.thumb / 2. + stroke;
         let thumb = thumb_element(part::THUMB, half * 2., look).absolute();
         let holder = div()
             .absolute()
@@ -1100,8 +1116,8 @@ impl RailSlider {
             .flex_none()
             .cursor_pointer()
             .map(|this| match vertical {
-                true => this.w(RAIL).h_full(),
-                false => this.h(RAIL).w_full(),
+                true => this.w(geometry.thumb).h_full(),
+                false => this.h(geometry.thumb).w_full(),
             })
             .child(indicator)
             .child(holder);
@@ -1125,7 +1141,7 @@ impl RailSlider {
             .child(lane);
 
         // The slider's own box, which the caller's styles size: Fluent's
-        // minimum length, and across it the thumb (vertical) or 32px.
+        // minimum length and the same height as a Slider of this tier.
         let frame = div()
             .id(self.id)
             .test_support()
@@ -1136,12 +1152,15 @@ impl RailSlider {
             .flex()
             .flex_none()
             .map(|this| match vertical {
-                true => this.w(THUMB).h(SLIDER_MIN_HEIGHT).min_h(SLIDER_MIN_HEIGHT),
+                true => this
+                    .w(geometry.thumb)
+                    .h(SLIDER_MIN_HEIGHT)
+                    .min_h(SLIDER_MIN_HEIGHT),
                 false => this
                     .w_full()
                     .min_w(SLIDER_MIN_WIDTH)
-                    .h(SLIDER_CROSS)
-                    .min_h(SLIDER_CROSS),
+                    .h(geometry.cross)
+                    .min_h(geometry.cross),
             })
             .child(control)
             .refine_style(&self.style)
@@ -1248,7 +1267,19 @@ impl AlphaSlider {
 /// The builders the two sliders share.
 macro_rules! rail_slider_builders {
     ($type:ty) => {
+        impl Sizable for $type {
+            fn with_size(mut self, size: FluentSize) -> Self {
+                self.inner.size = Some(size);
+                self
+            }
+        }
+
         impl $type {
+            /// The explicit size, or `None` to follow the application density.
+            pub fn size(&self) -> Option<FluentSize> {
+                self.inner.size
+            }
+
             /// Lays the slider out along `axis`. Horizontal is the default;
             /// a vertical slider's minimum is at the bottom.
             pub fn axis(mut self, axis: Axis) -> Self {
@@ -1488,6 +1519,7 @@ fn rgba8(color: Hsla) -> [u8; 4] {
 #[must_use]
 pub struct ColorPicker {
     id: ElementId,
+    size: Option<FluentSize>,
     state: Entity<ColorPickerState>,
     shape: ColorPickerShape,
     alpha: bool,
@@ -1502,12 +1534,18 @@ impl ColorPicker {
         Self {
             id: id.into(),
             state: state.clone(),
+            size: None,
             shape: ColorPickerShape::default(),
             alpha: true,
             on_change: None,
             children: SmallVec::new(),
             style: StyleRefinement::default(),
         }
+    }
+
+    /// The explicit size, or `None` to follow the application density.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Sets the corners of the picker's own parts: rounded, the default, or
@@ -1552,6 +1590,13 @@ impl ParentElement for ColorPicker {
     }
 }
 
+impl Sizable for ColorPicker {
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for ColorPicker {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -1561,14 +1606,21 @@ impl Styled for ColorPicker {
 impl RenderOnce for ColorPicker {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.fluent();
-        let gap = theme.spacing.vertical.xs;
+        let tier = crate::size::resolve_control_size(self.size, cx);
+        let gap = if tier == FluentSize::Small {
+            theme.spacing.vertical.xxs
+        } else {
+            theme.spacing.vertical.xs
+        };
         let children: SmallVec<[AnyElement; 3]> = if self.children.is_empty() {
             let on_change = self.on_change.clone();
             let with_handler = move |slider: RailSlider| RailSlider {
+                size: Some(tier),
                 on_change: on_change.clone(),
                 ..slider
             };
             let mut area = ColorArea::new(part::AREA, &self.state)
+                .with_size(tier)
                 .with_shape(self.shape)
                 .x_accessibility_label("Saturation")
                 .y_accessibility_label("Brightness");

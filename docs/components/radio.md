@@ -104,6 +104,7 @@ On `RadioGroup`:
 | Choice | `selected_index(impl Into<Option<usize>>)` | Checks the radio at that index, from zero, and unchecks the others; `None` leaves every radio unchecked. A group this is not called on leaves each radio as it was built |
 | Change | `on_change(impl Fn(&usize, &mut Window, &mut App) + 'static)` | Called with the index of the radio that asks to be checked. A radio's own `on_change` runs first |
 | Layout | `with_layout(RadioGroupLayout)` | `Vertical` (default): one radio under another. `Horizontal`: in a row, each label after its circle. `HorizontalStacked`: in a row, each label below its circle |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | Sets the tier for radios without an explicit size. An unset group follows `change_control_size` |
 | Disabled | `disabled(bool)` | Disables every radio of the group |
 | Required | `required(bool)` | Says that the choice has to be made: the group's accessibility description is "Required". Draws nothing; the `*` is the label's of the `Field` the group is in |
 | Name | `accessibility_label(impl Into<SharedString>)` | What the choice is, such as "Density" |
@@ -117,12 +118,15 @@ On `Radio`:
 | Label | `label(impl Into<SharedString>)` | The text beside the circle, which is also the radio's name |
 | Second line | `subtext(impl Into<SharedString>)` | A line under the label in smaller text and the label's colour, which is also the radio's accessibility description. The circle stays beside the first line; below the circle both lines are centred |
 | Label side | `with_label_position(RadioLabelPosition)` | `After` the circle (default), or `Below` it and centred on it |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | Small fits a 16px circle and 12px label in a 24px row. Medium (default) and large use a 16px circle and 14px label in a 32px row |
 | Disabled | `disabled(bool)` | Prevents activation |
 | Name | `accessibility_label(impl Into<SharedString>)` | For a radio with no visible label, or whose label is not its name |
 | Place in the set | `with_position_in_set(position, len)` | The radio's place among `len` radios, from one. A group sets it for the radios it is given |
 | Focus | `track_focus(&FocusHandle)`, `tab_index(isize)`, `tab_stop(bool)` | The last two are for a radio outside a group. Inside one the group decides which radio is its tab stop |
 
-A radio has one size: a 16px circle beside body text. The label is part of
+A radio inherits the group's size, then the application size, unless it
+has its own explicit size. `Radio::size(&radio)` and `RadioGroup::size(&group)`
+return the explicit choice or `None` when unset. The label is part of
 the control, second line included, so a click on it checks the radio. Each
 of the two lines is one line: neither wraps.
 
@@ -166,6 +170,9 @@ the row foreground, including when the control is disabled.
 
 ## Differences from Fluent UI React
 
+The compact tier is a desktop extension. It uses tighter margins and a
+10px second line under the 12px label.
+
 Fluent's `RadioGroup` holds a `value` string and each `Radio` a `value`;
 here the group is told the index of the checked radio and reports an index.
 The uncontrolled `defaultValue` is not built. `layout` is `with_layout`, and
@@ -174,5 +181,5 @@ its `horizontal-stacked` is `RadioGroupLayout::HorizontalStacked`. A radio's
 
 Fluent's label is a slot, and its second line is whatever the application
 puts in it: the story uses a line break and a `Text` of size 200. Here it is
-`subtext`, one line of that size. Fluent's `required` on the group is passed
+`subtext`, one line of that size at the default tier. Fluent's `required` on the group is passed
 to each radio's `<input>`; here the group says it once.

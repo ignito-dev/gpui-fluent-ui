@@ -13,9 +13,10 @@ use fluent_components::{
     DataGrid, DataGridColumn, DataGridSelectionMode, DataGridSize, DataGridState, DatePicker,
     DatePickerState, Dialog, DialogHandle, DocumentTab, DocumentTabs, DocumentTabsState, Drawer,
     DrawerSize, Dropdown, DropdownState, Field, FindBar, FindState, FluentSize, FontPicker,
-    FontPickerState, Icon, InfoLabel, Input, InputState, InteractionTag, Label, ListboxOption,
-    Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Nav, NavItem, Persona, Popover, PresenceBadge,
-    PresenceStatus, ProgressBar, Rating, RatingDisplay, SearchBox, Select, Sizable, Slider,
+    FontPickerState, Hamburger, Icon, InfoLabel, Input, InputState, InteractionTag, Label, List,
+    ListRow, ListState, ListboxOption, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Nav,
+    NavItem, Persona, Popover, PresenceBadge, PresenceStatus, ProgressBar, Radio, RadioGroup,
+    Rating, RatingDisplay, SearchBox, Select, SettingsCard, SettingsExpander, Sizable, Slider,
     SliderState, SpinButton, Spinner, SplitButton, StatusBar, StatusItem, Swatch, SwatchPicker,
     Switch, Tab, TabList, Table, TableCell, TableCellLayout, TableColumn, TableRow,
     TableSelectionType, TableSize, Tag, TagGroup, TagPicker, TagPickerOption, TagPickerSize,
@@ -676,7 +677,7 @@ fn non_following_sizable_controls_ignore_global_control_size(cx: &mut TestAppCon
 
 type BuildControl = fn(&'static str, Option<FluentSize>, &mut Window, &mut App) -> AnyElement;
 
-/// Table-driven check across all 32 allowlisted `Sizable` controls:
+/// Compare the layout of each participating control at all three tiers.
 /// - with the global never set, the unset control lays out identically to an
 ///   explicitly medium control (its own default);
 /// - after `change_control_size(Small)`, it lays out identically to `.small()`;
@@ -772,6 +773,9 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
             let state = window.use_keyed_state(id, cx, FontPickerState::new);
             sized(FontPicker::new(id, &state), tier).into_any_element()
         }),
+        ("Hamburger", |id, tier, _, _| {
+            sized(Hamburger::new(id), tier).into_any_element()
+        }),
         ("InfoLabel", |id, tier, _, _| {
             sized(InfoLabel::new(id, "Name").info("Help text"), tier).into_any_element()
         }),
@@ -784,6 +788,14 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
         }),
         ("Label", |id, tier, _, _| {
             sized(Label::new("Name").with_id(id), tier).into_any_element()
+        }),
+        ("List", |id, tier, window, cx| {
+            let state = window.use_keyed_state(id, cx, |_, cx| {
+                ListState::new(cx).with_rows([ListRow::new("row", "Item")])
+            });
+            sized(List::new(id, &state), tier)
+                .w(px(220.))
+                .into_any_element()
         }),
         ("MenuBar", |id, tier, _, _| {
             sized(
@@ -812,6 +824,16 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
         ("NavigationToggle", |_, tier, _, _| {
             sized(NavigationToggle::new(), tier).into_any_element()
         }),
+        ("Radio", |id, tier, _, _| {
+            sized(Radio::new(id).label("Option"), tier).into_any_element()
+        }),
+        ("RadioGroup", |id, tier, _, _| {
+            sized(
+                RadioGroup::new(id).radio(Radio::new("a").label("Option")),
+                tier,
+            )
+            .into_any_element()
+        }),
         ("SearchBox", |id, tier, window, cx| {
             let state = window.use_keyed_state(id, cx, InputState::new);
             sized(SearchBox::new(&state).id(id), tier).into_any_element()
@@ -822,6 +844,21 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
                 Select::new(id, &state).option(ListboxOption::new("a", "Alpha")),
                 tier,
             )
+            .into_any_element()
+        }),
+        ("SettingsCard", |id, tier, _, _| {
+            sized(SettingsCard::new(id).title("Theme"), tier)
+                .w(px(220.))
+                .into_any_element()
+        }),
+        ("SettingsExpander", |id, tier, _, _| {
+            sized(
+                SettingsExpander::new(id)
+                    .title("Preferences")
+                    .item(SettingsCard::new("pref").title("Theme")),
+                tier,
+            )
+            .w(px(220.))
             .into_any_element()
         }),
         ("Slider", |id, tier, window, cx| {
@@ -901,7 +938,7 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
             .into_any_element()
         }),
     ];
-    assert_eq!(cases.len(), 37);
+    assert_eq!(cases.len(), 43);
 
     let mut mounted = Vec::with_capacity(cases.len());
     for &(name, build) in cases {
@@ -930,8 +967,8 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
             let large = bounds_of(window, "large").size;
             assert_eq!(unset, medium, "{name}: unset default should match medium");
             assert!(
-                small != large,
-                "{name}: small ({small:?}) and large ({large:?}) should differ so the check is non-vacuous"
+                small != medium,
+                "{name}: small ({small:?}) and medium ({medium:?}) should differ"
             );
             (small, medium, large)
         });
@@ -973,7 +1010,7 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
     }
 }
 
-/// Non-`Sizable` composites (Dialog, CommandPalette, Carousel, Calendar) and
+/// Non-`Sizable` composites (Dialog, Carousel, Calendar) and
 /// fixed-size internal controls (Table/DataGrid selection checkboxes,
 /// Breadcrumb overflow trigger) stay pinned at their own design sizes when the
 /// global control size changes.
@@ -1005,15 +1042,6 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
                 .child(Text::new("Body"))
                 .into_any_element(),
         ]
-    });
-
-    let palette_win = mount(cx, TALL_WINDOW, |window, cx| {
-        let state = window.use_keyed_state("palette-state", cx, |window, cx| {
-            let mut s = CommandPaletteState::new(window, cx);
-            s.open(window, cx);
-            s
-        });
-        vec![CommandPalette::new("palette", &state).into_any_element()]
     });
 
     let carousel_win = mount(cx, TALL_WINDOW, |_, _| {
@@ -1074,9 +1102,6 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
         nonmodal_dialog_sz.1.height,
         FluentSize::Medium.control_height()
     );
-    let palette_h = on(cx, palette_win, |w, _| {
-        bounds_of(w, commandpalette::part::QUERY).size.height
-    });
     let carousel_sz = on(cx, carousel_win, |w, _| {
         (
             bounds_of(w, carousel::part::PREV).size,
@@ -1100,7 +1125,6 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
             bounds_of(w, breadcrumb::part::OVERFLOW).size,
         )
     });
-    assert_eq!(palette_h, px(32.));
 
     for tier in [FluentSize::Small, FluentSize::Large] {
         cx.update(|cx| change_control_size(tier, cx));
@@ -1128,14 +1152,6 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
                 bounds_of(w, dialog::part::CLOSE).size,
                 nonmodal_dialog_sz.1,
                 "Titleless non-modal Dialog close button should stay medium at global {tier:?}"
-            );
-        });
-        on(cx, palette_win, |w, cx| {
-            w.render_frame(cx);
-            assert_eq!(
-                bounds_of(w, commandpalette::part::QUERY).size.height,
-                palette_h,
-                "CommandPalette query input should stay medium at global {tier:?}"
             );
         });
         on(cx, carousel_win, |w, cx| {
@@ -1196,11 +1212,24 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
 }
 
 /// Desktop chrome composites (`FindBar`, `MenuBar`, `Menu`, `ContextMenu`,
-/// `DocumentTabs`, `StatusBar`) follow `control_size` at `Small`, map `Large`
+/// `DocumentTabs`, `StatusBar`, `CommandPalette`) follow `control_size` at `Small`, map `Large`
 /// to `Medium`, propagate their resolved size to their child controls/menus,
 /// and respect explicit overrides.
 #[gpui_kit::test]
 fn desktop_chrome_composites_propagate_global_control_size(cx: &mut TestAppContext) {
+    let palette = |cx: &mut TestAppContext, tier| {
+        mount(cx, TALL_WINDOW, move |window, cx| {
+            let state = window.use_keyed_state("palette-state", cx, |window, cx| {
+                let mut s = CommandPaletteState::new(window, cx);
+                s.open(window, cx);
+                s
+            });
+            vec![sized(CommandPalette::new("palette", &state), tier).into_any_element()]
+        })
+    };
+
+    let palette_win = palette(cx, None);
+    let medium_palette = palette(cx, Some(FluentSize::Medium));
     let find_win = mount(cx, TALL_WINDOW, |window, cx| {
         let state = window.use_keyed_state("find-state", cx, |window, cx| {
             let mut s = FindState::new(window, cx);
@@ -1243,6 +1272,19 @@ fn desktop_chrome_composites_propagate_global_control_size(cx: &mut TestAppConte
         (FluentSize::Medium, px(32.)),
     ] {
         cx.update(|cx| change_control_size(tier, cx));
+        for (win, expected) in [(palette_win, expected_h), (medium_palette, px(32.))] {
+            on(cx, win, |w, cx| {
+                w.render_frame(cx);
+                assert_eq!(
+                    bounds_of(w, commandpalette::part::QUERY).size.height,
+                    expected
+                );
+                assert_eq!(
+                    bounds_of(w, commandpalette::part::EMPTY).size.height,
+                    expected + cx.fluent().spacing.vertical.l
+                );
+            });
+        }
         on(cx, find_win, |w, cx| {
             w.render_frame(cx);
             assert_eq!(

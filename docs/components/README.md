@@ -20,6 +20,21 @@ components restyled from GPUI Kit — plus `Icon`, `PoliteStatus` and `TitleBar`
 
 See [localization](../localization.md) for built-in labels and announcements.
 
+## Compact controls
+
+Call `change_control_size(FluentSize::Small, cx)` to switch open windows to
+compact controls. Import `Sizable` to pin an individual control with
+`.small()` or `.medium()`. For a [Field](field.md), set the tier on the field
+so the label and its `.control(...)` match. A custom `.child(...)` takes its
+own size. [Radio groups](radio.md) and [settings expanders](settingscard.md)
+pass their size to items without an explicit size.
+
+Single-line inputs, buttons, checkboxes, radios, colour sliders and tag pickers fit a 24px
+row at normal text scale. Labels can wrap and tag pickers can grow to fit more
+tags. Lists with a caller-specified row height keep that height. The
+[`control_size` API](../../crates/fluent-components/src/size.rs) lists the
+components that follow application density and those with independent sizes.
+
 ## Actions
 
 - [Button](button.md): an action taken with a click, Enter or Space

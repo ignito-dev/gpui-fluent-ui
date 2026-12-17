@@ -51,10 +51,10 @@ const FOCUS_OUTSET_ACROSS: Pixels = px(6.);
 const THUMB_RING: f32 = 0.2;
 
 /// A slider's measured dimensions in one size tier.
-struct Geometry {
+pub(crate) struct Geometry {
     /// The control's height (width, vertical): Fluent's `min-height`.
-    cross: Pixels,
-    thumb: Pixels,
+    pub cross: Pixels,
+    pub thumb: Pixels,
     /// The rail's thickness.
     rail: Pixels,
     /// How far the thumb's centre stays from each end of the rail.
@@ -67,7 +67,7 @@ impl Geometry {
     /// thumb on a 2px rail. The thumb's centre comes no nearer an end of the
     /// rail than the thumb's radius less its ring: 6px and 5px, which is
     /// where the reference puts it at the minimum and the maximum.
-    fn of(size: FluentSize) -> Self {
+    pub fn of(size: FluentSize) -> Self {
         match size {
             FluentSize::Small => Self {
                 cross: px(24.),

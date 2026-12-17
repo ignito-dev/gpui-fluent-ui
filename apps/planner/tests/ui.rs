@@ -1346,6 +1346,12 @@ fn theme_brand_and_density_change_live_and_survive_a_relaunch(cx: &mut TestAppCo
     let (_, _, density, tier) = look(cx, &launched);
     assert_eq!(density, Density::Compact);
     assert_eq!(tier, FluentSize::Small);
+    on(cx, &launched, |window, _| {
+        assert_eq!(
+            window.find("Dark").bounds().size.height,
+            tier.control_height()
+        );
+    });
 
     let file = saved(&home.path);
     assert_eq!(file.settings().theme(), Theme::Dark);
@@ -2682,6 +2688,31 @@ fn the_task_panel_tightens_with_the_compact_density(cx: &mut TestAppContext) {
 
     cx.update(|cx| ActiveDensity::set(Density::Compact, cx));
     settle(cx, &launched);
+    on(cx, &launched, |window, _| {
+        // The tags field, assignee picker and task checkbox share the row height.
+        let height = FluentSize::Small.control_height();
+        assert_eq!(
+            window
+                .within("tags-field")
+                .find(gpui::component::tagpicker::part::TRIGGER)
+                .bounds()
+                .size
+                .height,
+            height
+        );
+        assert_eq!(
+            window.find(panel::id::ASSIGNEE).bounds().size.height,
+            height
+        );
+        assert_eq!(
+            window
+                .find(tasks::row_part(tasks::id::DONE, task))
+                .bounds()
+                .size
+                .height,
+            height
+        );
+    });
     assert_eq!(
         measure(cx, &launched),
         (

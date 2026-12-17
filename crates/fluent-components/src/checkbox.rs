@@ -141,6 +141,11 @@ impl Checkbox {
         }
     }
 
+    /// The explicit size, or `None` to follow [`crate::control_size`].
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
+    }
+
     /// Sets the three-state value.
     pub fn state(mut self, state: CheckboxState) -> Self {
         self.state = state;
@@ -260,8 +265,6 @@ impl Checkbox {
     }
 }
 
-/// Fluent's checkbox has two sizes, medium and large; small is drawn as
-/// medium.
 impl Sizable for Checkbox {
     fn with_size(mut self, size: FluentSize) -> Self {
         self.size = Some(size);
@@ -282,6 +285,7 @@ struct Resolved {
     radius: Pixels,
     stroke: Pixels,
     indicator_margin: Pixels,
+    label_role: TextRole,
     label_padding_y: Pixels,
     label_padding_near: Pixels,
     label_padding_far: Pixels,
@@ -307,8 +311,21 @@ impl Resolved {
             FluentSize::Large => (px(20.), px(16.)),
         };
         let [rest, hover, pressed] = selection::colors(state, disabled, fill, theme);
-        let indicator_margin = theme.spacing.vertical.s;
-        let label_line_height = theme.typography.body_1.line_height;
+        // Small keeps the 16px box and its glyph. Tighter margins and a
+        // caption label fit both inside a 24px row.
+        let (indicator_margin, label_padding_far, label_role) = match size {
+            FluentSize::Small => (
+                theme.spacing.vertical.xs,
+                theme.spacing.horizontal.xs,
+                TextRole::Caption1,
+            ),
+            FluentSize::Medium | FluentSize::Large => (
+                theme.spacing.vertical.s,
+                theme.spacing.horizontal.s,
+                TextRole::Body1,
+            ),
+        };
+        let label_line_height = label_role.token(theme).line_height;
         Self {
             edge,
             glyph_edge,
@@ -318,11 +335,12 @@ impl Resolved {
             // control's height the indicator plus two margins and puts its
             // hit target and focus outline that far outside the visible box.
             indicator_margin,
+            label_role,
             // The label's line is centred on the indicator's, whichever of
             // the two is taller.
             label_padding_y: indicator_margin + (edge - label_line_height) / 2.,
             label_padding_near: theme.spacing.horizontal.xs,
-            label_padding_far: theme.spacing.horizontal.s,
+            label_padding_far,
             rest,
             hover,
             pressed,
@@ -425,7 +443,6 @@ impl RenderOnce for Checkbox {
 
         // The label takes no colour of its own: Fluent moves the whole
         // control's text colour between states, and the root below carries it.
-        // Its type does not change with the size tier; only the indicator does.
         let label_position = self.label_position;
         // The explicit name wins; without one the visible label is the name,
         // as it is for a native checkbox and its `<label>`.
@@ -441,7 +458,7 @@ impl RenderOnce for Checkbox {
             };
             let text = Text::new(label.clone())
                 .presentational(true)
-                .with_role(TextRole::Body1)
+                .with_role(style.label_role)
                 .font_family(font_family.clone())
                 .font_features(font_features.clone());
             // The label gives way when the checkbox is narrower than its
@@ -533,7 +550,8 @@ fn required_label(
     cx: &mut App,
 ) -> impl IntoElement {
     let theme = cx.fluent();
-    let token = TextRole::Body1.token(theme);
+    let role = text.role();
+    let token = role.token(theme);
     let marker_color = crate::row::ink().unwrap_or(if disabled {
         theme.colors.neutral_foreground_disabled
     } else {
@@ -586,7 +604,7 @@ fn required_label(
                 .child(
                     Text::new(marker)
                         .presentational(true)
-                        .with_role(TextRole::Body1)
+                        .with_role(role)
                         .with_color(marker_color)
                         .font_family(theme.font_family.clone())
                         .font_features(theme.font_features.clone()),

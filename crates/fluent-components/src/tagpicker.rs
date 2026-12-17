@@ -42,8 +42,8 @@ use gpui_kit::{
 
 use crate::dropdown::{
     ChangeHandler, DismissHandler, FIELD_MIN_WIDTH, FieldLook, FirstOption, LIST_CONTEXT,
-    LastOption, ListboxOption, Navigation, OptionDescriptor, PickHandler, in_foreground, measure,
-    option_status_id, typed_text,
+    LastOption, ListboxOption, Navigation, OptionDescriptor, OptionMetrics, PickHandler,
+    in_foreground, measure, option_status_id, typed_text,
 };
 use crate::input::InputAppearance;
 use crate::live_status::{PoliteStatusSpec, polite_status_anchor};
@@ -87,11 +87,12 @@ pub mod part {
     }
 }
 
-/// The three sizes Fluent's TagPicker comes in. Its tags are a size of
-/// [`Tag`] each: extra small, small and medium.
+/// Fluent's tag picker sizes and the compact desktop tier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TagPickerSize {
+    /// A 24px field including its strokes, with extra small tags.
+    Small,
     /// A 32px field with extra small tags: the default. With the outline's
     /// two strokes the control is 34px tall; underlined, with no top stroke,
     /// 33px.
@@ -103,13 +104,13 @@ pub enum TagPickerSize {
     ExtraLarge,
 }
 
-/// The three control tiers on the picker's scale: medium and large are the
-/// picker sizes of the same name, and small, which a picker does not have,
-/// is medium. [`TagPickerSize::ExtraLarge`] has no tier and is set by name.
+/// Each control tier maps to the picker size of the same name.
+/// [`TagPickerSize::ExtraLarge`] is set by name only.
 impl From<FluentSize> for TagPickerSize {
     fn from(size: FluentSize) -> Self {
         match size {
-            FluentSize::Small | FluentSize::Medium => Self::Medium,
+            FluentSize::Small => Self::Small,
+            FluentSize::Medium => Self::Medium,
             FluentSize::Large => Self::Large,
         }
     }
@@ -575,6 +576,7 @@ impl Metrics {
         let s = &theme.spacing.horizontal;
         let v = &theme.spacing.vertical;
         let (height, chevron) = match size {
+            TagPickerSize::Small => (FluentSize::Small.control_height(), CHEVRON_MEDIUM),
             TagPickerSize::Medium => (HEIGHT_MEDIUM, CHEVRON_MEDIUM),
             TagPickerSize::Large => (HEIGHT_LARGE, CHEVRON_LARGE),
             TagPickerSize::ExtraLarge => (HEIGHT_EXTRA_LARGE, CHEVRON_EXTRA_LARGE),
@@ -582,7 +584,7 @@ impl Metrics {
         // Fluent states the end padding as the chevron's inset, its size
         // and the space before it.
         let before_chevron = match size {
-            TagPickerSize::Medium | TagPickerSize::Large => s.xxs,
+            TagPickerSize::Small | TagPickerSize::Medium | TagPickerSize::Large => s.xxs,
             TagPickerSize::ExtraLarge => s.s_nudge,
         };
         let base = Self {
@@ -602,6 +604,18 @@ impl Metrics {
             button_text: TextRole::Caption1,
         };
         match size {
+            TagPickerSize::Small => Self {
+                start: s.s,
+                end: s.s_nudge + chevron + before_chevron,
+                chevron_end: s.s_nudge,
+                // A 20px tag with 2px above and below shares the editor's line.
+                group_block: v.xxs,
+                tag_row_gap: v.xxs,
+                button_height: height,
+                button_start: px(0.),
+                button_end: s.xxs,
+                ..base
+            },
             TagPickerSize::Medium => base,
             TagPickerSize::Large => Self {
                 tag: TagSize::Small,
@@ -698,7 +712,7 @@ pub struct TagPicker {
 }
 
 impl TagPicker {
-    /// A medium, outlined picker with no options and nothing chosen, whose
+    /// An outlined picker with no options and nothing chosen, whose
     /// text field, focus and open list are kept in `state`.
     pub fn new(id: impl Into<ElementId>, state: &Entity<TagPickerState>) -> Self {
         Self {
@@ -926,7 +940,14 @@ impl RenderOnce for TagPicker {
             crate::size::resolve_size(self.size, TagPickerSize::default(), TagPickerSize::from, cx);
         let look = FieldLook::new(self.appearance, self.invalid, theme);
         let metrics = Metrics::new(size, theme);
-        let text = TextRole::Body1.token(theme);
+        // The compact row includes the overlay strokes. Its input and any
+        // small secondary action have the full 24px to centre themselves in.
+        let (text_size, top_inset, bottom_inset) = match size {
+            TagPickerSize::Small => (FluentSize::Small, px(0.), px(0.)),
+            _ => (FluentSize::Medium, look.side_stroke(), look.stroke_thin),
+        };
+        let text = text_size.text(theme);
+        let option_metrics = OptionMetrics::new(text_size, theme);
         let button_text = metrics.button_text.token(theme);
         let font_family = theme.font_family.clone();
         let font_features = theme.font_features.clone();
@@ -1435,9 +1456,9 @@ impl RenderOnce for TagPicker {
         // chevron's strip at its top.
         let chevron = div()
             .absolute()
-            .top(look.side_stroke())
+            .top(top_inset)
             .inset_e(look.side_stroke() + metrics.chevron_end, cx)
-            .when(has_action, |aside| aside.bottom(look.stroke_thin))
+            .when(has_action, |aside| aside.bottom(bottom_inset))
             .flex_row_dir(cx)
             .children(action)
             .child(
@@ -1537,6 +1558,7 @@ impl RenderOnce for TagPicker {
         *trigger_hitbox.borrow_mut() = None;
         let list = (open && trigger.is_some() && !shown_walked.is_empty()).then(|| List {
             owner: ElementId::View(self.state.entity_id()),
+            metrics: option_metrics,
             entries: shown_entries,
             selected: self.selected.clone(),
             active: active.clone(),
@@ -1579,10 +1601,10 @@ impl RenderOnce for TagPicker {
             // The least height is the frame's own, strokes and all, as
             // Fluent's `minHeight` on a border box is.
             .min_h(metrics.height)
-            .pt(look.side_stroke())
+            .pt(top_inset)
             .ps(look.side_stroke() + metrics.start, cx)
             .pe(look.side_stroke() + metrics.end + action_width, cx)
-            .pb(look.stroke_thin)
+            .pb(bottom_inset)
             .gap_x(metrics.gap)
             .rounded(look.radius)
             .bg(if disabled {
@@ -1762,6 +1784,7 @@ struct List {
     /// What the options' pointer states are kept under: unique to the
     /// picker.
     owner: ElementId,
+    metrics: OptionMetrics,
     entries: Vec<Entry>,
     selected: Vec<SharedString>,
     active: Option<SharedString>,
@@ -1811,7 +1834,7 @@ impl List {
                         .id(part::GROUP_LABEL)
                         .test_support()
                         .px(theme.spacing.horizontal.s_nudge)
-                        .py(theme.spacing.vertical.s)
+                        .py(self.metrics.group_padding_y)
                         .child(
                             Text::new(group.label.clone())
                                 .presentational(true)
@@ -1943,7 +1966,7 @@ impl List {
                 c.neutral_foreground_1_pressed,
             )
         };
-        let body = &theme.typography.body_1;
+        let body = self.metrics.role.token(theme);
         // An avatar as it was made; or a glyph as large as the text, in a
         // box one line tall.
         let avatar = option.media.as_ref().map(|media| {
@@ -1987,7 +2010,7 @@ impl List {
         // colour: Fluent's `secondaryContent` sets only its type.
         let text = Text::new(option.text.clone())
             .presentational(true)
-            .with_role(TextRole::Body1)
+            .with_role(self.metrics.role)
             .with_tone(TextTone::Inherit);
         let text = match option.secondary_text.clone() {
             None => div().flex_1().min_w_0().child(text),
@@ -2028,8 +2051,8 @@ impl List {
             .flex_row_dir(cx)
             .items_center()
             .gap(theme.spacing.horizontal.xs)
-            .px(theme.spacing.horizontal.s)
-            .py(theme.spacing.vertical.s_nudge)
+            .px(self.metrics.padding_x)
+            .py(self.metrics.padding_y)
             .rounded(theme.radius.medium)
             .text_size(body.size)
             .line_height(body.line_height)

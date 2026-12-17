@@ -1,7 +1,7 @@
 //! The Radio page's examples.
 
 use gpui_fluent_ui::component::layout::{Space, stack};
-use gpui_fluent_ui::component::{Radio, RadioGroup, RadioGroupLayout, Text};
+use gpui_fluent_ui::component::{Radio, RadioGroup, RadioGroupLayout, Sizable as _, Text};
 use gpui_fluent_ui::{App, IntoElement, ParentElement, Window};
 
 pub const SOURCE: &str = include_str!("radio.rs");
@@ -50,10 +50,11 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(Text::new(format!("Delivery: {}", DELIVERY[index].1)).secondary())
 }
 
-/// Arrange short, mutually exclusive options in a horizontal group.
+/// Set the size once on the group for a compact row of choices.
 pub fn horizontal(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let chosen = window.use_keyed_state("radio-example/theme", cx, |_, _| 2usize);
     RadioGroup::new("radio-example/theme-group")
+        .small()
         .accessibility_label("Theme")
         .with_layout(RadioGroupLayout::Horizontal)
         .radios([

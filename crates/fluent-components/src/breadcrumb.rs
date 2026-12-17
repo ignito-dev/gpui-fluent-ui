@@ -724,6 +724,7 @@ impl RenderOnce for Breadcrumb {
                 entry
             });
             let menu = Menu::new(ElementId::from((self.id.clone(), "fluent-breadcrumb-menu")))
+                .with_size(size)
                 .has_icons(has_icons)
                 .trigger(
                     Button::new(part::OVERFLOW)

@@ -259,6 +259,11 @@ impl FontPickerState {
         let options: Vec<&ListboxOption> = options.iter().collect();
         let selected: Vec<SharedString> = self.selected.iter().cloned().collect();
         self.navigation.open_on(&options, &selected, keyboard);
+        self.align_active(&visible);
+    }
+
+    /// Centre the active row using whole rows after opening or resizing.
+    fn align_active(&self, visible: &[SharedString]) {
         if let Some(at) = self
             .navigation
             .active
@@ -589,10 +594,9 @@ impl RenderOnce for FontPicker {
         let mut selection_color = theme.colors.brand_background;
         selection_color.a = 0.4;
         let surface = theme.colors.neutral_background_1;
-        // Dropdown's option: a body1 line with `spacingVerticalSNudge` above
-        // and below it, 2px apart, in a list padded by 4px.
+        let option_metrics = crate::dropdown::OptionMetrics::new(size, theme);
         let list_metrics = ListMetrics {
-            row: theme.typography.body_1.line_height + theme.spacing.vertical.s_nudge * 2.,
+            row: option_metrics.height(theme),
             gap: theme.spacing.vertical.xxs,
             padding: theme.spacing.horizontal.xs,
         };
@@ -620,6 +624,16 @@ impl RenderOnce for FontPicker {
             state.catch_up();
             let visible = state.visible();
             state.reconcile_active(&visible);
+            // The scroll handle retains a pixel offset across frames. Once
+            // the rows change height that offset can hide the active family.
+            if state.navigation.open
+                && state
+                    .sizes
+                    .first()
+                    .is_some_and(|row| row.height != list_metrics.row)
+            {
+                state.align_active(&visible);
+            }
             let sizes = state.sizes(visible.len(), list_metrics.row);
             (write, visible, sizes)
         });
@@ -859,6 +873,7 @@ impl RenderOnce for FontPicker {
         *trigger_hitbox.borrow_mut() = None;
         let list = trigger.filter(|_| open).map(|trigger| {
             let rows = List {
+                metrics: option_metrics,
                 owner: ElementId::View(state.entity_id()),
                 truncate_labels: true,
                 items: Vec::new(),

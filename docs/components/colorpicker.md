@@ -102,6 +102,13 @@ The gallery's **Hex colour** example shows both directions.
 
 ## Variants
 
+The picker and all three parts implement `Sizable`. They follow the application
+density unless explicitly sized. With `.small()` the area is 240px square,
+the horizontal sliders are 24px tall, and the thumbs and gradient rails
+are 16px across before borders. Medium and large use a 300px area, 32px
+sliders and 20px thumbs and rails. The picker passes its size to the parts
+it builds. Custom children take their own sizes.
+
 On `ColorPicker`:
 
 | What | Builder | Values |
@@ -134,7 +141,7 @@ On `ColorSlider` and `AlphaSlider`:
 | Focus | `track_focus(&FocusHandle)`, `tab_index(isize)`, `tab_stop(bool)` | |
 
 Every part is `Styled`: a horizontal slider fills its width by default, and
-the area is 300px square unless styled otherwise. The readers `shape()`,
+the area can be resized with width, height and minimum dimensions. The readers `shape()`,
 `has_alpha()`, `channel()`, `is_transparency()` and `is_vertical()` report
 what the builders set. `colorpicker::part` has the element ids of the
 parts: the thumbs, the rails, the area's two sliders, and the picker's own

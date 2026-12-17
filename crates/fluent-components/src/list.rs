@@ -43,7 +43,9 @@ use crate::row::{
 use crate::rowmenu::RowMenuState;
 use crate::text::named_content;
 use crate::virtual_list::scrollbar_styles;
-use crate::{CheckboxState, ContextMenu, MenuList, ShowContextMenu, Sizable as _, Text, TextRole};
+use crate::{
+    CheckboxState, ContextMenu, FluentSize, MenuList, ShowContextMenu, Sizable, Text, TextRole,
+};
 
 /// The element ids of a list's parts.
 ///
@@ -1237,6 +1239,7 @@ type RowSecondaryClick = Rc<dyn Fn(&RowPress, &mut Window, &mut App)>;
 pub struct List {
     id: ElementId,
     state: Entity<ListState>,
+    size: Option<FluentSize>,
     composite: bool,
     content: Option<ContentRenderer>,
     row_height: Option<Pixels>,
@@ -1258,6 +1261,7 @@ impl List {
         Self {
             id: id.into(),
             state: state.clone(),
+            size: None,
             composite: false,
             content: None,
             row_height: None,
@@ -1272,6 +1276,11 @@ impl List {
             tab_stop: true,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// The explicit size, or `None` to follow the application density.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Says that rows hold controls of their own. Right moves from a row to
@@ -1414,6 +1423,15 @@ impl List {
     }
 }
 
+impl Sizable for List {
+    /// Sizes the default label, selection slot and row menu. Virtualized
+    /// rows retain the height set by the caller. Large draws as medium.
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for List {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -1426,6 +1444,7 @@ type ContextMenuBuilder = Rc<dyn Fn(&ListRow, &mut Window, &mut App) -> MenuList
 #[derive(Clone)]
 struct RowContext {
     state: Entity<ListState>,
+    small: bool,
     composite: bool,
     /// What Tab moves through, in a composite list.
     collection: Option<Collection>,
@@ -1577,8 +1596,8 @@ fn row(
     let row_pointer = Hover::of_part(owner.clone(), row_id.clone(), window);
     let check_pointer = indicator.then(|| Hover::of_part(owner, (row_id, "checkmark"), window));
 
-    // `useListItemStyles` centres the check box in the row and gives its
-    // indicator a 4px margin where a `Checkbox` has 8px.
+    // `useListItemStyles` centres the check box with a 4px margin. Compact
+    // rows halve the margin while retaining the same 16px indicator.
     let checkmark = indicator.then(|| {
         let group = state
             .checkmark_groups
@@ -1594,7 +1613,11 @@ fn row(
             .group(group.clone())
             .flex_none()
             .self_center()
-            .p(CHECKMARK_MARGIN)
+            .p(if context.small {
+                theme.spacing.horizontal.xxs
+            } else {
+                CHECKMARK_MARGIN
+            })
             .when(!row.disabled_selection, |this| this.cursor_pointer())
             .when(row.disabled_selection, |this| this.cursor_default())
             .child(selection_box(
@@ -1643,7 +1666,9 @@ fn row(
             let label = Text::new(row.label.clone())
                 .presentational(true)
                 .with_id(part::LABEL)
-                .with_role(TextRole::Body1);
+                .when(context.small, |label| {
+                    label.with_role(TextRole::Caption1).self_center()
+                });
             // On a filled row the label takes the row's colour in each
             // state, as what a caller draws can.
             if filled {
@@ -1909,8 +1934,10 @@ impl RenderOnce for List {
             self.state.read(cx).show_cursor();
         }
         let collection = mounted.map(|mounted| mounted.collection);
+        let tier = crate::size::resolve_control_size(self.size, cx);
         let context = RowContext {
             state: self.state.clone(),
+            small: tier == FluentSize::Small,
             composite: self.composite,
             collection: collection.clone(),
             on_list,
@@ -2110,7 +2137,7 @@ impl RenderOnce for List {
                 let menu_state = menu_state.clone();
                 let list_state = list_state;
                 ContextMenu::new((row_menu_id, "row-menu"))
-                    .with_size(crate::control_size(cx))
+                    .with_size(tier)
                     .keyboard_bounds(menu_state.read(cx).anchor.clone())
                     .on_open_change(move |open, _, cx| {
                         opens.update(cx, |menu, _| menu.open = *open);
