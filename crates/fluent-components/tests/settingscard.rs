@@ -12,7 +12,10 @@ use std::rc::Rc;
 
 use common::{PaintedBox, bounds_of, mount, on, painted_boxes};
 use fluent_components::settingscard::part;
-use fluent_components::{Button, IconName, SettingsCard, SettingsExpander, Switch};
+use fluent_components::{
+    Button, FluentSize, IconName, SettingsCard, SettingsExpander, Sizable, Switch,
+    change_control_size,
+};
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
@@ -153,6 +156,61 @@ fn a_card_is_68px_at_least(cx: &mut TestAppContext) {
     on(cx, window, |window, _| {
         assert_eq!(bounds_of(window, "short").size.height, px(68.));
     });
+}
+
+#[gpui_kit::test]
+fn compact_settings_share_columns_and_respect_explicit_sizes(cx: &mut TestAppContext) {
+    let window = mount_cards(cx, || {
+        vec![
+            launch_on_signin(false).into_any_element(),
+            SettingsExpander::new("theme")
+                .icon(IconName::DarkTheme)
+                .title("Theme")
+                .control_below(false)
+                .control(Button::new("choose").label("Choose"))
+                .item(SettingsCard::new("follow").title("Follow the system"))
+                .item(SettingsCard::new("accent").medium().title("Accent"))
+                .open(true)
+                .w(px(WIDTH))
+                .into_any_element(),
+            SettingsExpander::new("pinned")
+                .small()
+                .title("Downloads")
+                .item(SettingsCard::new("location").title("Folder"))
+                .open(true)
+                .w(px(WIDTH))
+                .into_any_element(),
+        ]
+    });
+
+    for (tier, header, item, glyph) in [
+        (FluentSize::Small, 48., 40., 16.),
+        (FluentSize::Large, 68., 52., 20.),
+        (FluentSize::Medium, 68., 52., 20.),
+    ] {
+        cx.update(|cx| change_control_size(tier, cx));
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            assert_eq!(bounds_of(window, "launch").size.height, px(header));
+            assert_eq!(part_of(window, "launch", part::ICON).size.width, px(glyph));
+            assert_eq!(
+                part_of(window, "theme", part::HEADER).size.height,
+                px(header)
+            );
+            assert_eq!(bounds_of(window, "follow").size.height, px(item));
+            assert_eq!(bounds_of(window, "accent").size.height, px(52.));
+            let title = window
+                .within("theme")
+                .within(part::HEADER)
+                .find(part::TITLE)
+                .bounds();
+            for id in ["follow", "accent"] {
+                assert_eq!(part_of(window, id, part::TITLE).left(), title.left());
+            }
+            assert_eq!(part_of(window, "pinned", part::HEADER).size.height, px(48.));
+            assert_eq!(bounds_of(window, "location").size.height, px(40.));
+        });
+    }
 }
 
 /// A clickable card is a button with a 16px chevron at its end,

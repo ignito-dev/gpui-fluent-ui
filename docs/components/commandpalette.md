@@ -6,6 +6,14 @@ supplied by the app.
 
 ![Command palette launchers](images/commandpalette.png)
 
+## Sizes
+
+The palette follows `change_control_size`. With `Sizable`, use `.small()` to
+give the query, headings and results 24px rows with 12px text and 16px
+result icons. The empty state is 40px tall. Page Up and Page Down move by
+the number of whole rows that fit. Use `.medium()` to keep the default
+measurements below. Large uses the same measurements as medium.
+
 ## Parts and tokens
 
 | Part | Fluent tokens and dimensions |

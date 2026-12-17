@@ -34,7 +34,8 @@ use gpui_kit::{
 
 use crate::layout::SizeClass;
 use crate::pointer::{Hover, HoverStyle as _};
-use crate::{Icon, IconName, Text, TextRole, focus::is_focus_visible};
+use crate::size::resolve_control_size;
+use crate::{FluentSize, Icon, IconName, Sizable, Text, TextRole, focus::is_focus_visible};
 
 /// The element ids of a settings card's parts, below the card's own id.
 ///
@@ -80,6 +81,7 @@ struct Content {
 
 /// The sizes of a row, from the theme.
 struct Metrics {
+    title: TextRole,
     padding: Pixels,
     padding_y: Pixels,
     glyph: Pixels,
@@ -92,24 +94,38 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(theme: &FluentTheme, item: bool) -> Self {
+    fn new(theme: &FluentTheme, layout: &Layout) -> Self {
         let h = &theme.spacing.horizontal;
         let v = &theme.spacing.vertical;
-        let body = TextRole::Body1.token(theme).line_height;
+        let small = layout.size == FluentSize::Small;
+        let compact_columns = layout.expander_size.unwrap_or(layout.size) == FluentSize::Small;
+        let title = if small {
+            TextRole::Caption1Strong
+        } else {
+            TextRole::Body1
+        };
         let caption = TextRole::Caption1.token(theme).line_height;
-        let padding_y = if item { v.s } else { h.l };
+        let padding_y = match (small, layout.expander_size.is_some()) {
+            (true, true) => v.xs,
+            (false, false) => h.l,
+            _ => v.s,
+        };
         Self {
-            padding: h.l,
+            title,
+            padding: if compact_columns { h.m } else { h.l },
             padding_y,
-            glyph: theme.font_size.base_500,
-            glyph_gap: h.xl,
-            control_gap: h.xxl,
-            stacked_gap: v.m,
+            glyph: if compact_columns {
+                theme.font_size.base_400
+            } else {
+                theme.font_size.base_500
+            },
+            glyph_gap: if compact_columns { h.m } else { h.xl },
+            control_gap: if small { h.l } else { h.xxl },
+            stacked_gap: if small { v.s } else { v.m },
             chevron: theme.font_size.base_400,
-            chevron_gap: h.m,
-            // A title over a description, padded above and below: the
-            // minimum for a card or header (68px) or an item (52px).
-            min_height: padding_y * 2. + body + caption,
+            chevron_gap: if compact_columns { h.s } else { h.m },
+            // Reserve two lines even when the description is absent.
+            min_height: padding_y * 2. + title.token(theme).line_height + caption,
         }
     }
 }
@@ -126,13 +142,16 @@ enum Trailing {
 
 /// How a row is laid out.
 struct Layout {
+    size: FluentSize,
+    /// Items share the header's glyph and chevron columns even if they
+    /// override their own size.
+    expander_size: Option<FluentSize>,
     stacked: bool,
     disabled: bool,
     /// Whether the glyph column is kept even with no glyph: an expander's
     /// items line their text up with a header that has one.
     keep_glyph_column: bool,
     trailing: Trailing,
-    item: bool,
     /// Whether the title and description are left out of the accessibility
     /// tree: an expander's header carries them as its name and description.
     presentational: bool,
@@ -271,7 +290,7 @@ fn leading_parts(
             text.child(
                 Text::new(title)
                     .with_id(part::TITLE)
-                    .with_role(TextRole::Body1)
+                    .with_role(metrics.title)
                     .with_color(foreground)
                     .when(rtl, |this| this.text_right())
                     .presentational(presentational),
@@ -352,7 +371,7 @@ fn row(
     theme: &FluentTheme,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let metrics = Metrics::new(theme, layout.item);
+    let metrics = Metrics::new(theme, &layout);
     // A row with a chevron is pressed as a whole: a clickable card or an
     // expander's header. Under the pointer, pressed too, its text and
     // glyphs take the hover foregrounds, as Card's own content does, which
@@ -386,7 +405,7 @@ fn row(
         // An item without its own chevron leaves the header's chevron
         // column clear so the trailing controls line up.
         .pe(
-            if layout.item && layout.trailing == Trailing::None {
+            if layout.expander_size.is_some() && layout.trailing == Trailing::None {
                 metrics.padding + metrics.chevron_gap + metrics.chevron
             } else {
                 metrics.padding
@@ -475,7 +494,7 @@ fn split_clickable_row(
     theme: &FluentTheme,
     cx: &App,
 ) -> AnyElement {
-    let metrics = Metrics::new(theme, layout.item);
+    let metrics = Metrics::new(theme, &layout);
     let colors = &theme.colors;
     let radius = theme.radius.medium;
     let pointer = layout.hover.clone();
@@ -702,6 +721,7 @@ fn stacked(asked: Option<bool>, window: &Window, cx: &App) -> bool {
 #[derive(IntoElement)]
 #[must_use]
 pub struct SettingsCard {
+    size: Option<FluentSize>,
     focus_handle: Option<FocusHandle>,
     id: ElementId,
     content: Content,
@@ -716,6 +736,7 @@ impl SettingsCard {
     /// A card with nothing in it yet.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
+            size: None,
             focus_handle: None,
             id: id.into(),
             content: Content::default(),
@@ -734,7 +755,12 @@ impl SettingsCard {
         self
     }
 
-    /// The glyph at the start, drawn at 20px.
+    /// The explicit size, or `None` to inherit from the expander or application.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
+    }
+
+    /// The glyph at the start, drawn at 16px in compact columns and 20px otherwise.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.content.icon = Some(icon.into());
         self
@@ -804,6 +830,7 @@ impl SettingsCard {
     /// sitting on the expander's recessed `neutralBackground2` tier.
     fn into_item(
         self,
+        expander_size: FluentSize,
         keep_glyph_column: bool,
         is_last: bool,
         window: &mut Window,
@@ -815,6 +842,8 @@ impl SettingsCard {
         let pointer = hover.clone();
         let hovered = pointer.as_ref().is_some_and(Hover::is_on);
         let layout = Layout {
+            size: self.size.unwrap_or(expander_size),
+            expander_size: Some(expander_size),
             stacked: stacked(self.control_below, window, cx),
             disabled: self.disabled,
             keep_glyph_column,
@@ -823,7 +852,6 @@ impl SettingsCard {
             } else {
                 Trailing::None
             },
-            item: true,
             presentational: clickable && self.accessibility_label.is_some(),
             hover,
         };
@@ -931,6 +959,14 @@ impl SettingsCard {
     }
 }
 
+impl Sizable for SettingsCard {
+    /// Sizes the row's text and spacing. Large draws as medium.
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for SettingsCard {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -945,6 +981,8 @@ impl RenderOnce for SettingsCard {
         let pointer = hover.clone();
         let hovered = pointer.as_ref().is_some_and(Hover::is_on);
         let layout = Layout {
+            size: resolve_control_size(self.size, cx),
+            expander_size: None,
             stacked: stacked(self.control_below, window, cx),
             disabled: self.disabled,
             keep_glyph_column: false,
@@ -953,7 +991,6 @@ impl RenderOnce for SettingsCard {
             } else {
                 Trailing::None
             },
-            item: false,
             presentational: clickable && self.accessibility_label.is_some(),
             hover,
         };
@@ -1161,6 +1198,7 @@ impl RenderOnce for SettingsCard {
 #[derive(IntoElement)]
 #[must_use]
 pub struct SettingsExpander {
+    size: Option<FluentSize>,
     focus_handle: Option<FocusHandle>,
     id: ElementId,
     content: Content,
@@ -1177,6 +1215,7 @@ impl SettingsExpander {
     /// A closed expander with nothing in it yet.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
+            size: None,
             focus_handle: None,
             id: id.into(),
             content: Content::default(),
@@ -1196,7 +1235,12 @@ impl SettingsExpander {
         self
     }
 
-    /// The header's glyph, drawn at 20px.
+    /// The explicit size, or `None` to follow the application density.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
+    }
+
+    /// The header's glyph, drawn at 16px when small and 20px otherwise.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.content.icon = Some(icon.into());
         self
@@ -1285,6 +1329,14 @@ impl SettingsExpander {
     }
 }
 
+impl Sizable for SettingsExpander {
+    /// Sizes the header and its unsized items. Large draws as medium.
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for SettingsExpander {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -1339,12 +1391,14 @@ impl RenderOnce for SettingsExpander {
         let row_hover = hover_state(&self.id, !self.disabled, window);
         let pointer = row_hover.clone();
         let hovered = pointer.as_ref().is_some_and(Hover::is_on);
+        let size = resolve_control_size(self.size, cx);
         let header_layout = Layout {
+            size,
+            expander_size: None,
             stacked,
             disabled: self.disabled,
             keep_glyph_column: false,
             trailing: Trailing::Turned(turn),
-            item: false,
             presentational: true,
             hover: row_hover,
         };
@@ -1474,7 +1528,7 @@ impl RenderOnce for SettingsExpander {
                             .h(line)
                             .bg(line_color),
                     )
-                    .child(item.into_item(keep_glyph_column, is_last, window, cx))
+                    .child(item.into_item(size, keep_glyph_column, is_last, window, cx))
                     .into_any_element()
             })
             .collect();

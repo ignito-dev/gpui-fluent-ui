@@ -2,6 +2,7 @@
 
 use std::{cell::RefCell, rc::Rc};
 
+use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::base::input::{Escape, MoveDown, MoveUp};
 use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
@@ -340,8 +341,10 @@ impl RenderOnce for AutoSuggestBox {
         );
 
         *trigger_hitbox.borrow_mut() = None;
+        let size = crate::size::resolve_control_size(self.size, cx);
         let list = trigger.filter(|_| open).map(|bounds| {
             List {
+                metrics: crate::dropdown::OptionMetrics::new(size, cx.fluent()),
                 owner: ElementId::View(state.entity_id()),
                 truncate_labels: true,
                 items: options.iter().cloned().map(Item::Option).collect(),
@@ -378,7 +381,7 @@ impl RenderOnce for AutoSuggestBox {
             .with_expanded(open)
             .with_appearance(self.appearance)
             .invalid(self.invalid)
-            .when_some(self.size, |field, size| field.with_size(size))
+            .with_size(size)
             .when_some(self.label, |field, label| field.accessibility_label(label))
             .when_some(self.edit, |field, edit| {
                 let input = input.clone();

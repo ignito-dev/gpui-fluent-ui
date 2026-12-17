@@ -211,6 +211,8 @@ impl ComboboxPage {
             .placeholder("Placeholder")
             .multiselect(mode.multiselect())
             .with_size(mode.size().tier)
+            // React's reference specimens use 32px options at every field size.
+            .with_listbox_size(Size::MEDIUM.tier)
             .accessibility_label("Combobox")
             .on_change(Self::on_change(key, cx))
             .w(width(InputAppearance::Outline, mode.size()))

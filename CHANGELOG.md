@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compact sizing now reaches checkboxes, radio groups, tag and colour pickers, lists,
+  settings rows and the command palette. Picker options and overflow menus
+  follow the size of their controls. See [compact controls](docs/components/README.md#compact-controls).
+
 - Planner fits phone viewports down to 320px wide. Task details stay on
   screen, search results stack, and filters and project actions collapse
   to leave room for tasks in portrait and landscape.

@@ -525,8 +525,47 @@ impl Navigation {
     }
 }
 
+/// The 16px choice mark sets the minimum height of a line in an option.
+const OPTION_MARK: Pixels = px(16.);
+
+/// Popup rows follow a compact field. Both larger field tiers use Fluent's
+/// standard option layout. Keep virtual row measurement in sync with painting.
+#[derive(Clone, Copy)]
+pub(crate) struct OptionMetrics {
+    pub role: TextRole,
+    pub padding_x: Pixels,
+    pub padding_y: Pixels,
+    pub group_padding_y: Pixels,
+}
+
+impl OptionMetrics {
+    pub fn new(size: FluentSize, theme: &FluentTheme) -> Self {
+        if size == FluentSize::Small {
+            Self {
+                role: TextRole::Caption1,
+                padding_x: theme.spacing.horizontal.s_nudge,
+                padding_y: theme.spacing.vertical.xs,
+                group_padding_y: theme.spacing.vertical.xs,
+            }
+        } else {
+            Self {
+                role: TextRole::Body1,
+                padding_x: theme.spacing.horizontal.s,
+                padding_y: theme.spacing.vertical.s_nudge,
+                group_padding_y: theme.spacing.vertical.s,
+            }
+        }
+    }
+
+    #[cfg(feature = "fontpicker")]
+    pub fn height(&self, theme: &FluentTheme) -> Pixels {
+        self.role.token(theme).line_height.max(OPTION_MARK) + self.padding_y * 2.
+    }
+}
+
 /// What a list needs to draw itself.
 pub(crate) struct List {
+    pub metrics: OptionMetrics,
     /// What the options' pointer states are kept under: unique to the
     /// control the list belongs to.
     pub owner: ElementId,
@@ -651,7 +690,7 @@ impl List {
                         .id(part::GROUP_LABEL)
                         .test_support()
                         .px(theme.spacing.horizontal.s_nudge)
-                        .py(theme.spacing.vertical.s)
+                        .py(self.metrics.group_padding_y)
                         .child(
                             Text::new(group.label.clone())
                                 .presentational(true)
@@ -773,7 +812,7 @@ impl List {
                 c.neutral_foreground_1_pressed,
             )
         };
-        let edge = px(16.);
+        let edge = OPTION_MARK;
         let check = if self.multiselect {
             // A checkbox: Fluent UI React's `Option` draws its own, not a
             // `Checkbox`, at 16px with a 12px mark.
@@ -871,6 +910,7 @@ impl List {
         let on_pick = self.on_pick.clone();
         let is_open = self.is_open.clone();
         let value = option.value.clone();
+        let text = self.metrics.role.token(theme);
         let row = div()
             .id(ElementId::Name(option.value.clone()))
             .test_support()
@@ -888,11 +928,11 @@ impl List {
             .flex_row_dir(cx)
             .items_center()
             .gap(theme.spacing.horizontal.xs)
-            .px(theme.spacing.horizontal.s)
-            .py(theme.spacing.vertical.s_nudge)
+            .px(self.metrics.padding_x)
+            .py(self.metrics.padding_y)
             .rounded(theme.radius.medium)
-            .text_size(theme.typography.body_1.size)
-            .line_height(theme.typography.body_1.line_height)
+            .text_size(text.size)
+            .line_height(text.line_height)
             .text_color(foreground)
             .hover_on(hovered, |s| {
                 s.bg(c.neutral_background_1_hover)
@@ -916,7 +956,7 @@ impl List {
                 div().flex_1().min_w_0().child(
                     Text::new(option.text.clone())
                         .presentational(true)
-                        .with_role(TextRole::Body1)
+                        .with_role(self.metrics.role)
                         .with_tone(TextTone::Inherit)
                         .when(self.truncate_labels, |text| {
                             text.with_id("option-label").truncate()
@@ -1126,6 +1166,7 @@ pub struct Dropdown {
     clearable: bool,
     appearance: InputAppearance,
     size: Option<FluentSize>,
+    listbox_size: Option<FluentSize>,
     invalid: bool,
     disabled: bool,
     accessibility_label: Option<SharedString>,
@@ -1149,6 +1190,7 @@ impl Dropdown {
             clearable: false,
             appearance: InputAppearance::default(),
             size: None,
+            listbox_size: None,
             invalid: false,
             disabled: false,
             accessibility_label: None,
@@ -1217,6 +1259,13 @@ impl Dropdown {
     /// dropdown.
     pub fn with_min_width(mut self, width: Pixels) -> Self {
         self.min_width = width;
+        self
+    }
+
+    /// Override the option and group row size independently of the field.
+    /// Small uses 24px rows. Medium and large use the standard 32px rows.
+    pub fn with_listbox_size(mut self, size: FluentSize) -> Self {
+        self.listbox_size = Some(size);
         self
     }
 
@@ -1534,6 +1583,7 @@ impl RenderOnce for Dropdown {
         };
         *trigger_hitbox.borrow_mut() = None;
         let list = (open && trigger.is_some()).then(|| List {
+            metrics: OptionMetrics::new(self.listbox_size.unwrap_or(size), cx.fluent()),
             owner: ElementId::View(state.entity_id()),
             truncate_labels: false,
             items: self.items.clone(),

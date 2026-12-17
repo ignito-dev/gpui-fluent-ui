@@ -15,7 +15,8 @@ WinUI's models are the Windows Community Toolkit's
 and [`SettingsExpander`](https://github.com/CommunityToolkit/Windows/blob/432b639f10efa455c11fcc58a093fc643ff226c2/components/SettingsControls/src/SettingsExpander/SettingsExpander.xaml#L15-L41).
 Surfaces use strokes
 rather than drop shadows per Fluent 2's Windows elevation guidance. Every
-number below is asserted by `crates/fluent-components/tests/settingscard.rs`.
+number in the table describes the default size and is asserted by
+`crates/fluent-components/tests/settingscard.rs`.
 
 | part | state | token | px |
 | --- | --- | --- | --- |
@@ -111,6 +112,7 @@ impl Render for Settings {
 
 | What | Builder | Values |
 | --- | --- | --- |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | Small sets a minimum height of 48px for cards and headers and 40px for items. Medium (default) and large use 68px and 52px |
 | Focus | `track_focus(&FocusHandle)` | Targets a clickable card or expander header |
 | Glyph, title, description | `icon(impl Into<Icon>)`, `title(…)`, `description(…)` | each optional; the text wraps |
 | The control | `control(impl IntoElement)` | at the end; give it the title as its accessibility label |
@@ -121,6 +123,12 @@ impl Render for Settings {
 | An expander's settings | `SettingsExpander::item(SettingsCard)`, `items(…)` | drawn as its rows, a line between each two |
 | Open, held by the application | `SettingsExpander::open(bool)`, `on_open_change(Fn(&bool, …))` | |
 | Open, kept by the expander | `SettingsExpander::default_open(bool)` | closed by default |
+
+Both follow `change_control_size` unless given an explicit size, which
+`size()` returns. Small uses a semibold 12px title over a 12px description,
+a 16px glyph and 12px side padding. An expander's items inherit its size.
+An item can override that size and still line up with the header's glyph
+and chevron columns. Controls passed to `control` keep their own sizing.
 
 Both are `Styled`. Readers: `is_clickable()`, `is_disabled()`; on an
 expander `len()`, `is_empty()`, `is_disabled()`. Under a right-to-left layout

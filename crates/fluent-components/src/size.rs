@@ -106,14 +106,16 @@ impl Global for ControlSize {}
 /// These controls map the application density through [`Sizable`] when enabled:
 ///
 /// - Buttons and commands: `Button`, `CompoundButton`, `SplitButton`, `Toolbar`,
-///   `ToolbarButton`, `Menu`, `MenuList`, `ContextMenu`, `MenuBar`.
+///   `ToolbarButton`, `Menu`, `MenuList`, `ContextMenu`, `MenuBar`, `CommandPalette`.
 /// - Inputs: `Input`, `Textarea`, `SearchBox`, `SpinButton`, `Dropdown`, `Select`,
 ///   `Combobox`, `AutoSuggestBox`, `TimePicker`, `DatePicker`, `FontPicker`,
-///   `TagPicker`, `Checkbox`, `Switch`, `Slider`.
-/// - Navigation and collections: `TabList`, `Tree`, `Table`, `DataGrid`, `Nav`,
-///   `NavigationToggle`, `Breadcrumb`, `Accordion`.
+///   `TagPicker`, `Checkbox`, `Radio`, `RadioGroup`, `Switch`, `Slider`,
+///   `ColorPicker`, `ColorArea`, `ColorSlider`, `AlphaSlider`.
+/// - Navigation and collections: `TabList`, `Tree`, `List`, `Table`, `DataGrid`, `Nav`,
+///   `Hamburger`, `NavigationToggle`, `Breadcrumb`, `Accordion`.
 /// - Labels and tags: `Field`, `Label`, `InfoLabel`, `Tag`, `InteractionTag`, `TagGroup`.
-/// - Desktop controls: `DocumentTabs`, `FindBar`, `StatusBar`.
+/// - Desktop controls: `DocumentTabs`, `FindBar`, `StatusBar`, `SettingsCard`,
+///   `SettingsExpander`.
 ///
 /// `Drawer` follows the density for spacing and keeps its own extent.
 /// `Avatar`, `AvatarGroup`, `Persona`, `Badge`, `CounterBadge`, `PresenceBadge`,

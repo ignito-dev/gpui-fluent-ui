@@ -1185,3 +1185,49 @@ fn opening_and_closing_under_a11y_claims_focus_once(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 }
+
+#[gpui_kit::test]
+fn open_options_and_group_headings_follow_the_field_tier(cx: &mut TestAppContext) {
+    use fluent_components::{FluentSize, Sizable as _, change_control_size};
+
+    for pinned in [false, true] {
+        let mounted = mount_dropdown(
+            cx,
+            &[],
+            move |dropdown| {
+                if pinned { dropdown.medium() } else { dropdown }
+            },
+        );
+        on(cx, mounted.window, |window, cx| {
+            window.click(part::BUTTON, cx);
+            for tier in [FluentSize::Small, FluentSize::Medium] {
+                change_control_size(tier, cx);
+                window.render_frame(cx);
+                let expected = if pinned {
+                    px(32.)
+                } else {
+                    tier.control_height()
+                };
+                for id in [part::TRIGGER, "apple", part::GROUP_LABEL, "leek"] {
+                    assert_eq!(window.find(id).bounds().size.height, expected, "{id}");
+                }
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_compact_field_can_keep_standard_option_rows(cx: &mut TestAppContext) {
+    use fluent_components::{FluentSize, Sizable as _};
+
+    let mounted = mount_dropdown(cx, &[], |dropdown| {
+        dropdown.small().with_listbox_size(FluentSize::Medium)
+    });
+    on(cx, mounted.window, |window, cx| {
+        window.click(part::BUTTON, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(part::TRIGGER).bounds().size.height, px(24.));
+        assert_eq!(window.find("apple").bounds().size.height, px(32.));
+        assert_eq!(window.find(part::GROUP_LABEL).bounds().size.height, px(32.));
+    });
+}

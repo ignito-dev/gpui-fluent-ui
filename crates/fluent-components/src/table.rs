@@ -1383,6 +1383,7 @@ impl Table {
             };
             let control = match kind {
                 TableSelectionType::Radio => Radio::new(part::SELECT)
+                    .medium()
                     .checked(selected)
                     .accessibility_label(label)
                     .on_change(move |_, window, cx| report(window, cx))

@@ -236,7 +236,9 @@ the filled navigation glyph, named "Navigation" unless `accessibility_label`
 or `tooltip(label)` names it otherwise (the second also shows the name as a
 tooltip, as the stories do). `expanded(bool)` says whether the pane it opens
 is open, for a hamburger outside the pane, and `on_click` says what it does.
-It is `Styled`.
+It is `Styled` and `Sizable`. Use `.small()` for a 24px square button with
+the same 20px glyph. An unsized hamburger follows the application density,
+including when passed as a custom header.
 
 An item, a sub-item, a category and an action take `icon(impl Into<Icon>)`,
 a bundled glyph painted in the row's colour, 20px as Fluent's nav icons are; `icon_element(impl

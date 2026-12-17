@@ -102,18 +102,15 @@ pub fn label_position(window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
 }
 
-/// Compare the default medium checkbox with a large one.
+/// Compare all three sizes, including a compact 24px row.
 pub fn sizes(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let small = window.use_keyed_state("checkbox-example/small", cx, |_, _| true);
     let medium = window.use_keyed_state("checkbox-example/medium", cx, |_, _| true);
     let large = window.use_keyed_state("checkbox-example/large", cx, |_, _| true);
     row(Space::S)
         .flex_wrap()
-        .child(checkbox(
-            "checkbox-example/medium-box",
-            "Medium",
-            medium,
-            cx,
-        ))
+        .child(checkbox("checkbox-example/small-box", "Small", small, cx).small())
+        .child(checkbox("checkbox-example/medium-box", "Medium", medium, cx).medium())
         .child(checkbox("checkbox-example/large-box", "Large", large, cx).large())
 }
 

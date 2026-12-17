@@ -42,7 +42,8 @@ popup surface and rows.
 ## Variants
 
 Use `with_appearance` for the input surface and `invalid(true)` for a failed
-validation. An explicit size overrides the application density.
+validation. An explicit size overrides the application density. Small fields open
+24px suggestion rows with caption text. Other sizes use 32px rows.
 
 ## Events
 

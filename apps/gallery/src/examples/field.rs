@@ -71,7 +71,8 @@ pub fn horizontal(window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
 }
 
-/// Give the checkbox its own label and use a small input for the discount code.
+/// Size a field and its input together. A custom child such as a checkbox
+/// takes its own size.
 pub fn other_controls(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let agreed = window.use_keyed_state("field-example/agreed", cx, |_, _| false);
     let code = window.use_keyed_state("field-example/code", cx, |window, cx| {
@@ -84,10 +85,12 @@ pub fn other_controls(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(
             // Wrap the checkbox in a row to keep its hit area close to its label.
             Field::new("field-example/terms-field", "Terms")
+                .small()
                 .required(true)
                 .child(
                     row(Space::None).child(
                         Checkbox::new("field-example/terms")
+                            .small()
                             .label("I have read the terms of sale")
                             .checked(checked)
                             .on_change(move |state: &CheckboxState, _, cx| {
@@ -102,7 +105,8 @@ pub fn other_controls(window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
         .child(
             Field::new("field-example/code-field", "Discount code")
-                .control(Input::new(&code).small())
+                .small()
+                .control(Input::new(&code))
                 .w(FIELD_WIDTH)
                 .max_w_full(),
         )

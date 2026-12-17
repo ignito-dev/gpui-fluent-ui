@@ -981,3 +981,26 @@ fn the_palette_uses_the_app_catalogue_for_names_and_live_messages(cx: &mut TestA
         "3 sur 3 • Alphabetically first"
     );
 }
+
+#[gpui_kit::test]
+fn compact_palette_pages_by_the_visible_row_count(cx: &mut TestAppContext) {
+    let group = (0..40).fold(PaletteGroup::new("Files"), |group, i| {
+        group.item(PaletteItem::new(format!("row-{i}"), format!("File {i}")))
+    });
+    let stage = stage(cx, size(px(500.), px(400.)), [group]);
+    on(cx, stage.window, |window, cx| {
+        fluent_components::change_control_size(fluent_components::FluentSize::Small, cx);
+        window.render_frame(cx);
+        let heading = window
+            .within(part::RESULTS)
+            .find((part::HEADING, 0usize))
+            .bounds();
+        assert_eq!(heading.size.height, px(24.));
+        assert_eq!(bounds_of(window, "row-0").size.height, px(24.));
+        assert_eq!(bounds_of(window, part::QUERY).size.height, px(24.));
+        key(window, "pagedown", cx);
+        assert_eq!(window.find("row-8").selected(), Some(true));
+        key(window, "pageup", cx);
+        assert_eq!(window.find("row-0").selected(), Some(true));
+    });
+}

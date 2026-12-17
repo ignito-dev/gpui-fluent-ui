@@ -2274,6 +2274,10 @@ impl RenderOnce for TagGroup {
                 })
             });
             Menu::new(OVERFLOW_MENU)
+                .with_size(match size {
+                    TagSize::ExtraSmall | TagSize::Small => FluentSize::Small,
+                    TagSize::Medium => FluentSize::Medium,
+                })
                 .trigger(trigger)
                 .entries(items)
                 .into_any_element()

@@ -10,7 +10,8 @@ use std::{
 
 use common::{SMALL_WINDOW, announced, announced_node, bounds_of, mount, on, reference};
 use fluent_components::{
-    Checkbox, Field, Radio, RadioGroup, RadioGroupLayout, RadioLabelPosition, radio::part,
+    Checkbox, Field, FluentSize, Radio, RadioGroup, RadioGroupLayout, RadioLabelPosition,
+    Sizable as _, change_control_size, radio::part,
 };
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
@@ -604,6 +605,81 @@ fn mount_positions(cx: &mut TestAppContext, is_checked: bool) -> AnyWindowHandle
                 .into_any_element(),
         ]
     })
+}
+
+#[gpui_kit::test]
+fn radio_size_prefers_explicit_then_group_then_application(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Radio::new("standalone").label("Daily").into_any_element(),
+            RadioGroup::new("inherited")
+                .radio(Radio::new("unset").label("Daily"))
+                .radio(Radio::new("fixed").medium().label("Weekly"))
+                .into_any_element(),
+            RadioGroup::new("compact")
+                .small()
+                .radio(Radio::new("small").label("Daily"))
+                .radio(Radio::new("override").medium().label("Weekly"))
+                .into_any_element(),
+        ]
+    });
+    for (size, height) in [
+        (FluentSize::Small, px(24.)),
+        (FluentSize::Large, px(32.)),
+        (FluentSize::Medium, px(32.)),
+    ] {
+        cx.update(|cx| change_control_size(size, cx));
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            for id in ["standalone", "unset"] {
+                assert_eq!(bounds_of(window, id).size.height, height);
+            }
+            for id in ["fixed", "override"] {
+                assert_eq!(bounds_of(window, id).size.height, px(32.));
+            }
+            assert_eq!(bounds_of(window, "small").size.height, px(24.));
+            assert_eq!(
+                window
+                    .within("small")
+                    .find(part::LABEL)
+                    .bounds()
+                    .size
+                    .height,
+                px(16.)
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn compact_radio_keeps_both_lines_inside_the_click_target(cx: &mut TestAppContext) {
+    for position in [RadioLabelPosition::After, RadioLabelPosition::Below] {
+        let mounted = mount_radio(cx, false, Owner::Applies, move |radio| {
+            radio
+                .small()
+                .with_label_position(position)
+                .subtext("Fits more rows")
+        });
+        on(cx, mounted.window, |window, cx| {
+            let root = bounds_of(window, "radio");
+            let indicator = window.within("radio").find(part::INDICATOR).bounds();
+            let label = window.within("radio").find(part::LABEL).bounds();
+            let subtext = window.within("radio").find(part::SUBTEXT).bounds();
+            assert_eq!(indicator.size.height, px(16.));
+            assert_eq!(label.size.height, px(32.));
+            assert!(subtext.top() >= label.top() + px(16.));
+            assert!(subtext.bottom() <= label.bottom() && label.bottom() <= root.bottom());
+            match position {
+                RadioLabelPosition::After => {
+                    assert_eq!(root.size.height, px(40.));
+                    assert_eq!(indicator.top(), label.top());
+                }
+                RadioLabelPosition::Below => assert!(label.top() > indicator.bottom()),
+            }
+            window.click_at("radio", subtext.center() - root.origin, cx);
+        });
+        assert_eq!(*mounted.requests.borrow(), [true]);
+    }
 }
 
 #[gpui_kit::test]

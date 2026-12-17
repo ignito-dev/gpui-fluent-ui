@@ -435,7 +435,7 @@ impl Render for FieldPage {
         .examples([
             example!(lead, field::lead(window, cx)),
             example!("Label beside the control", field::horizontal(window, cx)),
-            example!("Other controls", field::other_controls(window, cx)),
+            example!("Compact controls", field::other_controls(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, groups).into_any_element()
     }

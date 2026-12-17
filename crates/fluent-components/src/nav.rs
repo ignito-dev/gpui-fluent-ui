@@ -699,6 +699,7 @@ impl NavAppItem {
 #[derive(IntoElement)]
 #[must_use]
 pub struct Hamburger {
+    size: Option<FluentSize>,
     id: ElementId,
     label: SharedString,
     tooltip: bool,
@@ -714,12 +715,18 @@ impl Hamburger {
         Self {
             id: id.into(),
             label: "Navigation".into(),
+            size: None,
             tooltip: false,
             expanded: None,
             on_click: None,
             focus_handle: None,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// The explicit tier, or `None` to follow the application density.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Sets the name exposed to accessibility clients.
@@ -758,6 +765,13 @@ impl Hamburger {
     }
 }
 
+impl Sizable for Hamburger {
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for Hamburger {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -790,7 +804,13 @@ impl RenderOnce for Hamburger {
             c.transparent_background_hover,
             c.transparent_background_pressed,
         );
-        let radius = theme.radius.medium;
+        let (width, padding, radius) = match crate::size::resolve_control_size(self.size, cx) {
+            FluentSize::Small => {
+                let width = FluentSize::Small.control_height();
+                (width, (width - ICON_BOX) / 2., theme.radius.small)
+            }
+            _ => (HAMBURGER_WIDTH, HAMBURGER_PADDING, theme.radius.medium),
+        };
         // A button's focus indicator, inside its box. The hamburger has no
         // border, so the ring is the inset stroke alone; the transparent
         // stroke's outline around it shows only in high contrast.
@@ -816,8 +836,8 @@ impl RenderOnce for Hamburger {
             .flex_none()
             .items_center()
             .justify_center()
-            .w(HAMBURGER_WIDTH)
-            .p(HAMBURGER_PADDING)
+            .w(width)
+            .p(padding)
             .rounded(radius)
             .cursor_pointer()
             .active(move |style| style.bg(fill_pressed))
@@ -1660,6 +1680,7 @@ fn split_row(
         )
         .with_relationship(TooltipRelationship::Label);
         let menu = Menu::new(ElementId::NamedChild(id.into(), "menu".into()))
+            .with_size(metrics.size)
             .trigger_with_tooltip(button, tooltip)
             .list(list);
         place(part::MENU, false, menu.into_any_element())

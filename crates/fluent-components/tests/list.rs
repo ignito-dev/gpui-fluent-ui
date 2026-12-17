@@ -16,9 +16,9 @@ use common::{
     painted_boxes_within, said,
 };
 use fluent_components::{
-    Button, ContextMenu, Dialog, Input, List, ListAppearance, ListEvent, ListRow,
-    ListSelectionMode, ListState, MenuItem, MenuList, RowActivationSource, ScrollbarMode, Text,
-    list::part, menu::part as menu_part,
+    Button, ContextMenu, Dialog, FluentSize, Input, List, ListAppearance, ListEvent, ListRow,
+    ListSelectionMode, ListState, MenuItem, MenuList, RowActivationSource, ScrollbarMode, Sizable,
+    Text, change_control_size, list::part, menu::part as menu_part,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use gpui_kit::base::{DialogHandle, TestSupportExt as _, input::InputState};
@@ -687,6 +687,66 @@ fn a_row_is_as_the_reference_measured_it(cx: &mut TestAppContext) {
                 assert_eq!(found.origin - list.origin, expected.origin, "{case} {name}");
                 assert_eq!(found.size, expected.size, "{case} {name}");
             }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn compact_list_sizes_the_label_and_selection_slot_but_keeps_fixed_rows(cx: &mut TestAppContext) {
+    let selectable = cx.new(|cx| {
+        ListState::new(cx)
+            .with_selection_mode(ListSelectionMode::Multiselect)
+            .with_rows([ListRow::new("notes", "Notes")])
+    });
+    let plain = cx.new(|cx| ListState::new(cx).with_rows([ListRow::new("plain", "Plain")]));
+    let pinned = cx.new(|cx| ListState::new(cx).with_rows([ListRow::new("pinned", "Pinned")]));
+    let fixed = cx.new(|cx| ListState::new(cx).with_rows([ListRow::new("fixed", "Fixed")]));
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            List::new("documents", &selectable)
+                .w(px(220.))
+                .into_any_element(),
+            List::new("labels", &plain).w(px(220.)).into_any_element(),
+            List::new("dense", &pinned)
+                .small()
+                .w(px(220.))
+                .into_any_element(),
+            List::new("viewport", &fixed)
+                .virtualized(px(36.))
+                .h(px(80.))
+                .w(px(220.))
+                .into_any_element(),
+        ]
+    });
+
+    for (tier, row_height, label_height) in [
+        (FluentSize::Small, 20., 16.),
+        (FluentSize::Large, 24., 20.),
+        (FluentSize::Medium, 24., 20.),
+    ] {
+        cx.update(|cx| change_control_size(tier, cx));
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            let row = bounds_of(window, "notes");
+            assert_eq!(row.size.height, px(row_height));
+            assert_eq!(
+                window
+                    .within("notes")
+                    .find(part::CHECKMARK)
+                    .bounds()
+                    .size
+                    .width,
+                px(row_height)
+            );
+            assert_eq!(bounds_of(window, "plain").size.height, px(label_height));
+            assert_eq!(bounds_of(window, "pinned").size.height, px(16.));
+            assert_eq!(bounds_of(window, "fixed").size.height, px(36.));
+            if tier == FluentSize::Small {
+                let label = window.within("notes").find(part::LABEL).bounds();
+                assert_eq!(label.center().y, row.center().y);
+                window.within("notes").click(part::INDICATOR, cx);
+            }
+            assert_eq!(window.find("notes").selected(), Some(true));
         });
     }
 }

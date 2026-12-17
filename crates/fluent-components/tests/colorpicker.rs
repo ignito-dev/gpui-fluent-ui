@@ -422,3 +422,41 @@ fn a_picker_holds_an_area_a_hue_and_an_alpha_slider(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui_kit::test]
+fn compact_picker_sizes_the_area_and_rails_together(cx: &mut TestAppContext) {
+    use fluent_components::{FluentSize, Sizable as _, change_control_size};
+
+    let state = new_state(cx, AREA);
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            ColorPicker::new("picker", &state).into_any_element(),
+            ColorSlider::new("fixed", &state)
+                .medium()
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        for (size, side, rail) in [
+            (FluentSize::Small, px(240.), px(16.)),
+            (FluentSize::Medium, px(300.), px(20.)),
+        ] {
+            change_control_size(size, cx);
+            window.render_frame(cx);
+            let area = bounds_of(window, part::AREA);
+            assert_eq!(area.size, gpui_kit::size(side, side));
+            let thumb = bounds_of(window, part::AREA_THUMB);
+            assert_eq!(thumb.center(), area.center());
+            assert_eq!(thumb.size.width, rail + px(2.));
+            // The alpha gradient has a 1px stroke outside the rail.
+            for (id, thickness) in [(part::HUE, rail), (part::ALPHA, rail + px(2.))] {
+                assert_eq!(bounds_of(window, id).size.height, size.control_height());
+                assert_eq!(
+                    window.within(id).find(part::RAIL).bounds().size.height,
+                    thickness
+                );
+            }
+            assert_eq!(bounds_of(window, "fixed").size.height, px(32.));
+        }
+    });
+}

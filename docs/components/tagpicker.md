@@ -6,7 +6,7 @@ to choose several items from a long list, such as the people on a task. For
 one item from a list, use a `Dropdown` or a `Combobox`; for tags that are
 only shown or removed, a `TagGroup`.
 
-![Outlined tag pickers at each size, holding two tags, in each state](images/tagpicker.png)
+![Outlined tag pickers at the three Fluent UI React sizes, holding two tags, in each state](images/tagpicker.png)
 
 ## Usage
 
@@ -126,7 +126,7 @@ It is the application's: the picker does not disable it with itself.
 | Options | `option(TagPickerOption)`, `options(..)`, `group(TagPickerOptionGroup)` | `TagPickerOption::new(value, text)`: `value` is its key, which the selection names it by, and `text` its label in the list and on its tag. `icon(IconName)` puts a glyph before its text in the list; `media(impl Fn() -> Avatar)` an avatar instead, in the list as made and on the option's tag at the tag's size; `secondary_text(..)` a smaller second line under its text in the list; and `disabled(bool)` shows it without letting it be chosen. `TagPickerOptionGroup::new(label)` holds options under a label, added with `option` or `options`. A group that is not the list's last entry ends in a line across the list; the last has none |
 | Selection | `selected_values(impl IntoIterator<Item = impl Into<SharedString>>)` | The values of the chosen options, in the order their tags stand |
 | Change | `on_change(impl Fn(&[SharedString], &mut Window, &mut App) + 'static)` | The selection the picker would like next: with an option chosen, or with a tag removed |
-| Size | `with_tag_picker_size(TagPickerSize)`, or `small()`, `medium()`, `large()` (`Sizable`) | `Medium` (default): a 32px field with extra small tags. `Large`: 40px with small tags. `ExtraLarge`: 44px with medium tags, set by name only. The frame's strokes add to the field: an outlined picker is 34, 42 or 46px tall, an underlined one, with no top stroke, a pixel less. Pickers have no small: `small()` is medium |
+| Size | `with_tag_picker_size(TagPickerSize)`, or `small()`, `medium()`, `large()` (`Sizable`) | `Small` is 24px tall including the strokes, with extra small tags. Outlined pickers are 34px tall at `Medium` (default) with extra small tags, 42px at `Large` with small tags and 46px at `ExtraLarge` with medium tags. Underlined pickers at these three sizes are a pixel shorter. Set `ExtraLarge` by name only |
 | Appearance | `with_appearance(InputAppearance)` | `Outline` (default), `Underline`, `FilledDarker`, `FilledLighter`: the field's frame, as an `Input`'s. `FilledLighter` has Background 1's fill (`neutral_background_1`) and is for a surface that is not: Fluent shows it on Background 3 (`neutral_background_3`), and `FilledDarker` on Background 1 |
 | Select only | `select_only(bool)` | A button in the text field's place: the list is opened and walked, and nothing is typed |
 | Placeholder | `placeholder(impl Into<SharedString>)` | What the empty text field shows, or what the select-only button says |
@@ -216,6 +216,12 @@ either direction, while an unstyled LTR disabled field keeps its intrinsic text
 width.
 
 ## Differences from Fluent UI React
+
+The compact desktop size aligns with a small `Input`. Use `small()` or
+`TagPickerSize::Small` to set it explicitly. An unsized picker follows
+`change_control_size(FluentSize::Small, cx)`. Its editor and options use
+12px text and its tags are 20px tall. Options with avatars or a second
+line grow to fit their content.
 
 Fluent's `TagPickerControl`, `TagPickerGroup`, `TagPickerInput`,
 `TagPickerButton` and `TagPickerList` are one `TagPicker`: the tags are drawn

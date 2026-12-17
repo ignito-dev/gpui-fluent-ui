@@ -2799,6 +2799,7 @@ impl Frame {
             let frame = self.clone();
             let control = match self.selection_mode {
                 DataGridSelectionMode::Single => Radio::new(part::SELECT)
+                    .medium()
                     .checked(selected)
                     .track_focus(&handle)
                     .tab_stop(!self.navigable())

@@ -20,8 +20,9 @@ use fluent_assets::IconName;
 use fluent_components::menu::part as menu_part;
 use fluent_components::tagpicker::part;
 use fluent_components::{
-    Avatar, AvatarShape, Button, ContextMenu, InputAppearance, MenuItem, MenuList, TagPicker,
-    TagPickerOption, TagPickerOptionGroup, TagPickerSize, TagPickerState,
+    Avatar, AvatarShape, Button, ContextMenu, FluentSize, InputAppearance, MenuItem, MenuList,
+    Sizable as _, TagPicker, TagPickerOption, TagPickerOptionGroup, TagPickerSize, TagPickerState,
+    change_control_size,
 };
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
@@ -676,22 +677,93 @@ fn a_picker_is_as_tall_as_the_reference_measured(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn tags_that_do_not_fit_one_line_take_another_and_the_control_grows(cx: &mut TestAppContext) {
-    let mounted = mount_picker(cx, &["alex", "sam", "robin"], |picker| {
-        picker.with_min_width(px(200.)).w(px(200.))
-    });
+fn small_pickers_fit_the_control_row_with_tags_and_an_action(cx: &mut TestAppContext) {
+    for select_only in [false, true] {
+        let clicks = Rc::new(Cell::new(0));
+        let mounted = mount_picker(cx, &["alex"], {
+            let clicks = clicks.clone();
+            move |picker| with_action(picker.select_only(select_only), clicks.clone())
+        });
+        cx.update(|cx| change_control_size(FluentSize::Small, cx));
+        on(cx, mounted.window, |window, cx| {
+            // The secondary action reports its new width on the first frame.
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let trigger = window.find(part::TRIGGER).bounds();
+            let tag = window.find(part::tag("alex")).bounds();
+            let field = window
+                .find(if select_only {
+                    part::BUTTON
+                } else {
+                    part::INPUT
+                })
+                .bounds();
+            let clear = window.find("clear").bounds();
+            assert_eq!(trigger.size.height, px(24.));
+            assert_eq!(tag.size.height, px(20.));
+            assert_eq!(tag.center().y, trigger.center().y);
+            assert_eq!(clear.size.height, trigger.size.height);
+            assert!(tag.right() <= field.left() && field.right() <= clear.left());
+            window.click("clear", cx);
+            window.render_frame(cx);
+            assert_eq!(clicks.get(), 1);
+            assert!(!is_open(&mounted, cx));
+            window.click(part::EXPAND_ICON, cx);
+            window.render_frame(cx);
+            assert_eq!(window.find(part::GROUP_LABEL).bounds().size.height, px(24.));
+            assert_eq!(window.find("alex").bounds().size.height, px(24.));
+            assert_eq!(window.find("sam").bounds().size.height, px(24.));
+            window.click("sam", cx);
+            window.render_frame(cx);
+            assert_eq!(selected(&mounted), ["alex", "sam"]);
+        });
+        cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+    }
+}
 
-    on(cx, mounted.window, |window, _| {
-        let control = window.find(part::TRIGGER).bounds();
-        assert_eq!(control.size.width, px(200.));
-        let first = window.find(part::tag("alex")).bounds();
-        let last = window.find(part::tag("robin")).bounds();
-        assert!(last.origin.y > first.origin.y, "the last tag wrapped");
-        assert!(control.size.height > px(34.));
-        // Every tag stays inside the control.
-        assert!(last.origin.x + last.size.width <= control.origin.x + control.size.width);
-        let _ = &mounted;
-    });
+#[gpui_kit::test]
+fn small_picker_includes_strokes_in_its_height(cx: &mut TestAppContext) {
+    for appearance in [
+        InputAppearance::Outline,
+        InputAppearance::Underline,
+        InputAppearance::FilledDarker,
+        InputAppearance::FilledLighter,
+    ] {
+        let mounted = mount_picker(cx, &[], move |picker| {
+            picker.small().with_appearance(appearance)
+        });
+        on(cx, mounted.window, |window, _| {
+            assert_eq!(window.find(part::TRIGGER).bounds().size.height, px(24.));
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn tags_that_do_not_fit_one_line_take_another_and_the_control_grows(cx: &mut TestAppContext) {
+    for (size, one_line) in [
+        (TagPickerSize::Small, px(24.)),
+        (TagPickerSize::Medium, px(34.)),
+    ] {
+        let mounted = mount_picker(cx, &["alex", "sam", "robin"], move |picker| {
+            picker
+                .with_tag_picker_size(size)
+                .with_min_width(px(200.))
+                .w(px(200.))
+        });
+
+        on(cx, mounted.window, |window, _| {
+            let control = window.find(part::TRIGGER).bounds();
+            assert_eq!(control.size.width, px(200.));
+            let first = window.find(part::tag("alex")).bounds();
+            let last = window.find(part::tag("robin")).bounds();
+            assert!(last.origin.y > first.origin.y, "the last tag wrapped");
+            assert!(control.size.height > one_line);
+            // Every tag stays inside the control.
+            assert!(last.origin.x + last.size.width <= control.origin.x + control.size.width);
+            assert!(last.bottom() <= control.bottom());
+            let _ = &mounted;
+        });
+    }
 }
 
 // -- Media and a second line -----------------------------------------------------
@@ -1185,7 +1257,6 @@ fn rtl_mirrors_tagpicker_tags_aside_and_option_rows(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn disabled_placeholder_preserves_ltr_alignment_and_mirrors_in_rtl(cx: &mut TestAppContext) {
-    use fluent_components::{FluentSize, Sizable as _};
     use gpui_kit::TextAlign;
     use gpui_kit::base::LayoutDirection;
 
@@ -1247,19 +1318,21 @@ fn disabled_placeholder_preserves_ltr_alignment_and_mirrors_in_rtl(cx: &mut Test
     };
 
     for sz in [FluentSize::Small, FluentSize::Medium, FluentSize::Large] {
-        // LTR unstyled: disabled placeholder keeps its intrinsic width (33px at all
-        // FluentSize tiers) both standalone and inside a centred ancestor, matching 99378791.
+        // LTR unstyled: even inside a centred ancestor, the disabled
+        // placeholder starts at the frame's stroke plus its leading inset.
+        let start = common::MARGIN
+            + px(1.)
+            + if sz == FluentSize::Small {
+                px(8.)
+            } else {
+                px(12.)
+            };
         let ltr_plain = measure(cx, LayoutDirection::Ltr, sz, None, false, true);
         let ltr_parent_center = measure(cx, LayoutDirection::Ltr, sz, None, true, true);
+        assert_eq!(ltr_plain, start, "LTR unstyled disabled TagPicker ({sz:?})");
         assert_eq!(
-            ltr_plain,
-            px(33.),
-            "LTR unstyled disabled TagPicker ({sz:?}) should stay at 33px"
-        );
-        assert_eq!(
-            ltr_parent_center,
-            px(33.),
-            "LTR unstyled disabled TagPicker ({sz:?}) under .text_center() parent should stay at 33px"
+            ltr_parent_center, start,
+            "LTR unstyled disabled TagPicker ({sz:?}) under .text_center() parent"
         );
 
         // LTR explicit alignment on the picker: disabled matches live.

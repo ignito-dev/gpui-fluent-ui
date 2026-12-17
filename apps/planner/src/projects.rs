@@ -484,6 +484,7 @@ impl NewProject {
         if cx.fluent().appearance.is_high_contrast() {
             return field.child(
                 RadioGroup::new(id::COLOUR)
+                    .medium()
                     .with_layout(RadioGroupLayout::Horizontal)
                     .flex_wrap()
                     .accessibility_label("Colour")
@@ -643,6 +644,7 @@ impl NewProject {
                 .gap(space.tight)
                 .child(
                     Checkbox::new(id::EVERYONE)
+                        .medium()
                         .state(everyone)
                         .label("Everyone")
                         .on_change(cx.listener(move |dialog, _: &CheckboxState, _, cx| {
@@ -657,6 +659,7 @@ impl NewProject {
                 .child(v_flex().pl(space.region).gap(space.tight).children(
                     people.into_iter().map(|(person, name)| {
                         Checkbox::new((id::MEMBER, person.get()))
+                            .medium()
                             .checked(self.members.contains(&person))
                             .label(name)
                             .on_change(cx.listener(move |dialog, _: &CheckboxState, _, cx| {

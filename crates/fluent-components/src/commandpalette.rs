@@ -20,10 +20,9 @@ use crate::live_status::{PoliteStatusSpec, in_foreground_at_layer, polite_status
 use crate::menu::{self, Columns, Look, MenuItem, RowOption};
 use crate::popover::{SurfacePlacement, entrance};
 use crate::{BuiltinText as Msg, TextOverrides};
-use crate::{Icon, Sizable as _, Text, TextRole, TitleBar};
+use crate::{FluentSize, Icon, Sizable, Text, TextRole, TitleBar};
 
 const MAX_WIDTH: Pixels = px(600.);
-const ROW_HEIGHT: Pixels = px(32.);
 
 /// Element IDs for observing the palette and its parts.
 pub mod part {
@@ -170,6 +169,7 @@ pub struct CommandPaletteState {
     results: Rc<Results>,
     active: usize,
     scroll: UniformListScrollHandle,
+    row_height: Pixels,
     open: bool,
     window_deactivated: bool,
     /// Armed on keyboard opening, keyboard navigation, and query-driven result
@@ -250,6 +250,7 @@ impl CommandPaletteState {
             results: Rc::default(),
             active: 0,
             scroll: UniformListScrollHandle::new(),
+            row_height: FluentSize::Medium.control_height(),
             open: false,
             window_deactivated: false,
             announcement_armed: false,
@@ -392,7 +393,7 @@ impl CommandPaletteState {
         };
         let last = enabled.len() - 1;
         let page = (f32::from(self.scroll.0.borrow().base_handle.bounds().size.height)
-            / f32::from(ROW_HEIGHT))
+            / f32::from(self.row_height))
         .floor()
         .max(1.) as usize;
         self.active = match key {
@@ -433,6 +434,7 @@ pub struct CommandPalette {
     label: Option<SharedString>,
     empty: Option<SharedString>,
     within: Option<Bounds<Pixels>>,
+    size: Option<FluentSize>,
 }
 
 impl CommandPalette {
@@ -444,7 +446,13 @@ impl CommandPalette {
             label: None,
             empty: None,
             within: None,
+            size: None,
         }
+    }
+
+    /// The explicit tier, or `None` to follow the application density.
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Name the dialog for assistive technology.
@@ -466,12 +474,33 @@ impl CommandPalette {
     }
 }
 
+impl Sizable for CommandPalette {
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl RenderOnce for CommandPalette {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let owner_layer = crate::focus::layer_priority();
-        if self.state.read(cx).owner_layer != owner_layer {
-            self.state
-                .update(cx, |state, _| state.owner_layer = owner_layer);
+        // The query, headings and results use the same two tiers as Menu.
+        let size = match crate::size::resolve_control_size(self.size, cx) {
+            FluentSize::Small => FluentSize::Small,
+            FluentSize::Medium | FluentSize::Large => FluentSize::Medium,
+        };
+        let row_height = size.control_height();
+        let state = self.state.read(cx);
+        if state.owner_layer != owner_layer || state.row_height != row_height {
+            self.state.update(cx, |state, _| {
+                state.owner_layer = owner_layer;
+                state.row_height = row_height;
+                if state.open
+                    && let Some(&row) = state.results.enabled.get(state.active)
+                {
+                    state.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                }
+            });
         }
         let state = self.state.read(cx);
         if !state.open || crate::dialog::is_layer_blocked_by_modal(owner_layer, window, cx) {
@@ -502,12 +531,12 @@ impl RenderOnce for CommandPalette {
         let max_height =
             (window.viewport_size().height * 0.6).min((bounds.size.height - gap).max(px(0.)));
         let list_height =
-            (max_height - ROW_HEIGHT - theme.stroke.thin - results_gap - inset * 2.).max(px(0.));
+            (max_height - row_height - theme.stroke.thin - results_gap - inset * 2.).max(px(0.));
         let input = Input::new(&state.input)
             .default_action_on_enter(false)
             .vertical_arrow_passthrough(false)
             .id(part::QUERY)
-            .medium()
+            .with_size(size)
             .accessibility_label(text.label(Msg::SearchCommands, "Search commands"))
             .with_role(Role::EditableComboBox)
             .with_expanded(state.open)
@@ -560,7 +589,7 @@ impl RenderOnce for CommandPalette {
             window,
             cx,
         );
-        let empty_height = ROW_HEIGHT + theme.spacing.vertical.l;
+        let empty_height = row_height + theme.spacing.vertical.l;
         let list = if count == 0 {
             div()
                 .id(part::EMPTY)
@@ -579,13 +608,17 @@ impl RenderOnce for CommandPalette {
                 )
                 .into_any_element()
         } else {
-            let height = (ROW_HEIGHT * results.rows.len()).min(list_height);
+            let height = (row_height * results.rows.len()).min(list_height);
             let weak = self.state.downgrade();
             uniform_list("rows", results.rows.len(), move |range, window, cx| {
                 let theme = cx.fluent();
-                let look = Look::new(theme, crate::FluentSize::Medium);
+                let look = Look::new(theme, size);
                 let style = HighlightStyle {
-                    font_weight: Some(theme.typography.body_1_strong.weight),
+                    font_weight: Some(if size == FluentSize::Small {
+                        theme.typography.caption_1_strong.weight
+                    } else {
+                        theme.typography.body_1_strong.weight
+                    }),
                     // Highlight text follows the row's system foreground in high contrast.
                     color: (!theme.appearance.is_high_contrast())
                         .then_some(theme.colors.neutral_foreground_1),
@@ -685,8 +718,8 @@ impl RenderOnce for CommandPalette {
             .shadow(theme.shadows.shadow_16.clone())
             .font_family(theme.font_family.clone())
             .font_features(theme.font_features.clone())
-            .text_size(theme.typography.body_1.size)
-            .line_height(theme.typography.body_1.line_height)
+            .text_size(size.text(theme).size)
+            .line_height(size.text(theme).line_height)
             .on_mouse_down_out({
                 let state = self.state.clone();
                 move |_, window, cx| state.update(cx, |state, cx| state.close(window, cx))

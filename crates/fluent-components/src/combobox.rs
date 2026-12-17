@@ -209,6 +209,7 @@ pub struct Combobox {
     clearable: bool,
     appearance: InputAppearance,
     size: Option<FluentSize>,
+    listbox_size: Option<FluentSize>,
     invalid: bool,
     disabled: bool,
     accessibility_label: Option<SharedString>,
@@ -231,6 +232,7 @@ impl Combobox {
             clearable: false,
             appearance: InputAppearance::default(),
             size: None,
+            listbox_size: None,
             invalid: false,
             disabled: false,
             accessibility_label: None,
@@ -290,6 +292,13 @@ impl Combobox {
     /// combobox.
     pub fn with_min_width(mut self, width: Pixels) -> Self {
         self.min_width = width;
+        self
+    }
+
+    /// Override the option and group row size independently of the field.
+    /// Small uses 24px rows. Medium and large use the standard 32px rows.
+    pub fn with_listbox_size(mut self, size: FluentSize) -> Self {
+        self.listbox_size = Some(size);
         self
     }
 
@@ -755,6 +764,10 @@ impl RenderOnce for Combobox {
         };
         *trigger_hitbox.borrow_mut() = None;
         let list = (open && trigger.is_some() && !shown_options.is_empty()).then(|| List {
+            metrics: crate::dropdown::OptionMetrics::new(
+                self.listbox_size.unwrap_or(size),
+                cx.fluent(),
+            ),
             owner: ElementId::View(state.entity_id()),
             truncate_labels: false,
             items: shown_items,

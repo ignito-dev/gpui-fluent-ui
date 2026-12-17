@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
-    Text, TextRole,
+    FluentSize, Sizable, Text, TextRole,
     focus::{focus_outline, is_focus_visible},
     row::selection::{self, Indicator, RowInk},
 };
@@ -47,8 +47,8 @@ const SUBTEXT_DROP: Pixels = gpui_kit::px(3.);
 
 /// The edge of the indicator's circle.
 ///
-/// 16px in `reference/measurements/radio.md`, part `indicator`. Fluent has no
-/// size token for it, and a radio has no size tiers.
+/// 16px in `reference/measurements/radio.md`, part `indicator`. The compact
+/// tier keeps the same circle and reduces its margins.
 const INDICATOR_EDGE: Pixels = gpui_kit::px(16.);
 
 /// What a required group says of itself after its name.
@@ -107,6 +107,7 @@ pub enum RadioLabelPosition {
 #[must_use]
 pub struct Radio {
     id: ElementId,
+    size: Option<FluentSize>,
     checked: bool,
     label: Option<SharedString>,
     subtext: Option<SharedString>,
@@ -127,6 +128,7 @@ impl Radio {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
+            size: None,
             checked: false,
             label: None,
             subtext: None,
@@ -140,6 +142,11 @@ impl Radio {
             position_in_set: None,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// The explicit size, or `None` to inherit the group's size or [`crate::control_size`].
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Sets whether this is the checked radio of its set.
@@ -240,6 +247,13 @@ impl Radio {
     }
 }
 
+impl Sizable for Radio {
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for Radio {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -253,6 +267,9 @@ struct Resolved {
     radius: Pixels,
     stroke: Pixels,
     indicator_margin: Pixels,
+    label_role: TextRole,
+    subtext_role: TextRole,
+    subtext_drop: Pixels,
     /// The label's padding: top, right, bottom, left.
     label_padding: [Pixels; 4],
     rest: Indicator,
@@ -264,42 +281,49 @@ impl Resolved {
     fn new(
         checked: bool,
         disabled: bool,
+        size: FluentSize,
         position: RadioLabelPosition,
         fill: Option<RowInk>,
         theme: &FluentTheme,
     ) -> Self {
         let [rest, hover, pressed] = selection::radio(checked, disabled, fill, theme);
         let edge = INDICATOR_EDGE;
-        let indicator_margin = theme.spacing.vertical.s;
-        let line_height = theme.typography.body_1.line_height;
+        let (indicator_margin, side, label_role, subtext_role, subtext_drop) = match size {
+            FluentSize::Small => (
+                theme.spacing.vertical.xs,
+                theme.spacing.horizontal.xs,
+                TextRole::Caption1,
+                TextRole::Caption2,
+                (theme.typography.caption_1.line_height - theme.typography.caption_2.line_height)
+                    / 2.,
+            ),
+            FluentSize::Medium | FluentSize::Large => (
+                theme.spacing.vertical.s,
+                theme.spacing.horizontal.s,
+                TextRole::Body1,
+                TextRole::Caption1,
+                SUBTEXT_DROP,
+            ),
+        };
+        let line_height = label_role.token(theme).line_height;
         let label_padding = match position {
             // The label's line is centred on the circle, which the reference
             // does with 8px of padding and a -2px margin above and below.
             RadioLabelPosition::After => {
                 let y = indicator_margin + (edge - line_height) / 2.;
-                [
-                    y,
-                    theme.spacing.horizontal.s,
-                    y,
-                    theme.spacing.horizontal.xs,
-                ]
+                [y, side, y, theme.spacing.horizontal.xs]
             }
-            RadioLabelPosition::Below => [
-                theme.spacing.vertical.xs,
-                theme.spacing.horizontal.s,
-                theme.spacing.vertical.s,
-                theme.spacing.horizontal.s,
-            ],
+            RadioLabelPosition::Below => [theme.spacing.vertical.xs, side, indicator_margin, side],
         };
         Self {
             edge,
             dot_edge: edge * DOT_SCALE,
             radius: theme.radius.circular,
             stroke: theme.stroke.thin,
-            // The circle keeps a margin on every side, which makes the
-            // control twice the circle's height and puts its hit target and
-            // focus outline that far outside the visible circle.
             indicator_margin,
+            label_role,
+            subtext_role,
+            subtext_drop,
             label_padding,
             rest,
             hover,
@@ -329,6 +353,7 @@ impl RenderOnce for Radio {
         let style = Resolved::new(
             self.checked,
             self.disabled,
+            crate::size::resolve_control_size(self.size, cx),
             self.label_position,
             RowInk::current(),
             theme,
@@ -387,14 +412,14 @@ impl RenderOnce for Radio {
         // as it is for a native radio and its `<label>`.
         let accessibility_label = self.accessibility_label.or_else(|| self.label.clone());
         let description = self.subtext.clone();
-        let line_height = theme.typography.body_1.line_height;
+        let line_height = style.label_role.token(theme).line_height;
         let rtl = LayoutDirection::global(cx).is_rtl();
         let label = self.label.map(|label| {
             let [top, end, bottom, start] = style.label_padding;
             let padded = div().pt(top).pe(end, cx).pb(bottom).ps(start, cx);
             let first_line = Text::new(label)
                 .presentational(true)
-                .with_role(TextRole::Body1)
+                .with_role(style.label_role)
                 .font_family(font_family.clone())
                 .font_features(font_features.clone());
             let Some(subtext) = self.subtext else {
@@ -404,11 +429,11 @@ impl RenderOnce for Radio {
             // height that holds the smaller text, dropped to the baseline
             // the label's text would have there. Below the circle both are
             // centred, as the label's `text-align` centres them.
-            let second_line = div().h(line_height).pt(SUBTEXT_DROP).child(
+            let second_line = div().h(line_height).pt(style.subtext_drop).child(
                 Text::new(subtext)
                     .presentational(true)
                     .with_id(part::SUBTEXT)
-                    .with_role(TextRole::Caption1)
+                    .with_role(style.subtext_role)
                     .font_family(font_family.clone())
                     .font_features(font_features.clone()),
             );
@@ -535,6 +560,7 @@ impl RadioGroupLayout {
 #[must_use]
 pub struct RadioGroup {
     id: ElementId,
+    size: Option<FluentSize>,
     radios: Vec<Radio>,
     layout: RadioGroupLayout,
     disabled: bool,
@@ -552,6 +578,7 @@ impl RadioGroup {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
+            size: None,
             radios: Vec::new(),
             layout: RadioGroupLayout::default(),
             disabled: false,
@@ -561,6 +588,11 @@ impl RadioGroup {
             accessibility_label: None,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// The size for radios without an explicit size, or `None` to follow [`crate::control_size`].
+    pub fn size(&self) -> Option<FluentSize> {
+        self.size
     }
 
     /// Adds a radio after the ones already there.
@@ -641,6 +673,13 @@ impl RadioGroup {
     }
 }
 
+impl Sizable for RadioGroup {
+    fn with_size(mut self, size: FluentSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
 impl Styled for RadioGroup {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -657,6 +696,7 @@ impl RenderOnce for RadioGroup {
             .into_iter()
             .enumerate()
             .map(|(index, mut radio)| {
+                radio.size = radio.size.or(self.size);
                 if self.disabled {
                     radio.disabled = true;
                 }

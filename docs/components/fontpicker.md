@@ -40,10 +40,11 @@ and the scrollbar (VirtualList's).
 | list surface | open | `colorNeutralBackground1`, `shadow16`, `borderRadiusMedium` | 4 |
 | list outline | open | `strokeWidthThin` in `colorTransparentStroke`, seen only in high contrast | 1 |
 | list padding | open | `spacingHorizontalXS` | 4 |
-| rows in view | open | at most 8, then the list scrolls | 4 + 8 × 32 + 7 × 2 + 4 = 278 |
-| row height | | body1 line height + 2 × `spacingVerticalSNudge` | 20 + 2 × 6 = 32 |
+| rows in view | open | at most 8, then the list scrolls | 214px at Small, 278px otherwise |
+| row height | small | caption1 line height + 2 × `spacingVerticalXS` | 16 + 2 × 4 = 24 |
+| row height | medium, large | body1 line height + 2 × `spacingVerticalSNudge` | 20 + 2 × 6 = 32 |
 | gap between rows | | `spacingVerticalXXS` | 2 |
-| row padding | | `spacingHorizontalS` | 8 |
+| row padding | small / other | `spacingHorizontalSNudge` / `spacingHorizontalS` | 6 / 8 |
 | row corners | | `borderRadiusMedium` | 4 |
 | check mark | selected | 16px `CheckmarkFilled`, pulled `spacingHorizontalXXS` into the padding, `spacingHorizontalXXS` after it, then the row's `spacingHorizontalXS` gap | 16; −2; 2 + 4 |
 | family name | rest | body1 (14/20) in the family's own face, `colorNeutralForeground1`; one line with an ellipsis if needed | |
@@ -112,7 +113,7 @@ picker moves to the selected family if visible, or the first visible row.
 | The value in its own face | `preview_in_field(bool)` | Off by default: the field is in the theme's family |
 | The names in their own faces | `preview_in_list(bool)` | On by default; off draws every name in the theme's family |
 | Placeholder | `placeholder(impl Into<SharedString>)` | What the empty field shows |
-| Size | `with_size(FluentSize)` | `Small`, `Medium` (default), `Large`: the field's; the rows are the same at every size |
+| Size | `with_size(FluentSize)` | `Small`, `Medium` (default), `Large`. Small also uses compact rows in the open list |
 | Appearance | `with_appearance(InputAppearance)` | The text input's: `Outline` (default), `Underline`, `FilledDarker`, `FilledLighter` |
 | Narrower | `with_min_width(Pixels)` | 250px unless set |
 | Invalid | `invalid(bool)` | The red stroke, as Combobox's |
