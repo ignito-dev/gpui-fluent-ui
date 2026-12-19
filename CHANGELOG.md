@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1-alpha (2026-12-19)
 
 - Compact sizing now reaches checkboxes, radio groups, tag and colour pickers, lists,
   settings rows and the command palette. Picker options and overflow menus

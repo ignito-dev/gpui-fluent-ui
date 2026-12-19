@@ -12,7 +12,7 @@ a software renderer. Add this dependency to your application's `Cargo.toml`.
 
 ```toml
 [dependencies]
-gpui-fluent-ui = "=0.1.0-alpha.1"
+gpui-fluent-ui = "=0.1.1-alpha"
 ```
 
 Put this code in `src/main.rs`, then run `cargo run`. From the library
