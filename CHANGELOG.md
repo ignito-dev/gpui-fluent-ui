@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Switched the opt-in `bundled-mono-font` typeface from JetBrains Mono to
+  JetBrains Mono NL (`MonoFontFamily::JetBrainsMonoNl`, omitting the `GSUB`
+  ligature table to avoid macOS CoreText shaping overhead).
+- Added `FluentTheme::mono_font_features` (and `with_mono_font_features`),
+  defaulting to `[("calt", 0), ("liga", 0)]` and applied by `Editor`,
+  Markdown, and Planner.
+
 ## 0.1.1-alpha (2026-12-19)
 
 - Compact sizing now reaches checkboxes, radio groups, tag and colour pickers, lists,

@@ -1,4 +1,4 @@
-# Right-to-left (RTL) in 0.1.0
+# Right-to-left (RTL)
 
 [`base::LayoutDirection::Rtl`] changes layout, directional icons, popup
 anchors, and Left/Right navigation in the following controls.

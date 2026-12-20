@@ -28,7 +28,7 @@ fn main() {
 
 # Translucent window backgrounds
 
-Surfaces are solid by default in 0.1.0: Fluent's window plugin paints
+Surfaces are solid by default: Fluent's window plugin paints
 [`base::Root`] in `neutral_background_1`, and [`WindowOptions::default`]
 uses [`WindowBackgroundAppearance::Opaque`]. To let a platform backdrop
 such as Windows 11 Mica (`MicaBackdrop` or `MicaAltBackdrop`) or macOS blur
