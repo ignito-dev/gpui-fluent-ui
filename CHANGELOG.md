@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-alpha (2026-12-20)
 
 - Switched the opt-in `bundled-mono-font` typeface from JetBrains Mono to
   JetBrains Mono NL (`MonoFontFamily::JetBrainsMonoNl`, omitting the `GSUB`
