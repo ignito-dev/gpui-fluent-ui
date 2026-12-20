@@ -141,6 +141,7 @@ fn block(node: &Node, size: f32, theme: &FluentTheme, pictures: &RenderPicture<'
             .bg(colors.neutral_background_4)
             .p(px(12.))
             .font_family(theme.mono_family.clone())
+            .font_features(theme.mono_font_features.clone())
             .font_weight(super::MONO_WEIGHT)
             .child(code.value.clone()),
         Node::Table(_) => column.gap_0().children(children()),
@@ -226,6 +227,7 @@ impl Paragraph {
             }
             Node::InlineCode(_) => {
                 run.font.family = theme.mono_family.clone();
+                run.font.features = theme.mono_font_features.clone();
                 if run.font.weight == gpui::FontWeight::NORMAL {
                     run.font.weight = super::MONO_WEIGHT;
                 }
@@ -311,6 +313,44 @@ mod tests {
             p.runs.last().unwrap().font.family,
             FluentTheme::dark().mono_family
         );
+    }
+
+    #[test]
+    fn inline_code_uses_mono_font_features_while_prose_keeps_font_features() {
+        use std::sync::Arc;
+
+        use gpui_fluent_ui::FontFeatures;
+
+        let default_theme = FluentTheme::dark();
+        let custom_theme =
+            FluentTheme::dark().with_mono_font_features(FontFeatures(Arc::new(vec![
+                ("calt".to_owned(), 1),
+                ("liga".to_owned(), 1),
+            ])));
+
+        for theme in [&default_theme, &custom_theme] {
+            let root = to_mdast("before `a != b` after", &ParseOptions::gfm()).unwrap();
+            let style = TextRun {
+                font: Font {
+                    family: theme.font_family.clone(),
+                    features: theme.font_features.clone(),
+                    ..Default::default()
+                },
+                color: theme.colors.neutral_foreground_1,
+                ..Default::default()
+            };
+            let mut paragraph = Paragraph::default();
+            paragraph.append(&root, style, theme, &|_| None);
+
+            assert_eq!(paragraph.text, "before a != b after");
+            assert_eq!(paragraph.runs.len(), 3);
+            assert_eq!(paragraph.runs[0].font.family, theme.font_family);
+            assert_eq!(paragraph.runs[0].font.features, theme.font_features);
+            assert_eq!(paragraph.runs[1].font.family, theme.mono_family);
+            assert_eq!(paragraph.runs[1].font.features, theme.mono_font_features);
+            assert_eq!(paragraph.runs[2].font.family, theme.font_family);
+            assert_eq!(paragraph.runs[2].font.features, theme.font_features);
+        }
     }
 
     #[cfg(all(feature = "png", not(target_family = "wasm")))]

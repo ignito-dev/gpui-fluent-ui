@@ -151,6 +151,50 @@ fn every_appearance_asks_for_kerning() {
     }
 }
 
+#[test]
+fn every_appearance_disables_mono_coding_ligatures_by_default() {
+    for theme in [
+        FluentTheme::light(),
+        FluentTheme::dark(),
+        FluentTheme::high_contrast(),
+    ] {
+        assert_eq!(
+            theme.mono_font_features.tag_value_list(),
+            [("calt".to_owned(), 0), ("liga".to_owned(), 0)],
+            "{:?}",
+            theme.appearance
+        );
+        assert_eq!(
+            theme.font_features.tag_value_list(),
+            [("kern".to_owned(), 1)],
+            "{:?}",
+            theme.appearance
+        );
+    }
+}
+
+#[test]
+fn with_mono_font_features_overrides_default_mono_font_features() {
+    let default_features = FluentTheme::light().with_mono_font_features(FontFeatures::default());
+    assert!(
+        default_features
+            .mono_font_features
+            .tag_value_list()
+            .is_empty()
+    );
+
+    let enabled = FontFeatures(Arc::new(vec![
+        ("calt".to_owned(), 1),
+        ("liga".to_owned(), 1),
+    ]));
+    let opted_in = FluentTheme::dark().with_mono_font_features(enabled.clone());
+    assert_eq!(opted_in.mono_font_features, enabled);
+    assert_eq!(
+        opted_in.font_features.tag_value_list(),
+        [("kern".to_owned(), 1)]
+    );
+}
+
 #[gpui_kit::test]
 fn changing_appearance_keeps_the_brand_and_the_font(cx: &mut TestAppContext) {
     init(cx);
@@ -337,7 +381,7 @@ fn base_theme_receives_system_ui_font_without_bundled_fonts(cx: &mut TestAppCont
 
 #[cfg(feature = "bundled-mono-font")]
 #[test]
-fn the_default_mono_family_is_jetbrains_mono_with_bundled_mono_font() {
+fn the_default_mono_family_is_jetbrains_mono_nl_with_bundled_mono_font() {
     for theme in [
         FluentTheme::light(),
         FluentTheme::dark(),
@@ -345,7 +389,7 @@ fn the_default_mono_family_is_jetbrains_mono_with_bundled_mono_font() {
     ] {
         assert_eq!(
             theme.mono_family.as_ref(),
-            "JetBrains Mono",
+            "JetBrains Mono NL",
             "{:?}",
             theme.appearance
         );
@@ -354,17 +398,17 @@ fn the_default_mono_family_is_jetbrains_mono_with_bundled_mono_font() {
 
 #[cfg(feature = "bundled-mono-font")]
 #[gpui_kit::test]
-fn base_theme_receives_jetbrains_mono_with_bundled_mono_font(cx: &mut TestAppContext) {
+fn base_theme_receives_jetbrains_mono_nl_with_bundled_mono_font(cx: &mut TestAppContext) {
     init(cx);
     cx.update(|cx| {
-        assert_eq!(cx.fluent().mono_family.as_ref(), "JetBrains Mono");
+        assert_eq!(cx.fluent().mono_family.as_ref(), "JetBrains Mono NL");
         assert_eq!(
             gpui_kit::base::Theme::global(cx)
                 .tokens
                 .typography
                 .mono
                 .as_ref(),
-            "JetBrains Mono"
+            "JetBrains Mono NL"
         );
     });
 }
@@ -395,7 +439,7 @@ fn default_mono_family_falls_back_to_platform_mono_without_bundled_mono_font() {
             "{:?}",
             theme.appearance
         );
-        assert_ne!(theme.mono_family.as_ref(), "JetBrains Mono");
+        assert_ne!(theme.mono_family.as_ref(), "JetBrains Mono NL");
     }
 }
 
@@ -455,6 +499,34 @@ fn custom_mono_family_is_kept_across_install_and_appearance_changes(cx: &mut Tes
                 .as_ref(),
             "Another Mono"
         );
+    });
+}
+
+#[gpui_kit::test]
+fn custom_mono_font_features_are_kept_across_change_and_update(cx: &mut TestAppContext) {
+    init(cx);
+    let custom = FontFeatures(Arc::new(vec![
+        ("calt".to_owned(), 1),
+        ("liga".to_owned(), 1),
+    ]));
+    let updated = FontFeatures::default();
+    cx.update(|cx| {
+        FluentTheme::light()
+            .with_mono_font_features(custom.clone())
+            .install(cx);
+        assert_eq!(cx.fluent().mono_font_features, custom);
+
+        FluentTheme::change(FluentAppearance::Dark, cx);
+        assert_eq!(cx.fluent().mono_font_features, custom);
+
+        FluentTheme::change(FluentAppearance::HighContrast, cx);
+        assert_eq!(cx.fluent().mono_font_features, custom);
+
+        FluentTheme::update(|theme| theme.mono_font_features = updated.clone(), cx);
+        assert_eq!(cx.fluent().mono_font_features, updated);
+
+        FluentTheme::change(FluentAppearance::Light, cx);
+        assert_eq!(cx.fluent().mono_font_features, updated);
     });
 }
 

@@ -411,11 +411,16 @@ impl Render for Source {
   Subscribe to the state for `editor::InputEvent` (`Change`, `Focus`, `Blur`,
   `PressEnter`) to hear of edits.
 - After changing diagnostics on a live state, call `cx.notify()` on it.
-- The text uses the theme's monospace family (`theme.mono_family`) at
-  Body 1's size. The line height follows `theme.editor_line_height`, shared
-  with `Textarea`. By default, 14 px text has 16 px rows. Use
-  `features = ["bundled-mono-font"]` to replace the platform monospace
-  family with JetBrains Mono Regular and Bold (about 265 KB compressed).
+- The text uses the theme's monospace family (`theme.mono_family`) and
+  monospace OpenType features (`theme.mono_font_features`, defaulting to
+  `[("calt", 0), ("liga", 0)]`) at Body 1's size. The line height follows
+  `theme.editor_line_height`, shared with `Textarea`. By default, 14 px text
+  has 16 px rows. Use `features = ["bundled-mono-font"]` to replace the
+  platform monospace family with JetBrains Mono NL Regular and Bold (about
+  203 KB compressed, the no-ligature build without a `GSUB` table that avoids
+  macOS CoreText `GSUB` shaping overhead). `theme.mono_font_features` disables
+  coding ligatures (`calt`, `liga`) on user-chosen or system monospace fonts
+  while keeping `ccmp`, `locl`, and `rlig` intact.
 - A diagnostic is underlined in its severity's colour
   (`colorStatusDangerForeground1`, `colorStatusWarningForeground1`,
   `colorCompoundBrandForeground1` for information, `colorNeutralForeground3`

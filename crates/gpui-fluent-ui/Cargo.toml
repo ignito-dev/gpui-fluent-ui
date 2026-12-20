@@ -124,11 +124,13 @@ bundled-fonts = [
     "fluent-theme/bundled-fonts",
     "fluent-components/bundled-fonts",
 ]
-# Embed JetBrains Mono (Regular and Bold) and its SIL OFL 1.1 notice (~265 KB compressed),
-# register it alongside the UI fonts in `init`, and default
-# `FluentTheme::mono_family` to `"JetBrains Mono"`. Off by default; without it,
-# `mono_family` falls back per platform (`Menlo`, `Consolas`,
-# `DejaVu Sans Mono`).
+# Embed JetBrains Mono NL (Regular and Bold) and its SIL OFL 1.1 notice (~203 KB
+# compressed / ~410 KB raw), register it alongside the UI fonts in `init`, and
+# default `FluentTheme::mono_family` to `"JetBrains Mono NL"`. JetBrains Mono NL
+# omits the `GSUB` ligature table to avoid macOS CoreText `GSUB` shaping cost;
+# `FluentTheme::mono_font_features` defaults to `[("calt", 0), ("liga", 0)]`.
+# Off by default; without it, `mono_family` falls back per platform (`Menlo`,
+# `Consolas`, `DejaVu Sans Mono`).
 bundled-mono-font = [
     "fluent-assets/bundled-mono-font",
     "fluent-theme/bundled-mono-font",

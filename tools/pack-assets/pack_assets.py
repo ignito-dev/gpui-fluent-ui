@@ -136,6 +136,25 @@ def format_usize(n: int) -> str:
     return f"{n:_}"
 
 
+def render_font_entry(font: PackedFont) -> list[str]:
+    deflated_line = f'        deflated: include_bytes!("../{font.data_rel_path}"),'
+    if len(deflated_line) > 100:
+        deflated_lines = [
+            "        deflated: include_bytes!(",
+            f'            "../{font.data_rel_path}"',
+            "        ),",
+        ]
+    else:
+        deflated_lines = [deflated_line]
+    return [
+        "    PackedFont {",
+        f'        path: "{font.virtual_path}",',
+        f"        raw_len: {format_usize(font.raw_len)},",
+        *deflated_lines,
+        "    },",
+    ]
+
+
 def render_rust(
     ui_fonts: list[PackedFont],
     mono_fonts: list[PackedFont],
@@ -159,20 +178,14 @@ def render_rust(
         "pub(crate) const UI_FONTS: &[PackedFont] = &[",
     ]
     for font in ui_fonts:
-        lines += [
-            "    PackedFont {",
-            f'        path: "{font.virtual_path}",',
-            f"        raw_len: {format_usize(font.raw_len)},",
-            f'        deflated: include_bytes!("../{font.data_rel_path}"),',
-            "    },",
-        ]
+        lines += render_font_entry(font)
     lines += [
         "];",
         "",
         "/// SIL OFL 1.1 licence texts for the bundled UI typefaces, sorted by virtual path.",
         "#[cfg(feature = \"bundled-fonts\")]",
         "pub(crate) const UI_LICENSES: &[(&str, &[u8])] = &[",
-        '    (',
+        "    (",
         '        "fonts/inter/LICENSE.txt",',
         '        include_bytes!("../assets/fonts/inter/LICENSE.txt"),',
         "    ),",
@@ -182,18 +195,12 @@ def render_rust(
         "    ),",
         "];",
         "",
-        "/// Bundled JetBrains Mono faces, sorted by virtual asset path.",
+        "/// Bundled JetBrains Mono NL faces, sorted by virtual asset path.",
         "#[cfg(feature = \"bundled-mono-font\")]",
         "pub(crate) const MONO_FONTS: &[PackedFont] = &[",
     ]
     for font in mono_fonts:
-        lines += [
-            "    PackedFont {",
-            f'        path: "{font.virtual_path}",',
-            f"        raw_len: {format_usize(font.raw_len)},",
-            f'        deflated: include_bytes!("../{font.data_rel_path}"),',
-            "    },",
-        ]
+        lines += render_font_entry(font)
     lines += [
         "];",
         "",

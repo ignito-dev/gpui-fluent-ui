@@ -92,7 +92,7 @@ To keep the standard controls with system fonts, disable defaults and use
 | --- | --- | --- |
 | `all-components` | Yes | Include the standard controls and desktop components. |
 | `bundled-fonts` | Yes | Register Selawik and Inter (about 1.1 MB compressed). |
-| `bundled-mono-font` | No | Register JetBrains Mono Regular and Bold (about 265 KB compressed) as the monospace family. |
+| `bundled-mono-font` | No | Register JetBrains Mono NL Regular and Bold (about 203 KB compressed / ~410 KB raw) as the monospace family. |
 | `all-icons` | No | Access the full Fluent System Icons collection via `assets::FluentIcon` (about 3 MB). |
 | `charts` | No | Use themed charts via `component::chart`. This feature pulls in `gpui-component`. |
 | `test-support` | No | Enable GPUI's test harness and `gpui_fluent_ui::test` in `[dev-dependencies]`. |

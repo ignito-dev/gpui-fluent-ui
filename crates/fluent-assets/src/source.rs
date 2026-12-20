@@ -10,13 +10,14 @@ use std::sync::OnceLock;
 /// `bundled-fonts` feature, the Inter and Selawik typefaces and their SIL OFL
 /// 1.1 licence texts are embedded too, and registered by [`crate::load_fonts`],
 /// which reads them from here. With the opt-in `bundled-mono-font` feature,
-/// JetBrains Mono (Regular and Bold) and its SIL OFL 1.1 licence text are
+/// JetBrains Mono NL (Regular and Bold) and its SIL OFL 1.1 licence text are
 /// embedded and registered alongside them. When a font feature is disabled,
 /// none of its font files or licence notices are embedded.
 ///
 /// Paths use forward slashes on every platform: `icons/checkmark.svg`, with
 /// `bundled-fonts` enabled `fonts/inter/Inter-Regular.otf`, and with
-/// `bundled-mono-font` enabled `fonts/jetbrains-mono/JetBrainsMono-Regular.ttf`.
+/// `bundled-mono-font` enabled
+/// `fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf`.
 /// Font faces and the curated icon subset are stored losslessly compressed with
 /// raw DEFLATE and inflated transparently to their original bytes.
 /// [`AssetSource::load`] distinguishes the two failures GPUI treats

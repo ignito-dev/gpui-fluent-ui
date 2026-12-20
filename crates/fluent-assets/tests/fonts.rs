@@ -56,25 +56,25 @@ fn mono_face(family: MonoFontFamily, weight: FontWeight) -> Font {
 
 #[cfg(feature = "bundled-mono-font")]
 #[gpui_kit::test]
-fn load_fonts_registers_jetbrains_mono(cx: &mut TestAppContext) {
+fn load_fonts_registers_jetbrains_mono_nl(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        load_fonts(cx).expect("the bundled JetBrains Mono faces register");
-        for &weight in MonoFontFamily::JetBrainsMono.bundled_weights() {
+        load_fonts(cx).expect("the bundled JetBrains Mono NL faces register");
+        for &weight in MonoFontFamily::JetBrainsMonoNl.bundled_weights() {
             cx.text_system()
-                .resolve_font(&mono_face(MonoFontFamily::JetBrainsMono, weight));
+                .resolve_font(&mono_face(MonoFontFamily::JetBrainsMonoNl, weight));
         }
     });
 }
 
 #[cfg(feature = "bundled-mono-font")]
 #[gpui_kit::test]
-fn load_fonts_for_registers_jetbrains_mono_alongside_selawik(cx: &mut TestAppContext) {
+fn load_fonts_for_registers_jetbrains_mono_nl_alongside_selawik(cx: &mut TestAppContext) {
     cx.update(|cx| {
         load_fonts_for(FontFamily::Selawik, cx)
-            .expect("load_fonts_for registers JetBrains Mono alongside Selawik");
-        for &weight in MonoFontFamily::JetBrainsMono.bundled_weights() {
+            .expect("load_fonts_for registers JetBrains Mono NL alongside Selawik");
+        for &weight in MonoFontFamily::JetBrainsMonoNl.bundled_weights() {
             cx.text_system()
-                .resolve_font(&mono_face(MonoFontFamily::JetBrainsMono, weight));
+                .resolve_font(&mono_face(MonoFontFamily::JetBrainsMonoNl, weight));
         }
     });
 }

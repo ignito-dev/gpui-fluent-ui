@@ -374,8 +374,8 @@ fn severity_color(severity: DiagnosticSeverity, colors: &DiagnosticColors) -> Hs
     }
 }
 
-impl RenderOnce for Editor {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+impl Editor {
+    fn build_frame(self, window: &mut Window, cx: &mut App) -> impl Styled + IntoElement {
         // Keep the frame and its live region current inside a cached view.
         crate::row::redraw_with(self.id.clone(), &self.state, window, cx);
         let presentation = self.state.read(cx).presentation();
@@ -556,6 +556,7 @@ impl RenderOnce for Editor {
             .rounded(theme.radius.medium)
             .text_color(colors.neutral_foreground_1)
             .font_family(theme.mono_family.clone())
+            .font_features(theme.mono_font_features.clone())
             .text_size(theme.typography.body_1.size)
             .line_height(theme.editor_line_height)
             // Where Tab is handed back to focus traversal: see `init`.
@@ -627,5 +628,129 @@ impl RenderOnce for Editor {
             )
             .children(message)
             .refine_style(&self.style)
+    }
+}
+
+impl RenderOnce for Editor {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.build_frame(window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use gpui_kit::base::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, FontFeatures, Render, TestAppContext, px, size};
+
+    use super::*;
+
+    struct FrameHarness {
+        state: Entity<EditorState>,
+        instance_override: Option<FontFeatures>,
+        captured: Rc<RefCell<Option<Option<FontFeatures>>>>,
+    }
+
+    impl Render for FrameHarness {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mut editor = Editor::new(&self.state);
+            if let Some(features) = &self.instance_override {
+                editor = editor.font_features(features.clone());
+            }
+            let mut frame = editor.build_frame(window, cx);
+            *self.captured.borrow_mut() =
+                Some(Styled::style(&mut frame).text.font_features.clone());
+            frame
+        }
+    }
+
+    #[gpui_kit::test]
+    fn editor_frame_applies_mono_font_features_and_respects_overrides(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+
+        let captured: Rc<RefCell<Option<Option<FontFeatures>>>> = Rc::default();
+        let harness_slot: Rc<RefCell<Option<Entity<FrameHarness>>>> = Rc::default();
+        let window = cx.open_window(size(px(560.), px(300.)), {
+            let captured = captured.clone();
+            let harness_slot = harness_slot.clone();
+            move |window, cx| {
+                let state = cx.new(|cx| EditorState::new(window, cx).default_value("a != b -> c"));
+                let view = cx.new(|_| FrameHarness {
+                    state,
+                    instance_override: None,
+                    captured: captured.clone(),
+                });
+                *harness_slot.borrow_mut() = Some(view.clone());
+                Root::new(view, window, cx)
+            }
+        });
+        let harness = harness_slot.borrow().clone().expect("harness view");
+
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+            .expect("render default frame");
+
+        let (default_mono, ui_features) = cx.update(|cx| {
+            let theme = cx.fluent();
+            (
+                theme.mono_font_features.clone(),
+                theme.font_features.clone(),
+            )
+        });
+        assert_eq!(
+            default_mono.tag_value_list(),
+            [("calt".to_owned(), 0), ("liga".to_owned(), 0)]
+        );
+        assert_eq!(ui_features.tag_value_list(), [("kern".to_owned(), 1)]);
+        assert_eq!(
+            captured.borrow().as_ref().expect("captured default frame"),
+            &Some(default_mono)
+        );
+        assert_ne!(
+            captured.borrow().as_ref().expect("captured default frame"),
+            &Some(ui_features)
+        );
+
+        let theme_override = FontFeatures(Arc::new(vec![
+            ("calt".to_owned(), 1),
+            ("ss01".to_owned(), 1),
+        ]));
+        cx.update(|cx| {
+            FluentTheme::update(
+                |theme| theme.mono_font_features = theme_override.clone(),
+                cx,
+            );
+        });
+        cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+            .expect("render theme-updated frame");
+        assert_eq!(
+            captured
+                .borrow()
+                .as_ref()
+                .expect("captured theme-updated frame"),
+            &Some(theme_override)
+        );
+
+        let instance_override = FontFeatures(Arc::new(vec![
+            ("liga".to_owned(), 1),
+            ("zero".to_owned(), 1),
+        ]));
+        cx.update(|cx| {
+            harness.update(cx, |harness, cx| {
+                harness.instance_override = Some(instance_override.clone());
+                cx.notify();
+            });
+        });
+        cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+            .expect("render instance-overridden frame");
+        assert_eq!(
+            captured
+                .borrow()
+                .as_ref()
+                .expect("captured instance-overridden frame"),
+            &Some(instance_override)
+        );
     }
 }

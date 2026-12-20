@@ -799,6 +799,7 @@ impl SettingsScreen {
 
     fn render_data(&self, cx: &Context<Self>) -> SettingsExpander {
         let mono = cx.fluent().mono_family.clone();
+        let mono_features = cx.fluent().mono_font_features.clone();
         let store = self.store.read(cx);
         let document = store.document();
         let active = document.active_person().map(|person| person.id());
@@ -844,6 +845,7 @@ impl SettingsScreen {
                         .with_id(id::DATA_FILE)
                         .with_role(TextRole::Caption1)
                         .font_family(mono)
+                        .font_features(mono_features)
                         .wrap(true)
                         .secondary(),
                 )

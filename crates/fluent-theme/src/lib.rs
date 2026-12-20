@@ -11,9 +11,14 @@
 //! Disabling the feature uses the platform's system UI font.
 //!
 //! With the opt-in `bundled-mono-font` feature (off by default),
-//! [`FluentTheme::mono_family`] defaults to the bundled JetBrains Mono typeface
-//! from `fluent-assets`. Without it, `mono_family` falls back per platform
-//! (`Menlo` on macOS, `Consolas` on Windows, `DejaVu Sans Mono` on Linux).
+//! [`FluentTheme::mono_family`] defaults to the bundled JetBrains Mono NL
+//! typeface (`"JetBrains Mono NL"`, about 203 KB compressed / ~410 KB raw) from
+//! `fluent-assets`, which omits the `GSUB` ligature table to avoid macOS
+//! CoreText `GSUB` shaping overhead. Without it, `mono_family` falls back per
+//! platform (`Menlo` on macOS, `Consolas` on Windows, `DejaVu Sans Mono` on
+//! Linux). [`FluentTheme::mono_font_features`] defaults to disabling `calt`
+//! and `liga` so user-chosen or system monospace fonts avoid coding ligatures
+//! and CoreText `calt` shaping cost while keeping `ccmp` and `locl`.
 
 #![warn(missing_docs)]
 

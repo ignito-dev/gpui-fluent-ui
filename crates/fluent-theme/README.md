@@ -17,10 +17,20 @@ every platform. Disable the feature to use the platform's system UI font.
 
 The opt-in `bundled-mono-font` feature (off by default; enable with
 `features = ["bundled-mono-font"]`) sets `FluentTheme::mono_family` to the
-bundled JetBrains Mono typeface (about 265 KB compressed). Without it, `mono_family` falls back
-per platform (`Menlo` on macOS, `Consolas` on Windows, `DejaVu Sans Mono` on
-Linux). GPUI draws JetBrains Mono's coding ligatures (`!=`, `->`, `=>`) by
-default via OpenType `calt`; disable them on a text style with
+bundled JetBrains Mono NL typeface (about 203 KB compressed / ~410 KB raw).
+Without it, `mono_family` falls back per platform (`Menlo` on macOS, `Consolas`
+on Windows, `DejaVu Sans Mono` on Linux). JetBrains Mono NL omits the `GSUB`
+ligature table: on macOS CoreText, ligatured code fonts with large `GSUB`
+tables (e.g. standard JetBrains Mono with 460 lookups, 154 in `calt`) cost
+~6.1 ms per 54 × 1 KB lines vs ~0.58 ms for Menlo on Apple M4 with `calt` on,
+and remain ~75% slower (~1.0 ms) even with all OpenType features disabled
+because CoreText evaluates the `GSUB` table regardless of requested features
+(Windows DirectWrite is unaffected). For user-chosen or system monospace fonts,
+`FluentTheme::mono_font_features` defaults to `[("calt", 0), ("liga", 0)]`,
+disabling coding ligatures (`!=`, `->`, `=>`) across shapers while keeping
+`ccmp` and `locl` intact; opt in to ligatures via
+`with_mono_font_features(FontFeatures::default())` or `[("calt", 1), ("liga", 1)]`,
+or disable them on an individual text style with
 `FontFeatures::disable_ligatures()` (or `("calt", 0)`).
 
 ## Accessibility preferences

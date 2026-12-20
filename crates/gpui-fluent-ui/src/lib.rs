@@ -132,18 +132,27 @@
 //! font.
 //!
 //! For cross-platform monospace metrics, turn on the opt-in `bundled-mono-font`
-//! feature (off by default). It embeds JetBrains Mono (Regular and Bold) and
-//! its SIL OFL 1.1 notice (about 265 KB compressed), registers it in [`init`] alongside
-//! the UI fonts (or on its own when `bundled-fonts` is off), and sets
-//! [`theme::FluentTheme::mono_family`] to `"JetBrains Mono"`:
+//! feature (off by default). It embeds JetBrains Mono NL (Regular and Bold) and
+//! its SIL OFL 1.1 notice (about 203 KB compressed / ~410 KB raw), registers it
+//! in [`init`] alongside the UI fonts (or on its own when `bundled-fonts` is
+//! off), and sets [`theme::FluentTheme::mono_family`] to `"JetBrains Mono NL"`:
 //!
 //! ```toml
 //! gpui-fluent-ui = { version = "…", features = ["bundled-mono-font"] }
 //! ```
 //!
-//! GPUI draws JetBrains Mono's coding ligatures (`!=`, `->`, `=>`) by default
-//! via OpenType `calt`; disable them on a text style with
-//! [`FontFeatures::disable_ligatures`] (or `("calt", 0)`). Without
+//! JetBrains Mono NL omits the `GSUB` ligature table: on macOS CoreText,
+//! ligatured code fonts with large `GSUB` tables (such as standard JetBrains
+//! Mono with 460 lookups, 154 in `calt`) cost ~6.1 ms per 54 × 1 KB lines vs
+//! ~0.58 ms for Menlo on Apple M4 with `calt` on, and remain ~75% slower
+//! (~1.0 ms) even with all OpenType features disabled because CoreText pays
+//! for evaluating the `GSUB` table regardless of requested features (Windows
+//! DirectWrite is unaffected). For user-chosen or system monospace fonts,
+//! [`theme::FluentTheme::mono_font_features`] defaults to
+//! `[("calt", 0), ("liga", 0)]` to disable coding ligatures (`!=`, `->`, `=>`)
+//! and `calt` shaping cost while keeping `ccmp` and `locl` intact (or disable
+//! ligatures on an individual text style with
+//! [`FontFeatures::disable_ligatures`] or `("calt", 0)`). Without
 //! `bundled-mono-font`, no monospace font or licence is embedded and
 //! [`theme::FluentTheme::mono_family`] falls back per platform (`Menlo` on
 //! macOS, `Consolas` on Windows, `DejaVu Sans Mono` on Linux).
@@ -241,7 +250,7 @@ struct LayoutPage;
 /// Call it once, inside `run`, before opening a window. With the default-on
 /// `bundled-fonts` feature enabled it registers both bundled UI typefaces
 /// (Selawik and Inter), and with the opt-in `bundled-mono-font` feature enabled it also
-/// registers JetBrains Mono. It returns an error only if an enabled bundled font
+/// registers JetBrains Mono NL. It returns an error only if an enabled bundled font
 /// cannot be registered, which leaves controls drawing in a fallback face — a
 /// failure worth surfacing rather than shipping. When both `bundled-fonts` and
 /// `bundled-mono-font` are disabled (`default-features = false`), font loading

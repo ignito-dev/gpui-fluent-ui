@@ -1188,3 +1188,43 @@ fn composing_escape_unmarks_once_without_arming_exit_and_composing_tab_stays(
     });
     assert!(focused_after, "second Escape + Tab leaves Editor");
 }
+
+#[gpui_kit::test]
+fn editor_mounts_and_renders_with_custom_mono_font_features(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+
+    use gpui_kit::FontFeatures;
+
+    #[cfg(feature = "bundled-mono-font")]
+    cx.update(|cx| fluent_assets::load_fonts(cx).expect("load bundled fonts"));
+
+    let (window, state) = mount_editor(cx, "fn check(a: i32, b: i32) -> bool {\n    a != b\n}\n");
+
+    #[cfg(feature = "bundled-mono-font")]
+    cx.update(|cx| {
+        assert_eq!(cx.fluent().mono_family.as_ref(), "JetBrains Mono NL");
+    });
+
+    let custom = FontFeatures(Arc::new(vec![
+        ("calt".to_owned(), 1),
+        ("liga".to_owned(), 1),
+    ]));
+    cx.update(|cx| {
+        FluentTheme::update(|theme| theme.mono_font_features = custom.clone(), cx);
+    });
+    settle(cx, window);
+
+    cx.update(|cx| {
+        assert_eq!(cx.fluent().mono_font_features, custom);
+        FluentTheme::change(FluentAppearance::Dark, cx);
+        assert_eq!(cx.fluent().mono_font_features, custom);
+    });
+    settle(cx, window);
+
+    let frame = on(cx, window, |window, _| bounds_of(window, part::FRAME));
+    assert_eq!(frame.size, BOX);
+    caret_at(cx, window, &state, 0);
+    on(cx, window, |window, cx| window.input("// ok\n", cx));
+    settle(cx, window);
+    assert!(value(cx, &state).starts_with("// ok\n"));
+}

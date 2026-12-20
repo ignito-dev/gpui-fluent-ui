@@ -22,7 +22,7 @@ features = ["bundled-mono-font"]
 default = ["bundled-fonts"]
 bundled-fonts = ["fluent-assets/bundled-fonts"]
 # Forward `fluent-assets/bundled-mono-font` and default
-# `FluentTheme::mono_family` to JetBrains Mono (~545 KB). Off by default.
+# `FluentTheme::mono_family` to JetBrains Mono NL (~203 KB compressed / ~410 KB raw). Off by default.
 bundled-mono-font = ["fluent-assets/bundled-mono-font"]
 
 [dependencies]

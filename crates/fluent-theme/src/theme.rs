@@ -94,16 +94,43 @@ pub struct FluentTheme {
     /// Add to the list rather than replacing it — tabular figures are
     /// `("tnum", 1)` — or keep `kern` in whatever replaces it.
     pub font_features: FontFeatures,
+    /// The OpenType features monospace controls shape text with.
+    ///
+    /// Defaults to `[("calt", 0), ("liga", 0)]`, disabling coding ligatures
+    /// (`!=`, `->`, `=>`) on user-chosen or system monospace fonts across both
+    /// macOS CoreText and Windows DirectWrite while keeping `ccmp` and `locl`
+    /// intact for combining marks and complex scripts. To opt in to coding
+    /// ligatures, call [`FluentTheme::with_mono_font_features`] with
+    /// [`FontFeatures::default`] or `[("calt", 1), ("liga", 1)]`.
+    ///
+    /// On macOS CoreText, ligatured code fonts with large `GSUB` tables (for
+    /// example, standard JetBrains Mono with 460 `GSUB` lookups, 154 in
+    /// `calt`) cost ~6.1 ms per 54 × 1 KB lines vs ~0.58 ms for Menlo on Apple
+    /// M4 with `calt` on, and remain ~75% slower (~1.0 ms) even with all
+    /// OpenType features disabled because CoreText pays for evaluating the
+    /// large `GSUB` table regardless of requested features (Windows DirectWrite
+    /// is unaffected). Setting `calt=0` and `liga=0` avoids the `calt` cliff on
+    /// user-chosen or system monospace fonts, while the `bundled-mono-font`
+    /// feature ships JetBrains Mono NL (which omits the `GSUB` table).
+    pub mono_font_features: FontFeatures,
     /// The monospace family, for code and numeric alignment.
     ///
     /// Fluent 2's `fontFamilyMonospace` is a CSS stack (Consolas first), and
     /// GPUI resolves one family name rather than a stack. With the opt-in
     /// `bundled-mono-font` feature enabled, this defaults to the bundled
-    /// JetBrains Mono typeface registered by `fluent-assets` so code and
-    /// fixed-width text render with identical metrics on every platform. GPUI
-    /// draws its coding ligatures (`!=`, `->`, `=>`) by default via OpenType
-    /// `calt`; disable them on a text style with
-    /// [`FontFeatures::disable_ligatures`]. With `bundled-mono-font` disabled
+    /// JetBrains Mono NL typeface (`"JetBrains Mono NL"`) registered by
+    /// `fluent-assets` so code and fixed-width text render with identical
+    /// metrics on every platform. JetBrains Mono NL omits the `GSUB` ligature
+    /// table: on macOS CoreText, ligatured code fonts with large `GSUB` tables
+    /// (such as standard JetBrains Mono: 460 lookups, 154 in `calt`) cost
+    /// ~6.1 ms per 54 × 1 KB lines vs ~0.58 ms for Menlo on Apple M4 with
+    /// `calt` on, and remain ~75% slower (~1.0 ms) even with all OpenType
+    /// features disabled because CoreText evaluates the `GSUB` table
+    /// regardless of requested features (Windows DirectWrite is unaffected).
+    /// For user-chosen or system monospace fonts, [`FluentTheme::mono_font_features`]
+    /// defaults to `[("calt", 0), ("liga", 0)]` to disable `calt` and `liga`
+    /// ligatures (or disable them on an individual text style with
+    /// [`FontFeatures::disable_ligatures`]). With `bundled-mono-font` disabled
     /// (the default), it falls back to each platform's default monospace
     /// family (`Menlo` on macOS, `Consolas` on Windows, `DejaVu Sans Mono` on
     /// Linux).
@@ -166,6 +193,7 @@ impl FluentTheme {
             typography: TypographyRamp::default(),
             font_family: default_font_family(),
             font_features: default_font_features(),
+            mono_font_features: default_mono_font_features(),
             mono_family: default_mono_family(),
         }
     }
@@ -259,6 +287,17 @@ impl FluentTheme {
         self
     }
 
+    /// Replaces the OpenType features monospace controls shape text with.
+    ///
+    /// Defaults to `[("calt", 0), ("liga", 0)]`; pass
+    /// [`FontFeatures::default`] or `[("calt", 1), ("liga", 1)]` to opt in to
+    /// coding ligatures. See [`FluentTheme::mono_font_features`].
+    #[must_use]
+    pub fn with_mono_font_features(mut self, features: FontFeatures) -> Self {
+        self.mono_font_features = features;
+        self
+    }
+
     fn set_brand(&mut self, ramp: BrandRamp) {
         self.colors.apply_brand(&ramp, self.token_appearance());
         self.brand = ramp;
@@ -319,6 +358,7 @@ impl FluentTheme {
                 let mut next = Self::new(appearance).with_brand(theme.brand);
                 next.set_font_family(theme.font_family.clone());
                 next.font_features = theme.font_features.clone();
+                next.mono_font_features = theme.mono_font_features.clone();
                 next.mono_family = theme.mono_family.clone();
                 next.editor_line_height = theme.editor_line_height;
                 next.set_contrast_palette(theme.contrast_palette);
@@ -484,6 +524,17 @@ fn default_font_features() -> FontFeatures {
     FontFeatures(KERNED.clone())
 }
 
+/// Disables coding ligatures on monospace fonts across shapers while keeping
+/// `ccmp` and `locl` intact; see [`FluentTheme::mono_font_features`].
+///
+/// One list is shared: a theme is rebuilt on every appearance switch, and the
+/// features are part of the key GPUI caches a resolved font under.
+fn default_mono_font_features() -> FontFeatures {
+    static NO_LIGATURES: LazyLock<Arc<Vec<(String, u32)>>> =
+        LazyLock::new(|| Arc::new(vec![("calt".to_owned(), 0), ("liga".to_owned(), 0)]));
+    FontFeatures(NO_LIGATURES.clone())
+}
+
 #[cfg(feature = "bundled-fonts")]
 const VARIABLE_TEXT: &str = "Segoe UI Variable Text";
 
@@ -534,11 +585,11 @@ fn default_font_family() -> SharedString {
 /// The default monospace font family, for code and numeric alignment.
 ///
 /// With the opt-in `bundled-mono-font` feature enabled, this is the bundled
-/// JetBrains Mono typeface so monospace text renders with identical metrics
-/// across macOS, Windows and Linux. With `bundled-mono-font` disabled (the
-/// default), this falls back to each platform's monospace family (`Menlo` on
-/// macOS, `Consolas` on Windows, `DejaVu Sans Mono` on Linux), matching the
-/// Base layer's choice.
+/// JetBrains Mono NL typeface so monospace text renders with identical metrics
+/// across macOS, Windows and Linux without the `GSUB` ligature shaping cost on
+/// CoreText. With `bundled-mono-font` disabled (the default), this falls back
+/// to each platform's monospace family (`Menlo` on macOS, `Consolas` on
+/// Windows, `DejaVu Sans Mono` on Linux), matching the Base layer's choice.
 fn default_mono_family() -> SharedString {
     #[cfg(feature = "bundled-mono-font")]
     {

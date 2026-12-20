@@ -62,18 +62,20 @@ pub(crate) const UI_LICENSES: &[(&str, &[u8])] = &[
     ),
 ];
 
-/// Bundled JetBrains Mono faces, sorted by virtual asset path.
+/// Bundled JetBrains Mono NL faces, sorted by virtual asset path.
 #[cfg(feature = "bundled-mono-font")]
 pub(crate) const MONO_FONTS: &[PackedFont] = &[
     PackedFont {
-        path: "fonts/jetbrains-mono/JetBrainsMono-Bold.ttf",
-        raw_len: 277_828,
-        deflated: include_bytes!("../data/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf.deflate"),
+        path: "fonts/jetbrains-mono/JetBrainsMonoNL-Bold.ttf",
+        raw_len: 210_988,
+        deflated: include_bytes!("../data/fonts/jetbrains-mono/JetBrainsMonoNL-Bold.ttf.deflate"),
     },
     PackedFont {
-        path: "fonts/jetbrains-mono/JetBrainsMono-Regular.ttf",
-        raw_len: 273_900,
-        deflated: include_bytes!("../data/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf.deflate"),
+        path: "fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf",
+        raw_len: 208_576,
+        deflated: include_bytes!(
+            "../data/fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf.deflate"
+        ),
     },
 ];
 

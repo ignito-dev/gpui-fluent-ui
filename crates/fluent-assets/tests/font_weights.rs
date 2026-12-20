@@ -70,8 +70,8 @@ mod weights {
         ]);
         #[cfg(feature = "bundled-mono-font")]
         checks.push((
-            "jetbrains_mono_registers_regular_and_bold_with_monospace_metrics",
-            jetbrains_mono_registers_regular_and_bold_with_monospace_metrics,
+            "jetbrains_mono_nl_registers_regular_and_bold_with_monospace_metrics",
+            jetbrains_mono_nl_registers_regular_and_bold_with_monospace_metrics,
         ));
         for (name, check) in checks {
             // A failed check panics, which fails the target.
@@ -394,15 +394,16 @@ mod weights {
         });
     }
 
-    /// JetBrains Mono is monospace, so Regular and Bold share the same advance
-    /// width; we check direct family registration, equal advance widths across
-    /// narrow (`iiii`) and wide (`WWWW`) glyphs in both weights, distinct
-    /// rasterized glyph width and ink coverage between Regular and Bold, and
-    /// that GPUI shapes its coding ligatures (`!=`, `->`, `=>`) by default and
-    /// disables them with `FontFeatures::disable_ligatures()`.
+    /// JetBrains Mono NL is monospace and has no ligatures, so Regular and
+    /// Bold share the same advance width; we check direct family registration,
+    /// equal advance widths across narrow (`iiii`) and wide (`WWWW`) glyphs in
+    /// both weights, distinct rasterized glyph width and ink coverage between
+    /// Regular and Bold, and that `"!= -> =>"` shapes identically as 8
+    /// non-ligated glyphs with default `FontFeatures` and
+    /// `FontFeatures::disable_ligatures()`.
     #[cfg(feature = "bundled-mono-font")]
-    fn jetbrains_mono_registers_regular_and_bold_with_monospace_metrics() {
-        let family = MonoFontFamily::JetBrainsMono;
+    fn jetbrains_mono_nl_registers_regular_and_bold_with_monospace_metrics() {
+        let family = MonoFontFamily::JetBrainsMonoNl;
         for (label, loader) in [
             (
                 "load_fonts",
@@ -429,15 +430,17 @@ mod weights {
                 let regular_id = cx.text_system().resolve_font(&regular);
                 let bold_id = cx.text_system().resolve_font(&bold);
 
-                for (weight, id) in [(FontWeight::NORMAL, regular_id), (FontWeight::BOLD, bold_id)]
-                {
+                for (weight, id) in [
+                    (FontWeight::NORMAL, regular_id),
+                    (FontWeight::BOLD, bold_id),
+                ] {
                     let resolved = cx.text_system().get_font_for_id(id);
                     assert!(
                         resolved
                             .as_ref()
                             .is_some_and(|font| font.family == family.family_name()),
-                        "{label}: JetBrains Mono at {weight} resolved to {resolved:?} instead of \
-                         the bundled family"
+                        "{label}: JetBrains Mono NL at {weight} resolved to {resolved:?} instead \
+                         of the bundled family"
                     );
                 }
 
@@ -447,7 +450,7 @@ mod weights {
                 let bold_i = shaped_width(cx, bold.clone(), "iiii", 100.);
                 let bold_w = shaped_width(cx, bold, "WWWW", 100.);
                 println!(
-                    "    {label} JetBrains Mono: reg i={reg_i}, reg W={reg_w}, \
+                    "    {label} JetBrains Mono NL: reg i={reg_i}, reg W={reg_w}, \
                      bold i={bold_i}, bold W={bold_w}"
                 );
                 assert!(
@@ -465,11 +468,12 @@ mod weights {
 
                 // Distinct faces: Bold's rasterized stem (`|`) is wider and carries
                 // more ink coverage than Regular's on every platform.
-                let (reg_size, reg_ink) = rasterize_glyph_ink(platform_text.as_ref(), regular_id, '|');
+                let (reg_size, reg_ink) =
+                    rasterize_glyph_ink(platform_text.as_ref(), regular_id, '|');
                 let (bold_size, bold_ink) =
                     rasterize_glyph_ink(platform_text.as_ref(), bold_id, '|');
                 println!(
-                    "    {label} JetBrains Mono '|' raster: reg={reg_size:?} (ink={reg_ink}), \
+                    "    {label} JetBrains Mono NL '|' raster: reg={reg_size:?} (ink={reg_ink}), \
                      bold={bold_size:?} (ink={bold_ink})"
                 );
                 assert!(
@@ -482,10 +486,11 @@ mod weights {
                      (reg={reg_size:?} ink={reg_ink}, bold={bold_size:?} ink={bold_ink})"
                 );
 
-                // Ligatures: GPUI enables `calt` by default, so `!= -> =>` produces
-                // different glyphs than with `FontFeatures::disable_ligatures()`.
+                // No ligatures: JetBrains Mono NL omits the GSUB table, so `!= -> =>`
+                // shapes identically as 8 non-ligated glyphs under default features
+                // and `FontFeatures::disable_ligatures()`.
+                let text = "!= -> =>";
                 let shape_glyph_ids = |font: Font| -> Vec<u32> {
-                    let text = "!= -> =>";
                     let run = TextRun {
                         len: text.len(),
                         font,
@@ -505,13 +510,32 @@ mod weights {
                 let mut no_lig = regular;
                 no_lig.features = FontFeatures::disable_ligatures();
                 let disabled_glyphs = shape_glyph_ids(no_lig);
+                let expected_glyphs: Vec<u32> = text
+                    .chars()
+                    .map(|ch| {
+                        platform_text
+                            .glyph_for_char(regular_id, ch)
+                            .unwrap_or_else(|| panic!("no glyph for '{ch}' in {regular_id:?}"))
+                            .0
+                    })
+                    .collect();
                 println!(
-                    "    {label} JetBrains Mono '!= -> =>' glyphs: default={default_glyphs:?}, \
-                     disable_ligatures={disabled_glyphs:?}"
+                    "    {label} JetBrains Mono NL '!= -> =>' glyphs: default={default_glyphs:?}, \
+                     disable_ligatures={disabled_glyphs:?}, expected={expected_glyphs:?}"
                 );
-                assert_ne!(
+                assert_eq!(
                     default_glyphs, disabled_glyphs,
-                    "{label}: expected GPUI default features to activate JetBrains Mono calt ligatures"
+                    "{label}: expected JetBrains Mono NL to shape '!= -> =>' identically with \
+                     default FontFeatures and disable_ligatures"
+                );
+                assert_eq!(
+                    default_glyphs.len(),
+                    8,
+                    "{label}: expected 8 non-ligated glyphs for '!= -> =>'"
+                );
+                assert_eq!(
+                    default_glyphs, expected_glyphs,
+                    "{label}: expected '!= -> =>' glyphs to match unligated glyph_for_char"
                 );
             });
         }

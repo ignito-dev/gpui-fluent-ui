@@ -17,9 +17,12 @@ The default-on `bundled-fonts` feature forwards bundled UI typefaces through
 `fluent-assets` and `fluent-theme`; disable it with `default-features = false`
 to use each platform's system UI font instead.
 
-The opt-in `bundled-mono-font` feature (off by default) forwards JetBrains Mono
-(Regular and Bold, about 265 KB compressed) through `fluent-assets` and `fluent-theme` so
-`FluentTheme::mono_family` defaults to `"JetBrains Mono"`.
+The opt-in `bundled-mono-font` feature (off by default) forwards JetBrains Mono NL
+(Regular and Bold, about 203 KB compressed / ~410 KB raw) through `fluent-assets`
+and `fluent-theme` so `FluentTheme::mono_family` defaults to `"JetBrains Mono NL"`,
+omitting the `GSUB` ligature table to avoid macOS CoreText shaping overhead.
+`FluentTheme::mono_font_features` defaults to `[("calt", 0), ("liga", 0)]` so
+user-chosen or system monospace fonts also avoid coding ligatures and `calt` cost.
 
 The `charts` feature adds `fluent_components::chart`: GPUI Kit's charts in
 Fluent's colours. It is the one feature that compiles GPUI Kit's styled layer,

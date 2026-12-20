@@ -10,13 +10,13 @@ use gpui_kit::{AssetSource as _, FontWeight, SharedString};
 use std::collections::BTreeSet;
 
 const FONT_FAMILIES: [FontFamily; 2] = [FontFamily::Inter, FontFamily::Selawik];
-const MONO_FONT_FAMILIES: [MonoFontFamily; 1] = [MonoFontFamily::JetBrainsMono];
+const MONO_FONT_FAMILIES: [MonoFontFamily; 1] = [MonoFontFamily::JetBrainsMonoNl];
 
 /// Inter's four weights plus Selawik's three.
 #[cfg(feature = "bundled-fonts")]
 const BUNDLED_FACES: usize = 7;
 
-/// JetBrains Mono's Regular and Bold faces.
+/// JetBrains Mono NL's Regular and Bold faces.
 #[cfg(feature = "bundled-mono-font")]
 const BUNDLED_MONO_FACES: usize = 2;
 
@@ -268,19 +268,20 @@ fn no_mono_font_or_licence_file_is_served_without_bundled_mono_font() {
 #[test]
 fn mono_font_family_metadata_and_weight_resolution() {
     assert_eq!(MonoFontFamily::ALL, MONO_FONT_FAMILIES);
-    assert_eq!(MonoFontFamily::default(), MonoFontFamily::JetBrainsMono);
+    assert_eq!(MonoFontFamily::default(), MonoFontFamily::JetBrainsMonoNl);
     assert_eq!(
-        MonoFontFamily::JetBrainsMono.family_name(),
-        "JetBrains Mono"
+        MonoFontFamily::JetBrainsMonoNl.family_name(),
+        "JetBrains Mono NL"
     );
     assert_eq!(
-        MonoFontFamily::from_family_name("JetBrains Mono"),
-        Some(MonoFontFamily::JetBrainsMono)
+        MonoFontFamily::from_family_name("JetBrains Mono NL"),
+        Some(MonoFontFamily::JetBrainsMonoNl)
     );
-    assert_eq!(MonoFontFamily::from_family_name("jetbrains mono"), None);
+    assert_eq!(MonoFontFamily::from_family_name("JetBrains Mono"), None);
+    assert_eq!(MonoFontFamily::from_family_name("jetbrains mono nl"), None);
     assert_eq!(MonoFontFamily::from_family_name("Consolas"), None);
 
-    let family = MonoFontFamily::JetBrainsMono;
+    let family = MonoFontFamily::JetBrainsMonoNl;
     assert_eq!(family.nearest_weight(FontWeight::THIN), FontWeight::NORMAL);
     assert_eq!(
         family.nearest_weight(FontWeight::NORMAL),
@@ -377,7 +378,7 @@ fn compressed_storage_paths_are_never_exposed() {
         "fonts/inter/Inter-Regular.otf.deflate",
         "data/fonts/inter/Inter-Regular.otf.deflate",
         "fonts/selawik/selawk.ttf.deflate",
-        "fonts/jetbrains-mono/JetBrainsMono-Regular.ttf.deflate",
+        "fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf.deflate",
         "data/icons.bin",
         "icons.bin",
     ] {

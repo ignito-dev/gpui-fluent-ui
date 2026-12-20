@@ -10,15 +10,15 @@ records the source data used to generate the published tokens.
 | --- | --- | --- | --- | --- |
 | `crates/fluent-assets/assets/fonts/inter/Inter-{Regular,Medium,SemiBold,Bold}.otf` | [Inter 4.001, revision `9221beed3`](https://github.com/rsms/inter/blob/9221beed3/LICENSE.txt), as recorded in the font metadata | SIL OFL 1.1 | [Inter notice](../crates/fluent-assets/assets/fonts/inter/LICENSE.txt), included in `fluent-assets` and embedded alongside the fonts | Retain the copyright and OFL text with the fonts. The OFL restricts selling the font by itself. The bundled notice declares no Reserved Font Name. |
 | `crates/fluent-assets/assets/fonts/selawik/{selawk,selawksb,selawkb}.ttf` | [Microsoft Selawik 1.01](https://github.com/microsoft/Selawik), as recorded in the font metadata. The notice is from [revision `89362e8`](https://github.com/microsoft/Selawik/blob/89362e84731d1f5777fa078fd4d5ebbd339e4378/LICENSE.txt). | SIL OFL 1.1 | [Selawik notice](../crates/fluent-assets/assets/fonts/selawik/LICENSE.txt), included in `fluent-assets` and embedded alongside the fonts | Retain the copyright and OFL text with the fonts. The OFL restricts selling the font by itself and use of the reserved name Selawik in modified versions without permission. |
-| `crates/fluent-assets/assets/fonts/jetbrains-mono/JetBrainsMono-{Regular,Bold}.ttf` | [JetBrains Mono 2.304 (`v2.304`)](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304), static TTFs from `fonts/ttf/`. The notice is [`OFL.txt` from `v2.304`](https://github.com/JetBrains/JetBrainsMono/blob/v2.304/OFL.txt). | SIL OFL 1.1 | [JetBrains Mono notice](../crates/fluent-assets/assets/fonts/jetbrains-mono/LICENSE.txt), included in `fluent-assets` and embedded alongside the fonts when `bundled-mono-font` is enabled | Retain the copyright (`Copyright 2020 The JetBrains Mono Project Authors`) and OFL text with the fonts. The OFL restricts selling the font by itself. The bundled notice declares no Reserved Font Name. |
+| `crates/fluent-assets/assets/fonts/jetbrains-mono/JetBrainsMonoNL-{Regular,Bold}.ttf` | [JetBrains Mono 2.304 (`v2.304`)](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304), static no-ligature TTFs from `fonts/ttf/`. The notice is [`OFL.txt` from `v2.304`](https://github.com/JetBrains/JetBrainsMono/blob/v2.304/OFL.txt). | SIL OFL 1.1 | [JetBrains Mono notice](../crates/fluent-assets/assets/fonts/jetbrains-mono/LICENSE.txt), included in `fluent-assets` and embedded alongside the fonts when `bundled-mono-font` is enabled | Retain the copyright (`Copyright 2020 The JetBrains Mono Project Authors`) and OFL text with the fonts. The OFL restricts selling the font by itself. The bundled notice declares no Reserved Font Name. |
 
 All three vendored notices match their linked upstream text (Inter and Selawik
 after normalizing line endings; JetBrains Mono byte for byte). Embedding of
 Inter, Selawik and their `LICENSE.txt` notices in `Assets` is controlled by the
 default-on `bundled-fonts` feature; disabling it (`default-features = false`)
 omits them from the compiled binary. The opt-in `bundled-mono-font` feature
-embeds JetBrains Mono Regular and Bold and their `LICENSE.txt` notice in
-`Assets` (~265 KB compressed).
+embeds JetBrains Mono NL Regular and Bold and their `LICENSE.txt` notice in
+`Assets` (~203 KB compressed).
 
 The default Fluent theme checks the host for Segoe UI Variable Text and
 Segoe UI. Neither is distributed with the project. Selawik is the bundled

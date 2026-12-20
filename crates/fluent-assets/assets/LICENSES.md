@@ -8,7 +8,7 @@ to be open source.
 
 All three typefaces are under the SIL Open Font License 1.1, which requires the
 licence text to travel with the font. Inter and Selawik are embedded behind the
-default-on `bundled-fonts` feature, and JetBrains Mono behind the opt-in
+default-on `bundled-fonts` feature, and JetBrains Mono NL behind the opt-in
 `bundled-mono-font` feature (off by default); the `LICENSE.txt` files are
 embedded alongside the faces for that reason, and `FontFamily::license_path` /
 `MonoFontFamily::license_path` return the asset paths so an application can
@@ -23,26 +23,26 @@ font files nor its `LICENSE.txt` notices are embedded in the binary.
 | `fonts/inter/LICENSE.txt` | Inter | 4.001 | SIL OFL 1.1 (the licence text itself) | https://github.com/rsms/inter/blob/master/LICENSE.txt |
 | `fonts/selawik/selawk.ttf`, `selawksb.ttf`, `selawkb.ttf` | Microsoft Selawik | 1.01 (from the font's own version string) | SIL OFL 1.1 | https://github.com/microsoft/Selawik |
 | `fonts/selawik/LICENSE.txt` | Microsoft Selawik, commit `89362e84731d1f5777fa078fd4d5ebbd339e4378` | — | SIL OFL 1.1 (the licence text itself) | https://github.com/microsoft/Selawik/blob/master/LICENSE.txt |
-| `fonts/jetbrains-mono/JetBrainsMono-Regular.ttf`, `JetBrainsMono-Bold.ttf` | JetBrains Mono (JetBrains s.r.o.) | 2.304 (from release tag `v2.304` and the font's own version string) | SIL OFL 1.1 | https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304 |
+| `fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf`, `JetBrainsMonoNL-Bold.ttf` | JetBrains Mono NL (JetBrains s.r.o.) | 2.304 (from release tag `v2.304` and the font's own version string) | SIL OFL 1.1 | https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304 |
 | `fonts/jetbrains-mono/LICENSE.txt` | JetBrains Mono (`OFL.txt` from `v2.304`, unmodified) | 2.304 | SIL OFL 1.1 (the licence text itself) | https://github.com/JetBrains/JetBrainsMono/blob/v2.304/OFL.txt |
 
-The JetBrains Mono files come from `JetBrainsMono-2.304.zip` (release
+The JetBrains Mono NL files come from `JetBrainsMono-2.304.zip` (release
 [`v2.304`](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304),
 https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip),
 unpacked unchanged. Their SHA-256 sums, to check a future update against:
 
 | File | SHA-256 |
 | --- | --- |
-| `JetBrainsMono-Regular.ttf` | `a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f` |
-| `JetBrainsMono-Bold.ttf` | `5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb` |
+| `JetBrainsMonoNL-Regular.ttf` | `fb3b2575d7b0657359707993288f12a7360344d39387bb26050e276d61f6bd2a` |
+| `JetBrainsMonoNL-Bold.ttf` | `0198e841824025f8876e5c297f0b9b497ee8d6eb9969710a3328e1303f996ec3` |
 | `LICENSE.txt` | `30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad` |
 
 The default theme tries Segoe UI Variable Text and Segoe UI on the host,
 then falls back to bundled Selawik. Selawik carries weights 400, 600 and 700
 and uses 400 for the Medium role. Inter carries all four Fluent weights
 (400, 500, 600 and 700) and is used for comparisons with the React reference.
-The optional `bundled-mono-font` feature embeds JetBrains Mono Regular and
-Bold (400 and 700, about 265 KB compressed).
+The optional `bundled-mono-font` feature embeds JetBrains Mono NL Regular and
+Bold (400 and 700, about 203 KB compressed / ~410 KB raw).
 
 The Selawik licence states: *"Copyright 2015, Microsoft Corporation
 (www.microsoft.com), with Reserved Font Name Selawik. [...] This Font Software

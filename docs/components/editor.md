@@ -83,12 +83,28 @@ for a warning, `colorCompoundBrandForeground1` for information and
 `colorNeutralForeground3` for a hint. Its message shows under the range
 while the pointer is on it.
 
-The editor uses the theme's monospace family (`theme.mono_family`) at Body 1's
-size. It shares `theme.editor_line_height` with `Textarea`. A 14 px font gets
-16 px rows by default. Use `.line_height(...)` to override one editor.
-By default, the editor uses the platform's monospace family. Enable
-`features = ["bundled-mono-font"]` for JetBrains Mono Regular and Bold
-(about 265 KB compressed).
+The editor uses the theme's monospace family (`theme.mono_family`) and
+monospace OpenType features (`theme.mono_font_features`, defaulting to
+`[("calt", 0), ("liga", 0)]`) at Body 1's size. It shares
+`theme.editor_line_height` with `Textarea`. A 14 px font gets 16 px rows by
+default. Use `.line_height(...)` to override one editor, and
+`FluentTheme::with_mono_font_features` to change the monospace OpenType
+features across the theme. By default, the editor uses the platform's
+monospace family. Enable `features = ["bundled-mono-font"]` for JetBrains Mono
+NL Regular and Bold (about 203 KB compressed).
+
+> **macOS CoreText shaping cost:** On macOS, ligatured monospace fonts with
+> large `GSUB` tables (such as standard JetBrains Mono, which carries 460
+> `GSUB` lookups, 154 in `calt`) are expensive for CoreText to shape—around
+> 6.1 ms per 54 × 1 KB lines with `calt` enabled versus ~0.58 ms for Menlo on
+> Apple M4, and still ~75% slower (~1.0 ms) even with all OpenType features
+> disabled because CoreText pays to evaluate the `GSUB` table regardless of
+> requested features (Windows DirectWrite is unaffected). `bundled-mono-font`
+> therefore embeds **JetBrains Mono NL** (the no-ligature build with no `GSUB`
+> table), and `theme.mono_font_features` defaults to
+> `[("calt", 0), ("liga", 0)]` so user-chosen or system monospace fonts avoid
+> coding ligatures and `calt`/`liga` shaping overhead while keeping `ccmp`,
+> `locl`, and `rlig` intact.
 
 ### Syntax highlighting
 

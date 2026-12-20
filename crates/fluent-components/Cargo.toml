@@ -120,7 +120,7 @@ virtual_list = []
 # Forward `bundled-fonts` to `fluent-assets` and `fluent-theme`. On by default.
 bundled-fonts = ["fluent-assets/bundled-fonts", "fluent-theme/bundled-fonts"]
 # Forward `bundled-mono-font` to `fluent-assets` and `fluent-theme` (JetBrains
-# Mono Regular and Bold, ~545 KB). Off by default.
+# Mono NL Regular and Bold, ~203 KB compressed / ~410 KB raw). Off by default.
 bundled-mono-font = [
     "fluent-assets/bundled-mono-font",
     "fluent-theme/bundled-mono-font",

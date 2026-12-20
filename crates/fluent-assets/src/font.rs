@@ -141,12 +141,22 @@ impl FontFamily {
 /// `bundled-mono-font`, `fluent-theme` falls back per platform (Menlo on macOS,
 /// Consolas on Windows, DejaVu Sans Mono on Linux), so code and fixed-width
 /// text measure and wrap differently across platforms. Enabling
-/// `bundled-mono-font` embeds [`MonoFontFamily::JetBrainsMono`] (SIL OFL 1.1),
-/// registers it alongside the UI faces in [`load_fonts`] / [`load_fonts_for`],
-/// and defaults `FluentTheme::mono_family` to it.
+/// `bundled-mono-font` embeds [`MonoFontFamily::JetBrainsMonoNl`]
+/// (JetBrains Mono NL 2.304, SIL OFL 1.1), registers it alongside the UI faces
+/// in [`load_fonts`] / [`load_fonts_for`], and defaults
+/// `FluentTheme::mono_family` to `"JetBrains Mono NL"`.
 ///
-/// GPUI draws JetBrains Mono's coding ligatures (such as `!=`, `->`, `=>`) by
-/// default via OpenType `calt`; disable them on a text style with
+/// Why JetBrains Mono NL (no ligatures) is bundled: on macOS CoreText,
+/// ligatured code fonts with large `GSUB` tables (such as standard JetBrains
+/// Mono, with 460 `GSUB` lookups, 154 in `calt`) cost ~6.1 ms per 54 × 1 KB
+/// lines vs ~0.58 ms for Menlo on Apple M4 with `calt` enabled, and remain
+/// ~75% slower (~1.0 ms) even with all OpenType features disabled because
+/// CoreText pays for the large `GSUB` table regardless of requested features
+/// (Windows DirectWrite is unaffected). JetBrains Mono NL omits the `GSUB`
+/// table entirely, avoiding coding ligatures (`!=`, `->`, `=>`) and that
+/// CoreText shaping penalty. For user-chosen or system monospace fonts that
+/// include ligatures, `FluentTheme::mono_font_features` defaults to disabling
+/// `calt` and `liga`, or callers can disable them on a text style with
 /// `FontFeatures::disable_ligatures()` (or `("calt", 0)`).
 ///
 /// Non-exhaustive: a family may be added, so match with a wildcard arm, and go
@@ -154,14 +164,14 @@ impl FontFamily {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub enum MonoFontFamily {
-    /// JetBrains Mono 2.304, with static weights 400 and 700.
+    /// JetBrains Mono NL 2.304, with static weights 400 and 700.
     #[default]
-    JetBrainsMono,
+    JetBrainsMonoNl,
 }
 
 impl MonoFontFamily {
     /// Every bundled monospace family, the default first.
-    pub const ALL: &'static [Self] = &[Self::JetBrainsMono];
+    pub const ALL: &'static [Self] = &[Self::JetBrainsMonoNl];
 
     /// The bundled monospace family that declares `name`, or `None` for a font
     /// this crate does not ship.
@@ -176,7 +186,7 @@ impl MonoFontFamily {
     /// `TextStyle` or `FluentTheme::mono_family`.
     pub fn family_name(&self) -> SharedString {
         match self {
-            Self::JetBrainsMono => "JetBrains Mono",
+            Self::JetBrainsMonoNl => "JetBrains Mono NL",
         }
         .into()
     }
@@ -185,9 +195,9 @@ impl MonoFontFamily {
     /// is enabled, lightest first.
     pub fn asset_paths(&self) -> &'static [&'static str] {
         match self {
-            Self::JetBrainsMono => &[
-                "fonts/jetbrains-mono/JetBrainsMono-Regular.ttf",
-                "fonts/jetbrains-mono/JetBrainsMono-Bold.ttf",
+            Self::JetBrainsMonoNl => &[
+                "fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf",
+                "fonts/jetbrains-mono/JetBrainsMonoNL-Bold.ttf",
             ],
         }
     }
@@ -197,7 +207,7 @@ impl MonoFontFamily {
     /// Parallel to [`MonoFontFamily::asset_paths`].
     pub fn bundled_weights(&self) -> &'static [FontWeight] {
         match self {
-            Self::JetBrainsMono => &[FontWeight::NORMAL, FontWeight::BOLD],
+            Self::JetBrainsMonoNl => &[FontWeight::NORMAL, FontWeight::BOLD],
         }
     }
 
@@ -215,19 +225,19 @@ impl MonoFontFamily {
     /// The path [`Assets`] serves this family's licence text at when
     /// `bundled-mono-font` is enabled.
     ///
-    /// JetBrains Mono is under the SIL Open Font License 1.1, which requires
+    /// JetBrains Mono NL is under the SIL Open Font License 1.1, which requires
     /// the licence to travel with the font. It is embedded alongside the faces
     /// so a single-file binary can satisfy that from its own assets.
     pub fn license_path(&self) -> &'static str {
         match self {
-            Self::JetBrainsMono => "fonts/jetbrains-mono/LICENSE.txt",
+            Self::JetBrainsMonoNl => "fonts/jetbrains-mono/LICENSE.txt",
         }
     }
 }
 
 /// Registers all bundled UI families in one batch,
 /// and — when the opt-in `bundled-mono-font` feature is enabled — the bundled
-/// monospace family, [`MonoFontFamily::JetBrainsMono`].
+/// monospace family, [`MonoFontFamily::JetBrainsMonoNl`].
 ///
 /// Call it once from the `run` closure, before opening a window. Registering
 /// the same faces again is harmless but clears the text system's layout cache.

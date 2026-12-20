@@ -1,6 +1,6 @@
 [package]
 name = "fluent-assets"
-description = "The Inter, Selawik and JetBrains Mono typefaces and a subset of the Fluent System Icons, embedded for GPUI. The assets of gpui-fluent-ui."
+description = "The Inter, Selawik and JetBrains Mono NL typefaces and a subset of the Fluent System Icons, embedded for GPUI. The assets of gpui-fluent-ui."
 version.workspace = true
 edition.workspace = true
 # This crate's own code is Apache-2.0. It also packages, and embeds when
@@ -39,7 +39,7 @@ default = ["bundled-fonts"]
 # default; when off, no UI font or UI font licence file is embedded and UI font
 # loading is a no-op.
 bundled-fonts = []
-# Embed the JetBrains Mono typeface (Regular and Bold, ~265 KB deflated, ~545 KB
+# Embed the JetBrains Mono NL typeface (Regular and Bold, ~203 KB deflated, ~410 KB
 # raw) and its SIL OFL 1.1 licence text in `Assets`, and register it alongside
 # the UI fonts in `load_fonts` / `load_fonts_for`. Off by default; when off, no
 # monospace font or licence file is embedded.

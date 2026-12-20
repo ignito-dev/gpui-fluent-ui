@@ -429,6 +429,7 @@ impl Render for Pad {
         } else {
             // The bare Base textarea inherits the same spacing as Fluent's controls.
             body.font_family(cx.fluent().mono_family.clone())
+                .font_features(cx.fluent().mono_font_features.clone())
                 .font_weight(super::MONO_WEIGHT)
                 .text_size(px(size))
                 .line_height(cx.fluent().editor_line_height)
