@@ -1189,3 +1189,67 @@ fn rtl_mirrors_radio_and_horizontal_radio_group_order_and_arrows(cx: &mut TestAp
     });
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
 }
+
+#[gpui_kit::test]
+fn a_long_option_wraps_beside_its_circle(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for (size, disabled) in [
+            (FluentSize::Medium, false),
+            (FluentSize::Small, false),
+            (FluentSize::Medium, true),
+        ] {
+            let at = format!("{direction:?} {size:?} disabled={disabled}");
+            let window = mount(cx, SMALL_WINDOW, move |_, _| {
+                vec![
+                    RadioGroup::new("choices")
+                        .with_layout(RadioGroupLayout::Horizontal)
+                        .with_size(size)
+                        .disabled(disabled)
+                        .w(px(180.))
+                        .flex_wrap()
+                        .radio(Radio::new("first").label("Light"))
+                        .radio(Radio::new("second").label("High contrast"))
+                        .into_any_element(),
+                ]
+            });
+            cx.update(|cx| {
+                direction.set_global(cx);
+                fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(2.), cx);
+            });
+            on(cx, window, |window, cx| {
+                window.render_frame(cx);
+                let choice = bounds_of(window, "second");
+                let label = window.within("second").find(part::LABEL).bounds();
+                let indicator = window.within("second").find(part::INDICATOR).bounds();
+                let first = window.within("first").find(part::LABEL).bounds();
+                assert!(choice.size.width <= px(180.), "{at}: {choice:?}");
+                assert!(
+                    label.left() >= choice.left() && label.right() <= choice.right(),
+                    "{at}: {label:?} in {choice:?}"
+                );
+                assert!(
+                    label.top() >= choice.top() && label.bottom() <= choice.bottom(),
+                    "{at}: {label:?} in {choice:?}"
+                );
+                assert!(
+                    label.size.height > first.size.height,
+                    "{at}: {label:?} vs {first:?}"
+                );
+                match direction {
+                    LayoutDirection::Ltr => assert!(
+                        indicator.right() <= label.left(),
+                        "{at}: {indicator:?} before {label:?}"
+                    ),
+                    LayoutDirection::Rtl => assert!(
+                        label.right() <= indicator.left(),
+                        "{at}: {label:?} before {indicator:?}"
+                    ),
+                }
+            });
+        }
+    }
+    cx.update(|cx| {
+        LayoutDirection::Ltr.set_global(cx);
+        fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(1.), cx);
+    });
+}

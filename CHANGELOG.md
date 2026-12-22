@@ -9,6 +9,8 @@
 - `CardHeader` wraps a long title or description clear of the action. A title
   with `truncate()` is cut short inside the card.
 - `Spinner` wraps a long label in the space left in its row.
+- `Radio` wraps a long label beside its circle. Planner's theme choices fit
+  a narrow window at twice the text size.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
 - `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`

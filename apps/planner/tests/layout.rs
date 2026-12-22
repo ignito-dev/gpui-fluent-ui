@@ -1279,11 +1279,7 @@ fn a_long_data_file_path_wraps_inside_its_card(cx: &mut TestAppContext) {
                 found.push(format!("{at}: the link's {line:?} leaves the window"));
             }
         }
-        // At twice the text size the theme's options are too wide for a phone,
-        // whatever the path is.
-        if (scale == 1. || viewport.width > phone.width)
-            && let Some((id, by)) = drawn.overflow
-        {
+        if let Some((id, by)) = drawn.overflow {
             found.push(format!("{at}: {id} is {by:?} outside the window"));
         }
     }
