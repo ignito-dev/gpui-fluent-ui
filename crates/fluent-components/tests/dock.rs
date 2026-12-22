@@ -2290,200 +2290,66 @@ fn hidden_dock_tab_resets_input_alignment_when_direction_changes(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn side_dock_resize_handles_sit_on_the_seam_and_drag_correctly_in_ltr_and_rtl(
+fn a_side_docks_edge_is_the_seam_and_follows_the_pointer_in_both_directions(
     cx: &mut TestAppContext,
 ) {
     let stage = Stage::open(cx);
-    let [main, left, right, bottom] = stage.pages(cx, ["Main", "Left", "Right", "Bottom"]);
-    let area = stage.area(cx, |area, window, cx| {
-        area.set_center(
-            DockLayout::tabs().panel_view(dock::panel(main.clone()), cx),
-            window,
-            cx,
-        );
-        area.set_dock(
-            DockPlacement::Left,
-            DockLayout::tabs().panel_view(dock::panel(left.clone()), cx),
-            window,
-            cx,
-        );
-        area.set_dock(
-            DockPlacement::Right,
-            DockLayout::tabs().panel_view(dock::panel(right.clone()), cx),
-            window,
-            cx,
-        );
-        area.set_dock(
-            DockPlacement::Bottom,
-            DockLayout::tabs().panel_view(dock::panel(bottom.clone()), cx),
-            window,
-            cx,
-        );
-        area.set_dock_size(DockPlacement::Left, px(180.), window, cx);
-        area.set_dock_size(DockPlacement::Right, px(180.), window, cx);
-        area.set_dock_size(DockPlacement::Bottom, px(120.), window, cx);
+    let [main, left, inner, right] = stage.pages(cx, ["Main", "Left", "Inner", "Right"]);
+    stage.area(cx, |area, window, cx| {
+        let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+            DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+        };
+        area.set_center(tabs(&main, cx), window, cx);
+        let split = DockLayout::h_split()
+            .child(tabs(&left, cx), Some(px(120.)))
+            .child(tabs(&inner, cx), None);
+        area.set_dock(DockPlacement::Left, split, window, cx);
+        area.set_dock(DockPlacement::Right, tabs(&right, cx), window, cx);
+        area.set_dock_size(DockPlacement::Left, px(240.), window, cx);
+        area.set_dock_size(DockPlacement::Right, px(140.), window, cx);
     });
-
-    let divider_in = |cx: &mut TestAppContext, handle: Bounds<Pixels>| {
-        on(cx, stage.window, |window, _| {
-            window
-                .find_all(part::DIVIDER)
-                .into_iter()
-                .map(|el| el.bounds())
-                .find(|bounds| {
-                    bounds.left() >= handle.left()
-                        && bounds.right() <= handle.right()
-                        && bounds.top() >= handle.top()
-                        && bounds.bottom() <= handle.bottom()
-                })
-                .expect("a divider inside the handle")
-        })
+    // The seam of a dock with the centre, and which way the centre is.
+    let seam = |cx: &mut TestAppContext, names: [&str; 2]| {
+        let dock = stage
+            .bounds(cx, content(names[0]))
+            .union(&stage.bounds(cx, content(names[1])));
+        if dock.right() <= stage.bounds(cx, content("Main")).left() {
+            (dock.right(), 1.)
+        } else {
+            (dock.left(), -1.)
+        }
     };
 
     for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
         cx.update(|cx| direction.set_global(cx));
-        on(cx, stage.window, |window, cx| {
-            area.update(cx, |area, cx| {
-                area.set_dock_size(DockPlacement::Left, px(180.), window, cx);
-                area.set_dock_size(DockPlacement::Right, px(180.), window, cx);
-                area.set_dock_size(DockPlacement::Bottom, px(120.), window, cx);
-            });
-        });
         stage.settle(cx);
 
-        let area_bounds = stage.bounds(cx, "stage");
-        let center = stage.bounds(cx, content("Main"));
-        let left_dock = stage.bounds(cx, content("Left"));
-        let right_dock = stage.bounds(cx, content("Right"));
-        let left_handle = stage.bounds(cx, "dock-edge-left");
-        let right_handle = stage.bounds(cx, "dock-edge-right");
-        let bottom_handle = stage.bounds(cx, "dock-edge-bottom");
-        let left_divider = divider_in(cx, left_handle);
-        let right_divider = divider_in(cx, right_handle);
-        let bottom_divider = divider_in(cx, bottom_handle);
-
-        // Bottom dock handle always hugs the top seam (below centre) in both directions.
-        assert_eq!(
-            bottom_handle.top(),
-            center.bottom(),
-            "{direction:?}: bottom handle must hug top seam"
-        );
-        assert_eq!(
-            bottom_divider.top(),
-            center.bottom(),
-            "{direction:?}: bottom divider must sit on top seam"
-        );
-
-        if direction == LayoutDirection::Ltr {
-            assert_eq!(left_dock.left(), area_bounds.left());
-            assert_eq!(right_dock.right(), area_bounds.right());
-            assert_eq!(left_dock.right(), center.left());
-            assert_eq!(right_dock.left(), center.right());
-            // Left dock seam is its right edge; right dock seam is its left edge.
-            assert_eq!(left_handle.right(), left_dock.right());
-            assert_eq!(left_divider.right(), left_dock.right());
-            assert_eq!(right_handle.left(), right_dock.left());
-            assert_eq!(right_divider.left(), right_dock.left());
-
-            // Drag left dock inward (rightward) to widen, then outward (leftward) to narrow.
-            let from = left_handle.center();
-            let to = point(from.x + px(40.), from.y);
-            stage.drag(cx, from, to);
-            let widened = to.x - area_bounds.left();
-            assert!(widened > px(210.) && widened < px(225.), "{widened:?}");
-            assert_eq!(stage.bounds(cx, content("Left")).size.width, widened);
-
-            let from = stage.bounds(cx, "dock-edge-left").center();
-            let to = point(from.x - px(25.), from.y);
-            stage.drag(cx, from, to);
-            let narrowed = to.x - area_bounds.left();
-            assert!(narrowed < widened, "{narrowed:?} vs {widened:?}");
-            assert_eq!(stage.bounds(cx, content("Left")).size.width, narrowed);
-
-            // Drag right dock inward (leftward) to widen, then outward (rightward) to narrow.
-            let from = right_handle.center();
-            let to = point(from.x - px(40.), from.y);
-            stage.drag(cx, from, to);
-            let widened = area_bounds.right() - to.x;
-            assert!(widened > px(210.) && widened < px(225.), "{widened:?}");
-            assert_eq!(stage.bounds(cx, content("Right")).size.width, widened);
-
-            let from = stage.bounds(cx, "dock-edge-right").center();
-            let to = point(from.x + px(25.), from.y);
-            stage.drag(cx, from, to);
-            let narrowed = area_bounds.right() - to.x;
-            assert!(narrowed < widened, "{narrowed:?} vs {widened:?}");
-            assert_eq!(stage.bounds(cx, content("Right")).size.width, narrowed);
-        } else {
-            // In RTL the dock row mirrors: Left dock sits on the right, Right dock on the left.
-            assert_eq!(left_dock.right(), area_bounds.right());
-            assert_eq!(right_dock.left(), area_bounds.left());
-            assert_eq!(left_dock.left(), center.right());
-            assert_eq!(right_dock.right(), center.left());
-            // Left dock seam is now its physical left edge; right dock seam is its physical right edge.
+        for (edge, names) in [
+            ("dock-edge-left", ["Left", "Inner"]),
+            ("dock-edge-right", ["Right", "Right"]),
+        ] {
+            let (at, inward) = seam(cx, names);
             assert_eq!(
-                left_handle.left(),
-                left_dock.left(),
-                "RTL left dock handle must sit on its inner left seam, not the window edge"
+                (inward > 0.) == (edge == "dock-edge-left"),
+                !direction.is_rtl()
             );
-            assert_eq!(left_divider.left(), left_dock.left());
-            assert_eq!(
-                right_handle.right(),
-                right_dock.right(),
-                "RTL right dock handle must sit on its inner right seam, not the window edge"
-            );
-            assert_eq!(right_divider.right(), right_dock.right());
+            let handle = stage.bounds(cx, edge);
+            let hugged = if inward > 0. {
+                handle.right()
+            } else {
+                handle.left()
+            };
+            assert_eq!(hugged, at, "{direction:?}: {edge}");
 
-            // Drag Left dock (physically on right) leftward to widen, rightward to narrow.
-            let from = left_handle.center();
-            let to = point(from.x - px(40.), from.y);
-            stage.drag(cx, from, to);
-            let widened = area_bounds.right() - to.x;
-            assert!(widened > px(210.) && widened < px(225.), "{widened:?}");
-            assert_eq!(stage.bounds(cx, content("Left")).size.width, widened);
-            assert_eq!(
-                cx.update(|cx| area.read(cx).dock_size(DockPlacement::Left)),
-                Some(widened)
-            );
-
-            let from = stage.bounds(cx, "dock-edge-left").center();
-            let to = point(from.x + px(25.), from.y);
-            stage.drag(cx, from, to);
-            let narrowed = area_bounds.right() - to.x;
-            assert!(narrowed < widened, "{narrowed:?} vs {widened:?}");
-            assert_eq!(stage.bounds(cx, content("Left")).size.width, narrowed);
-
-            // Drag Right dock (physically on left) rightward to widen, leftward to narrow.
-            let from = right_handle.center();
-            let to = point(from.x + px(40.), from.y);
-            stage.drag(cx, from, to);
-            let widened = to.x - area_bounds.left();
-            assert!(widened > px(210.) && widened < px(225.), "{widened:?}");
-            assert_eq!(stage.bounds(cx, content("Right")).size.width, widened);
-            assert_eq!(
-                cx.update(|cx| area.read(cx).dock_size(DockPlacement::Right)),
-                Some(widened)
-            );
-
-            let from = stage.bounds(cx, "dock-edge-right").center();
-            let to = point(from.x - px(25.), from.y);
-            stage.drag(cx, from, to);
-            let narrowed = to.x - area_bounds.left();
-            assert!(narrowed < widened, "{narrowed:?} vs {widened:?}");
-            assert_eq!(stage.bounds(cx, content("Right")).size.width, narrowed);
-
-            // Drag Bottom dock upward in RTL: vertical resize stays unchanged.
-            let from = bottom_handle.center();
-            let to = point(from.x, from.y - px(30.));
-            stage.drag(cx, from, to);
-            let taller = area_bounds.bottom() - to.y;
-            assert!(taller > px(140.) && taller < px(155.), "{taller:?}");
-            assert_eq!(
-                cx.update(|cx| area.read(cx).dock_size(DockPlacement::Bottom)),
-                Some(taller)
-            );
+            let to = point(handle.center().x + px(30.) * inward, handle.center().y);
+            stage.drag(cx, handle.center(), to);
+            assert_eq!(seam(cx, names).0, to.x, "{direction:?}: {edge}");
         }
-    }
 
-    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+        // Base lays a split out from the left in both directions.
+        let from = stage.bounds(cx, content("Inner")).origin;
+        let to = point(from.x + px(10.), from.y);
+        stage.drag(cx, from, to);
+        assert_eq!(stage.bounds(cx, content("Left")).right(), to.x);
+    }
 }

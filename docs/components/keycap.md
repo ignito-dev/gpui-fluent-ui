@@ -92,7 +92,7 @@ The names, in each platform's order:
 | Enter, Escape, Backspace, Delete, Tab | `Enter` `Esc` `Backspace` `Delete` `Tab` | the same | `↩` `⎋` `⌫` `⌦` `⇥` |
 | arrows | `Up` `Down` `Left` `Right` | the same | `↑` `↓` `←` `→` |
 | Page Up, Page Down, Home, End | `Page Up` `Page Down` `Home` `End` | the same | `⇞` `⇟` `↖` `↘` |
-| a letter, a function key | `K`, `F5` (kept as typed when uppercasing expands to more than one character, such as `ß`) | the same | the same |
+| a letter, a function key | `K`, `F5`; `ß`, whose capital is two letters, stays as typed | the same | the same |
 
 GPUI finds an action's binding in the frame drawn last, so `for_action`,
 `action_keystrokes` and `action_shortcut` find nothing for a focus handle

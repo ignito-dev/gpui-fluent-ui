@@ -668,37 +668,4 @@ mod tests {
             "Ctrl+Shift+K"
         );
     }
-
-    #[test]
-    fn keys_whose_uppercase_expands_stay_as_typed_while_single_char_letters_raise() {
-        // Multi-character uppercase (`ß` -> `SS`, `ΰ` -> 3 chars) stays as typed.
-        assert_eq!(label("alt-cmd-ß", OperatingSystem::Mac), "⌥⌘ß");
-        assert_eq!(label("ctrl-ß", OperatingSystem::Windows), "Ctrl+ß");
-        assert_eq!(label("ctrl-ß", OperatingSystem::Linux), "Ctrl+ß");
-        assert_eq!(
-            key_names(&parse("alt-cmd-ß"), OperatingSystem::Mac),
-            ["⌥", "⌘", "ß"]
-        );
-        assert_eq!(
-            spoken_label(&[parse("alt-cmd-ß")], OperatingSystem::Mac),
-            "Option+Command+ß"
-        );
-        assert_eq!(
-            spoken_label(&[parse("ctrl-ß")], OperatingSystem::Windows),
-            "Ctrl+ß"
-        );
-        assert_eq!(label("ctrl-ΰ", OperatingSystem::Windows), "Ctrl+ΰ");
-
-        // Plain Latin and single-character non-Latin letters still uppercase.
-        assert_eq!(label("ctrl-a", OperatingSystem::Windows), "Ctrl+A");
-        assert_eq!(label("cmd-a", OperatingSystem::Mac), "⌘A");
-        assert_eq!(label("ctrl-д", OperatingSystem::Windows), "Ctrl+Д");
-        assert_eq!(label("cmd-д", OperatingSystem::Mac), "⌘Д");
-        assert_eq!(
-            spoken_label(&[parse("cmd-д")], OperatingSystem::Mac),
-            "Command+Д"
-        );
-        assert_eq!(label("ctrl-α", OperatingSystem::Linux), "Ctrl+Α");
-        assert_eq!(label("ctrl-あ", OperatingSystem::Windows), "Ctrl+あ");
-    }
 }

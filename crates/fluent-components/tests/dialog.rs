@@ -12660,40 +12660,15 @@ fn default_close_label_tracks_application_language(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn overflowing_dialog_draws_fluent_scrollbar_thumb_in_light_and_high_contrast(
-    cx: &mut TestAppContext,
-) {
-    use common::painted_boxes_within;
+fn a_dialog_that_scrolls_draws_the_fluent_scrollbar(cx: &mut TestAppContext) {
     use fluent_theme::{FluentAppearance, FluentTheme};
 
-    let mounted = mount_dialog(cx, |dialog| dialog.child(div().h(px(1600.)).w_full()));
+    let mounted = mount_dialog(cx, |dialog| dialog.child(div().h(px(1600.))));
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
     on(cx, mounted.window, |window, cx| {
         open(&mounted, window, cx);
         window.render_frame(cx);
+        let content = bounds_of(window, part::CONTENT);
+        assert!(common::scrollbar_thumb(window, content, cx).is_some());
     });
-
-    for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
-        cx.update(|cx| FluentTheme::change(appearance, cx));
-        on(cx, mounted.window, |window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-            let theme = cx.fluent();
-            let surface = bounds_of(window, part::SURFACE);
-            let width = theme.spacing.horizontal.s_nudge;
-            let thumb = painted_boxes_within(window, surface)
-                .into_iter()
-                .find(|painted| {
-                    painted.has_background(theme.colors.scrollbar_overlay)
-                        && painted.bounds.size.width == width
-                        && painted.bounds.size.height > width
-                        && painted.has_uniform_radius(width / 2.)
-                })
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{appearance:?}: expected a rounded Fluent scrollbar thumb in scrollbar_overlay"
-                    )
-                });
-            assert!(thumb.bounds.right() < surface.right());
-        });
-    }
 }

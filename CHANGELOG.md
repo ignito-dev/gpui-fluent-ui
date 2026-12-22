@@ -2,15 +2,12 @@
 
 ## Unreleased
 
-- `Dialog`, `Drawer`, `DataGrid` and `layout::Page` now apply the shared Fluent
-  scrollbar styles so overflowing scrollbars draw a rounded `colorScrollbarOverlay`
-  thumb across Light, Dark and High Contrast themes.
-- `Keycap`, `shortcut_label`, `chord_label`, `action_shortcut` and `MenuBar`
-  access-key announcements now keep keys as typed when uppercasing expands them
-  to multiple characters (for example, `ß` stays `ß` instead of `SS`).
-- Side `DockArea` resize handles now resolve their physical edge from the active
-  layout direction so left and right dock handles sit on the inner seam in
-  right-to-left layouts.
+- `Dialog`, `Drawer`, `DataGrid` and `layout::Page` draw the Fluent
+  scrollbar. Theirs was a dim grey in High Contrast.
+- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
+  as typed instead of writing `SS`.
+- The resize handle of a left or right dock is on its inner edge in
+  right-to-left layouts. It was at the edge of the window.
 
 ## 0.2.0-alpha (2026-12-20)
 

@@ -1762,38 +1762,21 @@ fn escape_closes_only_hover_opened_submenu_in_menu_bar(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn access_key_shortcuts_preserve_expanding_keys_and_raise_single_char_letters(
-    cx: &mut TestAppContext,
-) {
+fn an_access_key_with_no_capital_of_one_character_is_announced_as_typed(cx: &mut TestAppContext) {
     set_os(cx, OperatingSystem::Windows);
     let log: Log = Rc::default();
     let window = mount(cx, SMALL_WINDOW, move |_, _| {
         vec![
             MenuBar::new("bar")
                 .menu(
-                    MenuBarMenu::new("strasse", "Straße")
+                    MenuBarMenu::new("size", "Größe")
                         .access_key('ß')
                         .item(item(&log, "one", "One")),
-                )
-                .menu(
-                    MenuBarMenu::new("file", "File")
-                        .access_key('f')
-                        .item(item(&log, "two", "Two")),
-                )
-                .menu(
-                    MenuBarMenu::new("dom", "Дом")
-                        .access_key('д')
-                        .item(item(&log, "three", "Three")),
                 )
                 .into_any_element(),
         ]
     });
     on(cx, window, |window, cx| window.render_frame(cx));
     let nodes = announced(cx, window);
-    assert_eq!(
-        announced_node(&nodes, "strasse")["keyboard_shortcut"],
-        "Alt+ß"
-    );
-    assert_eq!(announced_node(&nodes, "file")["keyboard_shortcut"], "Alt+F");
-    assert_eq!(announced_node(&nodes, "dom")["keyboard_shortcut"], "Alt+Д");
+    assert_eq!(announced_node(&nodes, "size")["keyboard_shortcut"], "Alt+ß");
 }

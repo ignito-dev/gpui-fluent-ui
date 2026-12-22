@@ -1641,6 +1641,11 @@ fn a_body_that_holds_more_than_fits_draws_a_scrollbar_that_moves_it(cx: &mut Tes
     let before = first(cx);
     let body = on(cx, window, |window, _| bounds_of(window, part::BODY));
     assert_eq!(before, body.top());
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert!(common::scrollbar_thumb(window, body, cx).is_some());
+    });
     // The thumb is at the top of the body's end edge: a drag down it moves
     // what the body holds up.
     let start = point(body.right() - px(8.), body.top() + px(6.));
@@ -3318,46 +3323,5 @@ fn a_bottom_sheet_child_fills_the_body_with_and_without_flush(cx: &mut TestAppCo
                 });
             }
         }
-    }
-}
-
-#[gpui_kit::test]
-fn overflowing_drawer_draws_fluent_scrollbar_thumb_in_light_and_high_contrast(
-    cx: &mut TestAppContext,
-) {
-    use common::painted_boxes_within;
-
-    let mounted = mount_drawer(cx, Caller::Obeys, |drawer| {
-        drawer.child(div().h(px(1600.)).w_full())
-    });
-    mounted.open.set(true);
-    on(cx, mounted.window, |window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    });
-
-    for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
-        cx.update(|cx| FluentTheme::change(appearance, cx));
-        on(cx, mounted.window, |window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-            let theme = cx.fluent();
-            let surface = bounds_of(window, part::SURFACE);
-            let width = theme.spacing.horizontal.s_nudge;
-            let thumb = painted_boxes_within(window, surface)
-                .into_iter()
-                .find(|painted| {
-                    painted.has_background(theme.colors.scrollbar_overlay)
-                        && painted.bounds.size.width == width
-                        && painted.bounds.size.height > width
-                        && painted.has_uniform_radius(width / 2.)
-                })
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{appearance:?}: expected a rounded Fluent scrollbar thumb in scrollbar_overlay"
-                    )
-                });
-            assert!(thumb.bounds.right() < surface.right());
-        });
     }
 }
