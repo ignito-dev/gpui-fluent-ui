@@ -9,7 +9,7 @@
 //! `Delete` to close and `Ctrl+Shift+PageUp`/`PageDown` to reorder within the
 //! strip's pinned or unpinned group.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -22,8 +22,8 @@ use gpui_kit::{
     EntityId, FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
     KeyDownEvent, MouseButton, MouseUpEvent, OperatingSystem, ParentElement as _, Pixels, Render,
     RenderOnce, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Window, accesskit, actions, canvas, div, point,
-    prelude::FluentBuilder as _, px, transparent_black,
+    StyleRefinement, Styled, Window, accesskit, actions, div, point, prelude::FluentBuilder as _,
+    px, transparent_black,
 };
 
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
@@ -418,16 +418,75 @@ pub struct DocumentTabsState {
     /// Layout direction from the last render, used to mirror horizontal scroll
     /// coordinates while keeping tabs in logical tree order.
     rtl: bool,
-    /// Keeps an overflowing RTL strip pinned to its right (start) edge across
-    /// the frame where overflow scroll buttons appear and change `max_offset`.
-    rtl_pin_start: bool,
-    /// Logical tab index waiting to be scrolled into view in RTL.
+    /// Logical tab index waiting for a settled layout to be scrolled into view
+    /// in RTL. In LTR the scroll handle keeps it.
     pending_rtl_scroll: Option<usize>,
-    /// Window-space bounds of each logical tab from the last RTL prepaint.
+    /// Boxes of the logical tabs in their row, from the last RTL prepaint.
     rtl_tab_bounds: Vec<Bounds<Pixels>>,
-    /// Visual bounds of the scroll viewport, recorded on prepaint for step
-    /// scrolling.
-    viewport_width: Rc<Cell<Pixels>>,
+    /// Whether the selected tab (the first, with none selected) is to be kept
+    /// in view: it was after the last settled layout, and nobody has scrolled
+    /// it away since. A change that moves it out of view while this holds
+    /// scrolls to it, once.
+    kept_in_view: bool,
+    /// Whether this frame scrolls to a new selection.
+    selecting: bool,
+    /// The scroll offset the strip last left or saw, to tell a scroll made
+    /// from outside.
+    last_offset: Pixels,
+    /// The slot of the tab to keep in view as the last layout had it.
+    last_slot: Option<Slot>,
+}
+
+/// The left and right edges of a tab and its separator from the left end of
+/// the row of tabs. They do not change when the strip scrolls.
+type Slot = (Pixels, Pixels);
+
+/// What a layout gave a strip, for [`DocumentTabsState::laid_out`].
+struct StripLayout {
+    /// The width the strip leaves for its tabs beside its own buttons, its
+    /// padding and what it reserves in a title bar. It does not depend on how
+    /// wide the tabs are.
+    room: Pixels,
+    /// How much of the strip the scroll buttons take, if they were drawn.
+    scroll_buttons: Pixels,
+    tab_count: usize,
+    /// The logical index of the tab to keep in view.
+    kept: usize,
+}
+
+impl StripLayout {
+    /// Reads the layout from the boxes of the strip's own children (the row
+    /// of tabs and buttons, then the spacer) and of the row's children (the
+    /// tab list, between the scroll buttons if those are drawn, then the
+    /// other buttons). `None` for a strip that has no width at all, such as
+    /// one in a collapsed pane: it says nothing about the next one.
+    fn read(
+        strip: &[Bounds<Pixels>],
+        row: &[Bounds<Pixels>],
+        scroll_buttons: bool,
+        reserved: Pixels,
+        rtl: bool,
+    ) -> Option<(Pixels, Pixels)> {
+        let start = |b: &Bounds<Pixels>| if rtl { -b.right() } else { b.left() };
+        let end = |b: &Bounds<Pixels>| if rtl { -b.left() } else { b.right() };
+        let [whole, spacer, ..] = strip else {
+            return None;
+        };
+        if whole.size.width + spacer.size.width <= px(0.) {
+            return None;
+        }
+        let list = row.get(usize::from(scroll_buttons))?;
+        let beside = end(row.last()?) - start(whole) - list.size.width;
+        let buttons = if scroll_buttons {
+            start(list) - start(whole) + end(row.get(2)?) - end(list)
+        } else {
+            px(0.)
+        };
+        // The spacer takes whatever the row leaves, so what the two have
+        // between them stays the same when the tabs change.
+        let room = whole.size.width + spacer.size.width - reserved - beside;
+        Some((room, buttons))
+    }
 }
 
 impl DocumentTabsState {
@@ -447,75 +506,168 @@ impl DocumentTabsState {
             can_scroll_start: false,
             can_scroll_end: false,
             rtl: false,
-            rtl_pin_start: false,
             pending_rtl_scroll: None,
             rtl_tab_bounds: Vec::new(),
-            viewport_width: Rc::new(Cell::new(px(0.))),
+            kept_in_view: true,
+            selecting: false,
+            last_offset: px(0.),
+            last_slot: None,
         }
+    }
+
+    /// Takes in what this frame's layout gave the strip: whether its tabs need
+    /// the scroll buttons, and whether the selected tab was moved out of view. Returns whether that takes another frame to
+    /// draw.
+    ///
+    /// The buttons, once drawn, go when the tabs fit without them. Only when
+    /// they are as they stay is the selected tab scrolled to, so it happens
+    /// once and against the list as it stays.
+    fn laid_out(&mut self, layout: &StripLayout) -> bool {
+        let selecting = std::mem::take(&mut self.selecting);
+        if layout.tab_count <= 1 {
+            // A lone tab shrinks with the strip instead, and is all in view.
+            self.kept_in_view = true;
+            return false;
+        }
+        let was_overflowing = self.overflowing;
+        self.overflowing = if was_overflowing {
+            let without_buttons = layout.room + layout.scroll_buttons;
+            let needed = (0..layout.tab_count)
+                .filter_map(|ix| self.slot(ix))
+                .fold(px(0.), |sum, (left, right)| sum + right - left);
+            needed > without_buttons + px(0.5)
+        } else {
+            self.scroll.max_offset().x > px(0.5)
+        };
+        let settled = self.overflowing == was_overflowing;
+
+        let offset = self.scroll.offset().x;
+        let mut next = offset;
+        let slot = self.slot(layout.kept);
+        let in_view =
+            |s: &Self, offset| slot.is_none_or(|slot| s.offset_showing(slot, offset) == offset);
+        // A layout clamps the offset and no more. Anything else is a scroll to
+        // some tab that was asked for, and is not to be undone.
+        let expected = self.clamp_offset(self.last_offset);
+        if !selecting && (offset - expected).abs() > px(0.5) {
+            self.kept_in_view = in_view(self, offset);
+        }
+        if settled {
+            if let Some(ix) = self.pending_rtl_scroll.take() {
+                if let Some(slot) = self.slot(ix) {
+                    next = self.offset_showing(slot, offset);
+                }
+            } else if self.kept_in_view
+                && let Some(slot) = slot
+            {
+                next = self.offset_showing(slot, offset);
+            }
+            if next != offset {
+                self.scroll.set_offset(point(next, self.scroll.offset().y));
+            }
+            self.kept_in_view = in_view(self, next);
+        }
+        self.last_offset = next;
+        self.last_slot = slot;
+        let ends_changed = self.sync_scroll_ends();
+        !settled || next != offset || ends_changed
+    }
+
+    /// Where the last layout put logical tab `ix` in the row of tabs.
+    fn slot(&self, ix: usize) -> Option<Slot> {
+        if !self.rtl {
+            // The handle notes its items before it applies the offset.
+            let tab = self.scroll.bounds_for_item(ix)?;
+            let left = self.scroll.bounds().left();
+            return Some((tab.left() - left, tab.right() - left));
+        }
+        // The first tab ends where the row does, at the right. Its distance
+        // to the others is the same wherever the row is scrolled to.
+        let tab = self.rtl_tab_bounds.get(ix)?;
+        let first = self.rtl_tab_bounds.first()?;
+        let row = self.scroll.bounds_for_item(0)?;
+        let right = row.size.width - (first.right() - tab.right());
+        Some((right - tab.size.width, right))
+    }
+
+    fn clamp_offset(&self, offset: Pixels) -> Pixels {
+        offset.clamp(-self.scroll.max_offset().x, px(0.))
+    }
+
+    /// The offset nearest to `offset` with `slot` in view, which is `offset`
+    /// itself when it is. A tab wider than the list shows its start.
+    fn offset_showing(&self, (left, right): Slot, offset: Pixels) -> Pixels {
+        let tolerance = px(0.5);
+        let width = self.scroll.bounds().size.width;
+        let wider = right - left > width + tolerance;
+        let to_left = -left;
+        let to_right = width - right;
+        let next = if wider {
+            if self.rtl { to_right } else { to_left }
+        } else if left + offset < -tolerance {
+            to_left
+        } else if right + offset > width + tolerance {
+            to_right
+        } else {
+            offset
+        };
+        let next = self.clamp_offset(next);
+        if (next - offset).abs() > tolerance {
+            next
+        } else {
+            offset
+        }
+    }
+
+    /// Takes in a scroll made since the strip last looked: by the wheel, by a
+    /// scroll button or through [`scroll_handle`](Self::scroll_handle). It
+    /// decides whether the selected tab is still to be kept in view, by where
+    /// that was when the scroll was made, not by where a change made at the
+    /// same time will put it.
+    fn follow_scroll(&mut self) {
+        let offset = self.clamp_offset(self.scroll.offset().x);
+        if (offset - self.last_offset).abs() <= px(0.1) {
+            return;
+        }
+        self.last_offset = offset;
+        self.pending_rtl_scroll = None;
+        if let Some(slot) = self.last_slot {
+            self.kept_in_view = self.offset_showing(slot, offset) == offset;
+        }
+    }
+
+    /// Follows the layout direction. The strip stays as far from its start as
+    /// it was, on the other side.
+    fn set_direction(&mut self, rtl: bool) {
+        if self.rtl == rtl {
+            return;
+        }
+        self.rtl = rtl;
+        self.rtl_tab_bounds.clear();
+        self.pending_rtl_scroll = None;
+        self.last_slot = None;
+        self.last_offset = -(self.scroll.max_offset().x + self.last_offset);
+        self.scroll
+            .set_offset(point(self.last_offset, self.scroll.offset().y));
     }
 
     /// Brings logical tab `ix` into view. In LTR this delegates directly to
     /// `ScrollHandle::scroll_to_item`; in RTL the tabs stay in logical tree
-    /// order inside a `flex_row_reverse` wrapper, so the offset is computed
-    /// from the tab's painted bounds against the scroll viewport.
+    /// order inside a `flex_row_reverse` wrapper, which is the handle's one
+    /// item, so the offset is computed from where the last layout put the tab
+    /// and again after the next one.
     fn scroll_to_tab(&mut self, ix: usize) {
         if !self.rtl {
-            self.rtl_pin_start = false;
-            self.pending_rtl_scroll = None;
             self.scroll.scroll_to_item(ix);
             return;
         }
-        self.rtl_pin_start = ix == 0;
+        if let Some(slot) = self.slot(ix) {
+            let offset = self.offset_showing(slot, self.clamp_offset(self.scroll.offset().x));
+            self.scroll
+                .set_offset(point(offset, self.scroll.offset().y));
+        }
+        self.follow_scroll();
         self.pending_rtl_scroll = Some(ix);
-        self.apply_rtl_scroll_to_tab(ix);
-    }
-
-    /// Shifts `self.scroll` so logical tab `ix` fits inside the RTL scroll
-    /// viewport, returning whether the scroll offset changed.
-    fn apply_rtl_scroll_to_tab(&mut self, ix: usize) -> bool {
-        let Some(tab) = self.rtl_tab_bounds.get(ix).copied() else {
-            return false;
-        };
-        let viewport = self.scroll.bounds();
-        let max_x = self.scroll.max_offset().x;
-        if viewport.size.width <= px(0.) || max_x <= px(0.5) {
-            return false;
-        }
-        let offset = self.scroll.offset();
-        let delta = if tab.left() < viewport.left() {
-            viewport.left() - tab.left()
-        } else if tab.right() > viewport.right() {
-            viewport.right() - tab.right()
-        } else {
-            px(0.)
-        };
-        if delta.abs() <= px(0.5) {
-            return false;
-        }
-        let next_x = (offset.x + delta).clamp(-max_x, px(0.));
-        if (next_x - offset.x).abs() > px(0.1) {
-            self.scroll.set_offset(point(next_x, offset.y));
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Whether the tab fit before this layout. LTR child bounds are recorded
-    /// before applying the scroll offset, RTL bounds inside the scrolled row.
-    fn tab_in_view(&self, ix: usize) -> bool {
-        let viewport = self.scroll.bounds();
-        let tab = if self.rtl {
-            self.rtl_tab_bounds.get(ix).copied()
-        } else {
-            self.scroll.bounds_for_item(ix).map(|mut tab| {
-                tab.origin.x += self.scroll.offset().x;
-                tab
-            })
-        };
-        tab.is_some_and(|tab| {
-            tab.left() >= viewport.left() - px(0.5) && tab.right() <= viewport.right() + px(0.5)
-        })
     }
 
     /// The underlying horizontal scroll handle.
@@ -659,10 +811,14 @@ impl DocumentTabsState {
         })
     }
 
+    /// How far one press of a scroll button goes.
+    fn scroll_step(&self) -> Pixels {
+        (self.scroll.bounds().size.width * 0.6).max(SCROLL_STEP_MIN)
+    }
+
     /// Scrolls horizontally by `delta_x` (positive scrolls toward start,
     /// negative toward end) and redraws the strip if it moved.
     fn scroll_by(&mut self, delta_x: Pixels, view: EntityId, cx: &mut App) {
-        self.rtl_pin_start = false;
         self.pending_rtl_scroll = None;
         let max_x = self.scroll.max_offset().x;
         if max_x <= px(0.5) {
@@ -672,48 +828,18 @@ impl DocumentTabsState {
         let next_x = (offset.x + delta_x).clamp(-max_x, px(0.));
         if (next_x - offset.x).abs() > px(0.1) {
             self.scroll.set_offset(point(next_x, offset.y));
-            self.sync_overflow_from_scroll(false);
+            self.follow_scroll();
+            self.sync_scroll_ends();
             cx.notify(view);
         }
     }
 
-    /// Recomputes `overflowing`, `can_scroll_start` and `can_scroll_end` from
-    /// the scroll handle and returns whether anything changed.
-    fn sync_overflow_from_scroll(&mut self, from_prepaint: bool) -> bool {
+    /// Recomputes `can_scroll_start` and `can_scroll_end` from the scroll
+    /// handle and returns whether anything changed.
+    fn sync_scroll_ends(&mut self) -> bool {
         let max_x = self.scroll.max_offset().x;
-        let mut offset_x = self.scroll.offset().x;
-        let overflowing = max_x > px(0.5);
-        let was_overflowing = self.overflowing;
-        let mut pinned_moved = false;
-        if from_prepaint && self.rtl && overflowing {
-            if let Some(ix) = self.pending_rtl_scroll {
-                if ix == 0 && self.rtl_pin_start {
-                    if (offset_x + max_x).abs() > px(0.5) {
-                        offset_x = -max_x;
-                        self.scroll
-                            .set_offset(point(offset_x, self.scroll.offset().y));
-                        pinned_moved = true;
-                    } else if was_overflowing {
-                        self.rtl_pin_start = false;
-                        self.pending_rtl_scroll = None;
-                    }
-                } else if self.apply_rtl_scroll_to_tab(ix) {
-                    offset_x = self.scroll.offset().x;
-                    pinned_moved = true;
-                } else if was_overflowing && self.rtl_tab_bounds.get(ix).is_some() {
-                    self.pending_rtl_scroll = None;
-                }
-            } else if self.rtl_pin_start {
-                if (offset_x + max_x).abs() > px(0.5) {
-                    offset_x = -max_x;
-                    self.scroll
-                        .set_offset(point(offset_x, self.scroll.offset().y));
-                    pinned_moved = true;
-                } else if was_overflowing {
-                    self.rtl_pin_start = false;
-                }
-            }
-        }
+        let offset_x = self.scroll.offset().x;
+        let overflowing = self.overflowing;
         let (can_scroll_start, can_scroll_end) = if self.rtl {
             (
                 overflowing && -offset_x < max_x - px(0.5),
@@ -725,11 +851,8 @@ impl DocumentTabsState {
                 overflowing && -offset_x < max_x - px(0.5),
             )
         };
-        let changed = pinned_moved
-            || self.overflowing != overflowing
-            || self.can_scroll_start != can_scroll_start
-            || self.can_scroll_end != can_scroll_end;
-        self.overflowing = overflowing;
+        let changed =
+            self.can_scroll_start != can_scroll_start || self.can_scroll_end != can_scroll_end;
         self.can_scroll_start = can_scroll_start;
         self.can_scroll_end = can_scroll_end;
         changed
@@ -1351,27 +1474,21 @@ impl RenderOnce for DocumentTabs {
             overflowing,
             can_scroll_start,
             can_scroll_end,
-            viewport_width,
-            resize_target,
         ) = self.state.update(cx, |state, cx| {
-            let rtl_changed = state.rtl != rtl;
-            state.rtl = rtl;
-            if !rtl {
-                state.rtl_tab_bounds.clear();
-            }
+            state.follow_scroll();
+            state.set_direction(rtl);
             let handles =
                 state.sync_focus_handles(&self.id, &ids, selected_id.as_ref(), window, cx);
-            // Resizing should keep a visible selection in view without
-            // jumping back to a tab the user has scrolled away from.
-            let selection_changed = state.last_selected != selected_id || rtl_changed;
-            let resize_target = selected_index
-                .filter(|&ix| selection_changed || !state.overflowing || state.tab_in_view(ix));
-            if selection_changed {
-                state.last_selected = selected_id.clone();
+            // A new selection is always scrolled to. One that is not among the
+            // tabs yet is new when it gets there.
+            let selected_tab = selected_index.map(|ix| ids[ix].clone());
+            if state.last_selected != selected_tab {
+                state.last_selected = selected_tab;
+                state.kept_in_view = selected_index.is_some();
                 if let Some(ix) = selected_index {
                     state.scroll_to_tab(ix);
-                } else if rtl && tab_count > 1 {
-                    state.scroll_to_tab(0);
+                    state.kept_in_view = true;
+                    state.selecting = true;
                 }
             }
             if tab_count <= 1 {
@@ -1379,7 +1496,7 @@ impl RenderOnce for DocumentTabs {
                 state.can_scroll_start = false;
                 state.can_scroll_end = false;
             } else {
-                state.sync_overflow_from_scroll(false);
+                state.sync_scroll_ends();
             }
             (
                 handles,
@@ -1389,8 +1506,6 @@ impl RenderOnce for DocumentTabs {
                 state.overflowing,
                 state.can_scroll_start,
                 state.can_scroll_end,
-                state.viewport_width.clone(),
-                resize_target,
             )
         });
         let strip_id = self.id.clone();
@@ -2236,7 +2351,6 @@ impl RenderOnce for DocumentTabs {
 
         let scroll_start_btn = overflowing.then(|| {
             let state = state_entity.clone();
-            let viewport_w = viewport_width.clone();
             div()
                 .flex()
                 .flex_none()
@@ -2253,9 +2367,10 @@ impl RenderOnce for DocumentTabs {
                         .accessibility_label(scroll_label(rtl))
                         .disabled_focusable(!can_scroll_start)
                         .on_click(move |_, _, cx| {
-                            let step = (viewport_w.get() * 0.6).max(SCROLL_STEP_MIN);
-                            let delta = if rtl { -step } else { step };
-                            state.update(cx, |s, cx| s.scroll_by(delta, view, cx));
+                            state.update(cx, |s, cx| {
+                                let step = s.scroll_step();
+                                s.scroll_by(if rtl { -step } else { step }, view, cx);
+                            });
                         }),
                 )
                 .into_any_element()
@@ -2263,7 +2378,6 @@ impl RenderOnce for DocumentTabs {
 
         let scroll_end_btn = overflowing.then(|| {
             let state = state_entity.clone();
-            let viewport_w = viewport_width.clone();
             div()
                 .flex()
                 .flex_none()
@@ -2277,9 +2391,10 @@ impl RenderOnce for DocumentTabs {
                         .accessibility_label(scroll_label(!rtl))
                         .disabled_focusable(!can_scroll_end)
                         .on_click(move |_, _, cx| {
-                            let step = (viewport_w.get() * 0.6).max(SCROLL_STEP_MIN);
-                            let delta = if rtl { step } else { -step };
-                            state.update(cx, |s, cx| s.scroll_by(delta, view, cx));
+                            state.update(cx, |s, cx| {
+                                let step = s.scroll_step();
+                                s.scroll_by(if rtl { step } else { -step }, view, cx);
+                            });
                         }),
                 )
                 .into_any_element()
@@ -2404,40 +2519,35 @@ impl RenderOnce for DocumentTabs {
             div().flex_1().min_w_0().into_any_element()
         };
 
-        // Measure the scroll viewport's width and overflow state after layout.
-        let overflow_observer = (!single_tab).then(|| {
+        // After layout, take in the strip's room, whether its tabs fit and
+        // where the selected one went. The row's own boxes come first, then
+        // the strip's.
+        let row_boxes: Rc<RefCell<Vec<Bounds<Pixels>>>> = Rc::default();
+        let reserved = if in_title_bar {
+            DRAG_AREA_MIN_WIDTH
+        } else {
+            px(0.)
+        };
+        let on_laid_out = {
             let state = state_entity.clone();
-            let viewport_w = viewport_width.clone();
-            canvas(
-                move |bounds: Bounds<Pixels>, window, cx| {
-                    // The overflow buttons take their width from the strip, so
-                    // the viewport a selected tab must fit changes on the
-                    // frame they first appear (and when the window resizes).
-                    // Reveal it again against this frame's viewport, not the
-                    // wider one it was measured against before the buttons.
-                    let width = bounds.size.width;
-                    let width_changed = width > px(0.) && viewport_w.get() != width;
-                    viewport_w.set(width);
-                    let changed = state.update(cx, |s, _| {
-                        let overflow_changed = s.sync_overflow_from_scroll(true);
-                        if width_changed
-                            && s.overflowing
-                            && let Some(ix) = resize_target
-                        {
-                            s.scroll_to_tab(ix);
-                            return true;
-                        }
-                        overflow_changed
-                    });
-                    if changed {
-                        window.request_animation_frame();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .inset_0()
-        });
+            let row_boxes = row_boxes.clone();
+            move |boxes: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App| {
+                let Some((room, scroll_buttons)) =
+                    StripLayout::read(&boxes, &row_boxes.borrow(), overflowing, reserved, rtl)
+                else {
+                    return;
+                };
+                let layout = StripLayout {
+                    room,
+                    scroll_buttons,
+                    tab_count,
+                    kept: selected_index.unwrap_or(0),
+                };
+                if state.update(cx, |s, _| s.laid_out(&layout)) {
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            }
+        };
 
         let list_label = self
             .accessibility_label
@@ -2486,8 +2596,7 @@ impl RenderOnce for DocumentTabs {
                 } else {
                     this.children(tab_elements)
                 }
-            })
-            .children(overflow_observer);
+            });
 
         // Action handlers for tab switching, closing, reordering and new tab.
         let theme = cx.fluent();
@@ -2499,6 +2608,7 @@ impl RenderOnce for DocumentTabs {
         };
 
         let mut root = div()
+            .on_children_prepainted(on_laid_out)
             .id(self.id)
             .test_support()
             .key_context(KEY_CONTEXT)
@@ -2730,6 +2840,7 @@ impl RenderOnce for DocumentTabs {
             (None, all_tabs_btn)
         };
         let controls_row = div()
+            .on_children_prepainted(move |boxes, _, _| *row_boxes.borrow_mut() = boxes)
             .track_focus(&container_focus)
             .flex()
             .flex_row_dir(cx)

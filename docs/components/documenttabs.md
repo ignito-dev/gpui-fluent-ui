@@ -313,10 +313,13 @@ pinned group and unpinned tabs within the unpinned group.
 **Overflow.** When tabs exceed the strip's width, the list scrolls
 horizontally by wheel (vertical wheel deltas scroll horizontally too) and
 reveals 24×24 chevron buttons at the start and end. Selecting or focusing a
-tab scrolls it into view. When the overflow buttons appear or the strip
-resizes, a visible selection stays in view. If you scrolled away from the
-selection, resizing leaves the strip where you scrolled it, within the new
-scroll range. Under a right-to-left layout direction, the strip, tab internals
+tab scrolls it into view. A visible selection stays in view when the strip
+or its tabs change: when the overflow buttons appear, the strip resizes, the
+text scale or the layout direction changes, tabs are reordered, or a title,
+icon or close button comes, goes or grows. If you scrolled away from the
+selection, by wheel, trackpad or scroll button, such a change leaves the
+strip where you scrolled it, within the new scroll range. A new selection is
+always scrolled to. Under a right-to-left layout direction, the strip, tab internals
 (icon, title, close/pin/unsaved slot), new-tab button and
 all-tabs button mirror right-to-left, and an overflowing strip starts at the
 right edge and scrolls leftward. Each scroll button announces the direction

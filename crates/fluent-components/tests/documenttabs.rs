@@ -3202,3 +3202,304 @@ fn a_title_bar_grows_with_the_tabs_in_it(cx: &mut TestAppContext) {
         }
     }
 }
+
+// --- Keeping the selected tab in view ----------------------------------------
+
+/// A strip in a box whose width, tabs and selection a test can change.
+struct Boxed {
+    window: AnyWindowHandle,
+    width: Rc<Cell<Pixels>>,
+    docs: Rc<RefCell<Vec<Doc>>>,
+    active: Rc<RefCell<SharedString>>,
+    state: Entity<DocumentTabsState>,
+}
+
+fn mount_boxed(
+    cx: &mut TestAppContext,
+    width: Pixels,
+    docs: Vec<Doc>,
+    active: &str,
+    configure: impl Fn(DocumentTabs) -> DocumentTabs + 'static,
+) -> Boxed {
+    let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+    let width = Rc::new(Cell::new(width));
+    let docs = Rc::new(RefCell::new(docs));
+    let active = Rc::new(RefCell::new(SharedString::from(active.to_owned())));
+    let window = mount(cx, size(px(1200.), px(300.)), {
+        let (width, docs, active) = (width.clone(), docs.clone(), active.clone());
+        let state = state.clone();
+        move |_, _| {
+            let strip = DocumentTabs::new("strip", &state)
+                .tabs(docs.borrow().iter().map(Doc::to_tab))
+                .selected_value(active.borrow().clone());
+            vec![
+                div()
+                    .w(width.get())
+                    .child(configure(strip))
+                    .into_any_element(),
+            ]
+        }
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let boxed = Boxed {
+        window,
+        width,
+        docs,
+        active,
+        state,
+    };
+    boxed.settle(cx);
+    boxed
+}
+
+impl Boxed {
+    /// Draws the frames the strip asks for, and no other, until it asks for
+    /// none.
+    fn settle(&self, cx: &mut TestAppContext) {
+        on(cx, self.window, |window, cx| {
+            window.render_frame(cx);
+            for _ in 0..8 {
+                if window.simulate_next_frame(cx) == 0 {
+                    return;
+                }
+                window.draw(cx).clear(cx);
+            }
+            panic!("the strip keeps asking for frames");
+        });
+    }
+
+    fn resize(&self, cx: &mut TestAppContext, width: f32) {
+        self.width.set(px(width));
+        self.settle(cx);
+    }
+}
+
+fn set_rtl(cx: &mut TestAppContext, rtl: bool) {
+    use gpui_kit::base::LayoutDirection;
+    cx.update(|cx| {
+        LayoutDirection::set_global(
+            if rtl {
+                LayoutDirection::Rtl
+            } else {
+                LayoutDirection::Ltr
+            },
+            cx,
+        )
+    });
+}
+
+const LONG: &str = "Quarterly household budget and travel expense summary for every region";
+
+/// A change to a strip that is not a new selection.
+type Change = (&'static str, fn(&Boxed, &mut TestAppContext));
+
+/// Each makes room short around the third of six tabs, or moves it.
+const CHANGES: [Change; 9] = [
+    ("the strip narrows", |strip, _| strip.width.set(px(330.))),
+    ("titles before it grow", |strip, _| {
+        for doc in &mut strip.docs.borrow_mut()[..2] {
+            doc.title = LONG.into();
+        }
+    }),
+    ("its own title grows", |strip, _| {
+        strip.docs.borrow_mut()[2].title = LONG.into();
+    }),
+    ("tabs open before it", |strip, _| {
+        for id in ["x", "y", "z"] {
+            strip
+                .docs
+                .borrow_mut()
+                .insert(0, Doc::new(id, "Invoice 1042"));
+        }
+    }),
+    ("it moves to the end", |strip, _| {
+        let doc = strip.docs.borrow_mut().remove(2);
+        strip.docs.borrow_mut().push(doc);
+    }),
+    ("it is pinned", |strip, _| {
+        strip.docs.borrow_mut()[2].pinned = true;
+    }),
+    ("icons come", |strip, _| {
+        for doc in &mut *strip.docs.borrow_mut() {
+            doc.icon = Some(IconName::Document);
+        }
+    }),
+    ("close buttons go", |strip, _| {
+        for doc in &mut *strip.docs.borrow_mut() {
+            doc.closable = false;
+        }
+    }),
+    ("the text grows", |_, cx| scale_text(cx, 2.)),
+];
+
+fn six_docs() -> Vec<Doc> {
+    ["a", "b", "c", "d", "e", "f"]
+        .map(|id| Doc {
+            icon: None,
+            ..Doc::new(id, "Holiday photos")
+        })
+        .to_vec()
+}
+
+fn wheel(cx: &mut TestAppContext, window: AnyWindowHandle, delta: f32) {
+    on(cx, window, |window, cx| {
+        window.scroll(
+            part::LIST,
+            ScrollDelta::Pixels(point(px(delta), px(0.))),
+            cx,
+        );
+    });
+}
+
+fn offset(cx: &mut TestAppContext, strip: &Boxed) -> Pixels {
+    cx.update(|cx| strip.state.read(cx).scroll_handle().offset().x)
+}
+
+fn is_in_view(cx: &mut TestAppContext, strip: &Boxed, id: &str) -> bool {
+    on(cx, strip.window, |window, _| {
+        let list = bounds_of(window, part::LIST);
+        let tab = bounds_of(window, part::tab(id));
+        tab.left() >= list.left() - px(0.5) && tab.right() <= list.right() + px(0.5)
+    })
+}
+
+#[gpui_kit::test]
+fn any_change_keeps_a_visible_selection_in_view(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for appearance in [
+            DocumentTabsAppearance::Connected,
+            DocumentTabsAppearance::Underline,
+        ] {
+            // The strip starts with and without room for all its tabs.
+            for width in [470., 900.] {
+                for (name, change) in CHANGES {
+                    set_rtl(cx, rtl);
+                    let strip = mount_boxed(cx, px(width), six_docs(), "c", move |s| {
+                        s.with_appearance(appearance).on_new_tab(|_, _, _| {})
+                    });
+                    let case = format!("{appearance:?} rtl {rtl}, {width}px: {name}");
+                    assert!(is_in_view(cx, &strip, "c"), "{case}: before");
+                    change(&strip, cx);
+                    strip.settle(cx);
+                    assert!(is_in_view(cx, &strip, "c"), "{case}");
+                    // And back, which hides nothing either.
+                    scale_text(cx, 1.);
+                    strip.settle(cx);
+                    assert!(is_in_view(cx, &strip, "c"), "{case}: after");
+                }
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_change_leaves_a_strip_the_user_scrolled(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        // The wheel is turned in a frame of its own, or with none between it
+        // and the change.
+        for at_once in [false, true] {
+            for (name, change) in CHANGES {
+                set_rtl(cx, rtl);
+                let strip = mount_boxed(cx, px(470.), six_docs(), "c", |s| s);
+                // Scroll "c" off the start of the list.
+                wheel(cx, strip.window, if rtl { 1000. } else { -1000. });
+                if !at_once {
+                    strip.settle(cx);
+                    assert!(!is_in_view(cx, &strip, "c"));
+                }
+                let max = cx.update(|cx| strip.state.read(cx).scroll_handle().max_offset().x);
+                let scrolled = if rtl { px(0.) } else { -max };
+                change(&strip, cx);
+                strip.settle(cx);
+                let case = format!("rtl {rtl}, at once {at_once}: {name}");
+                let max = cx.update(|cx| strip.state.read(cx).scroll_handle().max_offset().x);
+                assert_eq!(offset(cx, &strip), scrolled.max(-max), "{case}");
+
+                // A new selection is always shown, this one again as well.
+                for id in ["a", "c"] {
+                    *strip.active.borrow_mut() = id.into();
+                    strip.settle(cx);
+                    assert!(is_in_view(cx, &strip, id), "{case}: selecting {id}");
+                }
+                scale_text(cx, 1.);
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn scrolling_while_the_strip_settles_wins(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strip = mount_boxed(cx, px(900.), six_docs(), "a", |s| s);
+        strip.width.set(px(470.));
+        // The scroll buttons are not drawn yet in this frame.
+        on(cx, strip.window, |window, cx| window.render_frame(cx));
+        wheel(cx, strip.window, if rtl { 1000. } else { -1000. });
+        strip.settle(cx);
+        assert!(!is_in_view(cx, &strip, "a"), "rtl {rtl}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_scroll_buttons_and_the_scroll_handle_count_as_scrolling(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for by_handle in [false, true] {
+            set_rtl(cx, rtl);
+            let strip = mount_boxed(cx, px(470.), six_docs(), "a", |s| s);
+            on(cx, strip.window, |window, cx| {
+                if by_handle {
+                    let handle = strip.state.read(cx).scroll_handle().clone();
+                    if rtl {
+                        handle.set_offset(point(px(0.), px(0.)));
+                    } else {
+                        handle.scroll_to_item(5);
+                    }
+                } else {
+                    window.click(part::SCROLL_END, cx);
+                }
+            });
+            strip.settle(cx);
+            let scrolled = offset(cx, &strip);
+            assert!(!is_in_view(cx, &strip, "a"));
+            strip.docs.borrow_mut()[5].title = "Holiday photos 2".into();
+            strip.resize(cx, 460.);
+            assert_eq!(
+                offset(cx, &strip),
+                scrolled,
+                "rtl {rtl} by handle {by_handle}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn turning_the_layout_around_keeps_the_place(cx: &mut TestAppContext) {
+    set_rtl(cx, false);
+    let strip = mount_boxed(cx, px(470.), six_docs(), "c", |s| s);
+    for rtl in [true, false] {
+        set_rtl(cx, rtl);
+        strip.settle(cx);
+        assert!(is_in_view(cx, &strip, "c"), "to rtl {rtl}");
+    }
+    wheel(cx, strip.window, -1000.);
+    strip.settle(cx);
+    for rtl in [true, false] {
+        set_rtl(cx, rtl);
+        strip.settle(cx);
+        assert!(!is_in_view(cx, &strip, "c"), "to rtl {rtl}");
+        assert!(is_in_view(cx, &strip, "f"), "to rtl {rtl}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_strip_without_a_selection_stays_at_its_start(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strip = mount_boxed(cx, px(900.), six_docs(), "none", |s| s);
+        for width in [600., 470., 330.] {
+            strip.resize(cx, width);
+            assert!(is_in_view(cx, &strip, "a"), "rtl {rtl} at {width}px");
+        }
+    }
+}

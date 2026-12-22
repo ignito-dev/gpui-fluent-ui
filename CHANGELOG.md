@@ -9,6 +9,10 @@
   content needs more, such as document tabs at a large text scale. The window
   buttons, traffic lights and `TitleBar::content_bounds` follow. A height set
   with `.h(…)` is kept.
+- The selected document tab stays in view when overflow starts and when titles,
+  icons, close buttons, the order, the text scale or the layout direction
+  change, not only when the strip resizes. A strip the user scrolled away from
+  it is left alone.
 
 ## 0.2.0-alpha (2026-12-20)
 
