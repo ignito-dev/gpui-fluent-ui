@@ -4,13 +4,16 @@ use std::{ops::Range, rc::Rc};
 
 use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
-use gpui_kit::base::{POPUP_PRIORITY, TestSupportExt as _};
+use gpui_kit::base::{
+    LayoutDirection, LogicalStyledExt as _, POPUP_PRIORITY, Scrollbar, ScrollbarMode,
+    ScrollbarPlacement, TestSupportExt as _,
+};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable as _, HighlightStyle, InteractiveElement as _, IntoElement, Keystroke, Modifiers,
     ParentElement as _, Pixels, RenderOnce, Role, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    anchored, div, point, px, uniform_list,
+    anchored, div, point, prelude::FluentBuilder as _, px, uniform_list,
 };
 
 use crate::dropdown::format_option_announcement;
@@ -23,6 +26,9 @@ use crate::{BuiltinText as Msg, TextOverrides};
 use crate::{FluentSize, Icon, Sizable, Text, TextRole, TitleBar};
 
 const MAX_WIDTH: Pixels = px(600.);
+
+/// When the scrollbar of results that do not all fit is shown.
+const SCROLLBAR_MODE: ScrollbarMode = ScrollbarMode::Always;
 
 /// Element IDs for observing the palette and its parts.
 pub mod part {
@@ -392,10 +398,11 @@ impl CommandPaletteState {
             return;
         };
         let last = enabled.len() - 1;
-        let page = (f32::from(self.scroll.0.borrow().base_handle.bounds().size.height)
-            / f32::from(self.row_height))
-        .floor()
-        .max(1.) as usize;
+        // The list is a whole number of rows tall, or less than one row, so
+        // rounding only absorbs the error of the division.
+        let page = (self.scroll.0.borrow().base_handle.bounds().size.height / self.row_height)
+            .round()
+            .max(1.) as usize;
         self.active = match key {
             "up" => self.active.checked_sub(1).unwrap_or(last),
             "down" => (self.active + 1) % enabled.len(),
@@ -489,14 +496,23 @@ impl RenderOnce for CommandPalette {
             FluentSize::Small => FluentSize::Small,
             FluentSize::Medium | FluentSize::Large => FluentSize::Medium,
         };
-        let row_height = size.control_height();
+        let field_height = size.control_height();
+        let look = Look::new(cx.fluent(), size).with_equal_rows(window);
+        let row_height = look.item_height();
         let state = self.state.read(cx);
         if state.owner_layer != owner_layer || state.row_height != row_height {
             self.state.update(cx, |state, _| {
                 state.owner_layer = owner_layer;
-                state.row_height = row_height;
+                // Keep the first visible row in place. Follow the selection
+                // only if the user hasn't scrolled away from it.
+                let scroll = state.scroll.0.borrow().base_handle.clone();
+                let offset = scroll.offset();
+                let old_height = std::mem::replace(&mut state.row_height, row_height);
+                scroll.set_offset(point(offset.x, offset.y * (row_height / old_height)));
                 if state.open
                     && let Some(&row) = state.results.enabled.get(state.active)
+                    && offset.y + old_height * (row + 1) > px(0.)
+                    && offset.y + old_height * row < scroll.bounds().size.height
                 {
                     state.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                 }
@@ -531,7 +547,7 @@ impl RenderOnce for CommandPalette {
         let max_height =
             (window.viewport_size().height * 0.6).min((bounds.size.height - gap).max(px(0.)));
         let list_height =
-            (max_height - row_height - theme.stroke.thin - results_gap - inset * 2.).max(px(0.));
+            (max_height - field_height - theme.stroke.thin - results_gap - inset * 2.).max(px(0.));
         let input = Input::new(&state.input)
             .default_action_on_enter(false)
             .vertical_arrow_passthrough(false)
@@ -589,7 +605,7 @@ impl RenderOnce for CommandPalette {
             window,
             cx,
         );
-        let empty_height = row_height + theme.spacing.vertical.l;
+        let empty_height = field_height + theme.spacing.vertical.l;
         let list = if count == 0 {
             div()
                 .id(part::EMPTY)
@@ -608,11 +624,17 @@ impl RenderOnce for CommandPalette {
                 )
                 .into_any_element()
         } else {
-            let height = (row_height * results.rows.len()).min(list_height);
+            // End on a whole row. Room for less than one row is used as it is.
+            let rows_height = row_height * results.rows.len();
+            let overflows = rows_height > list_height;
+            let height = if overflows && list_height >= row_height {
+                row_height * (list_height / row_height).floor()
+            } else {
+                rows_height.min(list_height)
+            };
             let weak = self.state.downgrade();
-            uniform_list("rows", results.rows.len(), move |range, window, cx| {
+            let rows = uniform_list("rows", results.rows.len(), move |range, window, cx| {
                 let theme = cx.fluent();
-                let look = Look::new(theme, size);
                 let style = HighlightStyle {
                     font_weight: Some(if size == FluentSize::Small {
                         theme.typography.caption_1_strong.weight
@@ -683,8 +705,26 @@ impl RenderOnce for CommandPalette {
             })
             .w_full()
             .h(height)
-            .track_scroll(&state.scroll)
-            .into_any_element()
+            // Keep the rows clear of the scrollbar's whole track.
+            .when(overflows, |rows| rows.pe(Scrollbar::width(), cx))
+            .track_scroll(&state.scroll);
+            // The scrollbar comes after the rows, so it reads the size and
+            // position they have in this frame.
+            let scrollbar = overflows.then(|| {
+                Scrollbar::vertical(&state.scroll)
+                    .mode(SCROLLBAR_MODE)
+                    .placement(if LayoutDirection::global(cx).is_rtl() {
+                        ScrollbarPlacement::BottomLeft
+                    } else {
+                        ScrollbarPlacement::BottomRight
+                    })
+                    .styles(crate::paint::scrollbar_styles(cx))
+            });
+            div()
+                .relative()
+                .child(rows)
+                .children(scrollbar)
+                .into_any_element()
         };
 
         let weak_state = self.state.downgrade();

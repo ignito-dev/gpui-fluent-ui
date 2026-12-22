@@ -341,7 +341,7 @@ impl DockAreaRenderer for DockSkin {
         dock: &DockContext,
         content: AnyElement,
         _: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
         let placement = dock.placement();
         // One id per placement: the docks render under one stateful ancestor,
@@ -353,8 +353,10 @@ impl DockAreaRenderer for DockSkin {
             DockPlacement::Center => "dock-edge-center",
         };
         // Base clips a dock to its own box, so the handle sits inside it, on
-        // the edge the dock shares with the centre.
-        let edge = match placement {
+        // the edge the dock shares with the centre. `HandleEdge` is physical
+        // (`Leading` is always left or top), while Base mirrors the dock row
+        // in RTL, so resolve the placement physically first.
+        let edge = match placement.physical(LayoutDirection::global(cx)) {
             DockPlacement::Left => HandleEdge::Trailing,
             _ => HandleEdge::Leading,
         };
@@ -653,7 +655,7 @@ impl TabGroupRenderer for TabGroupSkin {
                         let (from, id, _) = visible[movement.from()];
                         let (to, _, _) = visible[movement.to()];
                         if let Some(drag) = group.drag_panel(from, cx) {
-                            state.read(cx).scroll_handle().scroll_to_item(movement.to());
+                            state.update(cx, |state, _| state.scroll_to_tab(movement.to()));
                             group.drop_panel(drag, Some(to), shown == Some(id), window, cx);
                         }
                     }
@@ -918,12 +920,12 @@ struct DragPreview {
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let small = crate::size::resolve_control_size(None, cx) == FluentSize::Small;
+        let size = crate::size::resolve_control_size(None, cx);
         let theme = cx.fluent();
         let colors = &theme.colors;
-        let (height, gap, pad_x, text, icon_edge) = if small {
+        let height = crate::documenttabs::tab_height(size, theme);
+        let (gap, pad_x, text, icon_edge) = if size == FluentSize::Small {
             (
-                FluentSize::Small.control_height(),
                 theme.spacing.horizontal.xs,
                 theme.spacing.horizontal.s_nudge,
                 theme.typography.caption_1,
@@ -931,7 +933,6 @@ impl Render for DragPreview {
             )
         } else {
             (
-                FluentSize::Medium.control_height(),
                 theme.spacing.horizontal.s_nudge,
                 theme.spacing.horizontal.m_nudge,
                 theme.typography.body_1,

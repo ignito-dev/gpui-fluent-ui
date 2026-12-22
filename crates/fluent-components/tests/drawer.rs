@@ -1641,6 +1641,11 @@ fn a_body_that_holds_more_than_fits_draws_a_scrollbar_that_moves_it(cx: &mut Tes
     let before = first(cx);
     let body = on(cx, window, |window, _| bounds_of(window, part::BODY));
     assert_eq!(before, body.top());
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert!(common::scrollbar_thumb(window, body, cx).is_some());
+    });
     // The thumb is at the top of the body's end edge: a drag down it moves
     // what the body holds up.
     let start = point(body.right() - px(8.), body.top() + px(6.));

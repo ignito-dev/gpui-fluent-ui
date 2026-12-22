@@ -17,7 +17,7 @@ use fluent_components::dock::{
 };
 use fluent_components::{
     Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Tree, TreeItem,
-    TreeState, documenttabs, tooltip,
+    TreeState, documenttabs, menu, tooltip,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use fluent_tokens::BrandRamp;
@@ -35,6 +35,9 @@ use gpui_kit::{
 const AREA: Size<Pixels> = size(px(720.), px(420.));
 /// The window it is mounted in.
 const WINDOW: Size<Pixels> = size(px(800.), px(520.));
+
+/// A command that needs more than Fluent's 300px on one line.
+const COMPARE: &str = "Compare this panel with the version saved before the last change";
 
 const THEMES: [FluentAppearance; 3] = [
     FluentAppearance::Light,
@@ -71,6 +74,10 @@ impl DockPanel for Page {
     fn tab_context_menu(&self, _: &mut Window, _: &App) -> MenuList {
         if self.name == "Q3 budget" {
             MenuList::new().entry(MenuItem::new("review-budget", "Review budget"))
+        } else if self.name == "Wide menu" {
+            MenuList::new()
+                .with_max_width(px(600.))
+                .entry(MenuItem::new("compare", COMPARE))
         } else {
             MenuList::new()
         }
@@ -409,6 +416,22 @@ fn keyboard_and_pointer_reorder_a_group_without_changing_selection(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn reordering_back_to_the_start_in_rtl_keeps_the_tab_visible(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    cx.update(|cx| LayoutDirection::Rtl.set_global(cx));
+    let pages = stage.pages(cx, ["A", "B", "C", "D", "E", "F", "G", "H"]);
+    one_group(&stage, cx, &pages.iter().collect::<Vec<_>>());
+    stage.press(cx, "tab");
+    stage.press(cx, "ctrl-shift-pageup");
+    assert!(stage.bounds(cx, tab(&pages[0])).left() < stage.bounds(cx, tab(&pages[1])).left());
+    stage.press(cx, "ctrl-shift-pagedown");
+    assert_eq!(
+        stage.bounds(cx, tab(&pages[0])).right(),
+        stage.bounds(cx, documenttabs::part::LIST).right()
+    );
+}
+
+#[gpui_kit::test]
 fn a_modified_panel_supplies_its_unsaved_mark_and_context_menu(cx: &mut TestAppContext) {
     let stage = Stage::open(cx);
     let [budget, photos] = stage.pages(cx, ["Q3 budget", "Holiday photos"]);
@@ -432,6 +455,22 @@ fn a_modified_panel_supplies_its_unsaved_mark_and_context_menu(cx: &mut TestAppC
                 .any(|item| item.label() == Some("Review budget"))
         );
     });
+}
+
+#[gpui_kit::test]
+fn a_tabs_context_menu_has_the_maximum_width_of_its_list(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [page] = stage.pages(cx, ["Wide menu"]);
+    one_group(&stage, cx, &[&page]);
+    stage.press(cx, "tab");
+    stage.press(cx, "shift-f10");
+
+    let surface = stage.bounds(cx, menu::part::SURFACE);
+    assert!(
+        surface.size.width > px(300.) && surface.size.width <= px(600.),
+        "{surface:?}"
+    );
+    assert_eq!(stage.bounds(cx, "compare").size.height, px(32.));
 }
 
 #[gpui_kit::test]
@@ -1433,13 +1472,25 @@ fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppCo
     let [alpha, beta, gamma] = stage.pages(cx, ["Alpha", "Beta", "Gamma"]);
     two_groups(&stage, cx, &[&alpha, &beta], &[&gamma], px(360.));
 
-    for (tier, expected_height, expected_line_height) in [
-        (FluentSize::Medium, px(32.), px(20.)),
-        (FluentSize::Small, px(24.), px(16.)),
-        (FluentSize::Large, px(32.), px(20.)),
+    for (tier, scale, expected_height, expected_line_height) in [
+        (FluentSize::Medium, 1., px(32.), px(20.)),
+        (FluentSize::Small, 1., px(24.), px(16.)),
+        (FluentSize::Large, 1., px(32.), px(20.)),
+        (FluentSize::Medium, 2., px(52.), px(40.)),
+        (FluentSize::Small, 2., px(40.), px(32.)),
     ] {
-        cx.update(|cx| change_control_size(tier, cx));
+        cx.update(|cx| {
+            change_control_size(tier, cx);
+            FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+        });
         stage.settle(cx);
+        // The panel starts under the taller tabs and the band's own stroke.
+        let shown = stage.bounds(cx, tab(&alpha));
+        assert_eq!(
+            stage.bounds(cx, content("Alpha")).top(),
+            shown.top() + expected_height + px(1.),
+            "{tier:?} at {scale}x: the tab band should be as tall as its tabs"
+        );
 
         let beta_bounds = stage.bounds(cx, tab(&beta));
         assert_eq!(
@@ -1447,7 +1498,8 @@ fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppCo
             "{tier:?}: dock tab height should match resolved control_size"
         );
 
-        let from = beta_bounds.center();
+        // At 2x the second tab is partly scrolled out of the group.
+        let from = shown.center();
         let target = stage.bounds(cx, content("Gamma"));
         let to = point(target.right() - px(20.), target.center().y);
 
@@ -1469,7 +1521,7 @@ fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppCo
 
             assert!(
                 cx.has_active_drag(),
-                "{tier:?}: dragging Beta tab should start a panel drag"
+                "{tier:?}: dragging Alpha tab should start a panel drag"
             );
             let preview = window.find("dock-drag-preview").bounds();
             let preview_title = window.find("dock-drag-preview-title").bounds();
@@ -2287,4 +2339,69 @@ fn hidden_dock_tab_resets_input_alignment_when_direction_changes(cx: &mut TestAp
     assert_eq!(notifies.get(), 0, "Dock tab steady-state notifies");
 
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}
+
+#[gpui_kit::test]
+fn a_side_docks_edge_is_the_seam_and_follows_the_pointer_in_both_directions(
+    cx: &mut TestAppContext,
+) {
+    let stage = Stage::open(cx);
+    let [main, left, inner, right] = stage.pages(cx, ["Main", "Left", "Inner", "Right"]);
+    stage.area(cx, |area, window, cx| {
+        let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+            DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+        };
+        area.set_center(tabs(&main, cx), window, cx);
+        let split = DockLayout::h_split()
+            .child(tabs(&left, cx), Some(px(120.)))
+            .child(tabs(&inner, cx), None);
+        area.set_dock(DockPlacement::Left, split, window, cx);
+        area.set_dock(DockPlacement::Right, tabs(&right, cx), window, cx);
+        area.set_dock_size(DockPlacement::Left, px(240.), window, cx);
+        area.set_dock_size(DockPlacement::Right, px(140.), window, cx);
+    });
+    // The seam of a dock with the centre, and which way the centre is.
+    let seam = |cx: &mut TestAppContext, names: [&str; 2]| {
+        let dock = stage
+            .bounds(cx, content(names[0]))
+            .union(&stage.bounds(cx, content(names[1])));
+        if dock.right() <= stage.bounds(cx, content("Main")).left() {
+            (dock.right(), 1.)
+        } else {
+            (dock.left(), -1.)
+        }
+    };
+
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        cx.update(|cx| direction.set_global(cx));
+        stage.settle(cx);
+
+        for (edge, names) in [
+            ("dock-edge-left", ["Left", "Inner"]),
+            ("dock-edge-right", ["Right", "Right"]),
+        ] {
+            let (at, inward) = seam(cx, names);
+            assert_eq!(
+                (inward > 0.) == (edge == "dock-edge-left"),
+                !direction.is_rtl()
+            );
+            let handle = stage.bounds(cx, edge);
+            let hugged = if inward > 0. {
+                handle.right()
+            } else {
+                handle.left()
+            };
+            assert_eq!(hugged, at, "{direction:?}: {edge}");
+
+            let to = point(handle.center().x + px(30.) * inward, handle.center().y);
+            stage.drag(cx, handle.center(), to);
+            assert_eq!(seam(cx, names).0, to.x, "{direction:?}: {edge}");
+        }
+
+        // Base lays a split out from the left in both directions.
+        let from = stage.bounds(cx, content("Inner")).origin;
+        let to = point(from.x + px(10.), from.y);
+        stage.drag(cx, from, to);
+        assert_eq!(stage.bounds(cx, content("Left")).right(), to.x);
+    }
 }

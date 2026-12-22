@@ -13,13 +13,15 @@ use fluent_components::textarea::part;
 use fluent_components::{
     Button, FluentSize, Input, Sizable as _, Textarea, TextareaAppearance, TextareaResize,
 };
+use fluent_theme::{FluentAppearance, FluentTheme};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::base::input::{InputState, TextareaState};
 use gpui_kit::base::test_support::ElementSnapshot;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Entity, IntoElement as _,
-    ParentElement as _, Pixels, Role, Styled as _, TestAppContext, Window, div, point, px,
+    ParentElement as _, Pixels, Role, ScrollDelta, Styled as _, TestAppContext, Window, div, point,
+    px,
 };
 
 const SIZES: [(FluentSize, &str); 3] = [
@@ -1345,4 +1347,24 @@ fn resize_grip_announces_translated_instructions(cx: &mut TestAppContext) {
     let grip = common::announced_node(&common::announced(cx, window), part::RESIZE_GRIP);
     assert_eq!(grip["label"], "Redimensionner Notes");
     assert_eq!(grip["description"], "Utilisez les flèches.");
+}
+
+#[gpui_kit::test]
+fn a_textarea_that_scrolls_draws_the_fluent_scrollbar(cx: &mut TestAppContext) {
+    let (window, state) = mount_textarea(cx, |textarea| textarea.h(px(80.)));
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    on(cx, window, |window, cx| {
+        state.update(cx, |state, cx| {
+            state.set_value("line\n".repeat(40), window, cx)
+        });
+        window.render_frame(cx);
+        window.scroll(
+            part::TEXTAREA,
+            ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            cx,
+        );
+        window.render_frame(cx);
+        let frame = bounds_of(window, frame_id(&state));
+        assert!(common::scrollbar_thumb(window, frame, cx).is_some());
+    });
 }

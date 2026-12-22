@@ -5,8 +5,8 @@ use std::{cell::Cell, rc::Rc};
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 pub use gpui_kit::base::input::TextareaState;
 use gpui_kit::base::{
-    Easing, InputBase, LayoutDirection, LogicalStyledExt as _, RoleOverride, StyledExt as _,
-    TestSupportExt as _, Transition,
+    Easing, InputBase, LayoutDirection, LogicalStyledExt as _, RoleOverride, Scrollbar,
+    StyledExt as _, TestSupportExt as _, Transition,
     input::{IndentInline, InputAccessibility, InputEditorStyle, OutdentInline},
     transition,
 };
@@ -573,7 +573,7 @@ impl RenderOnce for Textarea {
         // Base paints the text, the placeholder, the selection and the caret
         // itself, from colours and padding the styled layer projects.
         // Projecting every frame keeps them in step with a theme or size
-        // switch; neither setter notifies, so this is safe during render.
+        // switch; no setter notifies, so this is safe during render.
         let editor_style = InputEditorStyle {
             foreground,
             muted_foreground: if disabled {
@@ -591,6 +591,13 @@ impl RenderOnce for Textarea {
         self.state.update(cx, |state, _| {
             state.set_editor_style(editor_style);
             state.set_editor_paddings(padding);
+            state.set_scrollbar_renderer(Some(Rc::new(|context, _, cx| {
+                Scrollbar::new(&context)
+                    .axis(context.axis())
+                    .placement(context.placement())
+                    .styles(crate::paint::scrollbar_styles(cx))
+                    .into_any_element()
+            })));
         });
 
         // The underline grows from the centre when the field takes focus and

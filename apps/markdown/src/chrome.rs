@@ -151,7 +151,7 @@ impl Pad {
         // start 8 px below its top and extend down to the toolbar.
         TitleBar::new()
             .window_controls(!cfg!(target_family = "wasm"))
-            .h(px(40.))
+            .min_h(px(40.))
             .pb(px(8.))
             .bg(cx.fluent().colors.neutral_background_3)
             .on_close_window(cx.listener(|pad, _, window, cx| pad.close_window(window, cx)))
@@ -161,7 +161,7 @@ impl Pad {
                     .pt(px(8.))
                     .child(Icon::new(Glyph::NOTEPAD_20_FILLED).with_color(rgb(0x52cfec).into())),
             )
-            .child(tabs.self_start().h(px(40.)))
+            .child(tabs.mb(px(-8.)))
     }
 
     fn menu_bar(&self, cx: &Context<Self>) -> MenuBar {
