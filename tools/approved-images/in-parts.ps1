@@ -34,11 +34,13 @@
 # another machine. It writes plan.json up front and one parts\part-NN.meta.json
 # per part, and leaves the meta tests out.
 param(
+    [string]$Prebuilt = "",
     [int]$Cases = 1500,
     [switch]$Approve,
     [string]$CaptureOut = ""
 )
 
+if ($Prebuilt) { $Prebuilt = (Resolve-Path -LiteralPath $Prebuilt -ErrorAction Stop).Path }
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $root
 
@@ -71,23 +73,26 @@ $env:FLUENT_CAPTURE_PART = ""
 # part used to be a `cargo test` of its own, which spends a second or two of
 # Cargo on every one. The executable is run directly instead.
 $notes = Join-Path $env:TEMP "approved-in-parts-build.txt"
-$build = cmd /c "cargo test -p fluent-gallery --test approved --no-run --message-format=json 2> `"$notes`""
-if ($LASTEXITCODE -ne 0) {
-    Get-Content $notes
-    "in-parts: the test could not be built"
-    exit 1
-}
-$exe = $null
-foreach ($line in $build) {
-    if (-not $line) { continue }
-    try { $message = $line | ConvertFrom-Json } catch { continue }
-    if ($message.executable -and $message.target.name -eq "approved") {
-        $exe = $message.executable
+$exe = $Prebuilt
+if (!$exe) {
+    $build = cmd /c "cargo test -p fluent-gallery --test approved --no-run --message-format=json 2> `"$notes`""
+    if ($LASTEXITCODE -ne 0) {
+        Get-Content $notes
+        "in-parts: the test could not be built"
+        exit 1
     }
-}
-if (-not $exe) {
-    "in-parts: the build named no executable for the approved test"
-    exit 1
+    $exe = $null
+    foreach ($line in $build) {
+        if (-not $line) { continue }
+        try { $message = $line | ConvertFrom-Json } catch { continue }
+        if ($message.executable -and $message.target.name -eq "approved") {
+            $exe = $message.executable
+        }
+    }
+    if (-not $exe) {
+        "in-parts: the build named no executable for the approved test"
+        exit 1
+    }
 }
 
 # Listing, with the build's output kept apart from the names.

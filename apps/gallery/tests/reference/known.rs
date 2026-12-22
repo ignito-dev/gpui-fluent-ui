@@ -93,7 +93,12 @@ impl Known {
 /// file and line. The lists are read when the suite starts, not compiled in,
 /// so editing one needs no rebuild.
 pub fn load() -> Result<Vec<Known>, String> {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/known-differences");
+    // Prebuilt desktop tests run on a different machine from Cargo.
+    let directory = std::env::var_os("FLUENT_KNOWN_DIFFERENCES_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/known-differences")
+        });
     let listing = std::fs::read_dir(&directory)
         .map_err(|error| format!("{DIRECTORY} cannot be read: {error}"))?;
     let mut files: Vec<PathBuf> = listing
