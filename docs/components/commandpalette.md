@@ -43,8 +43,10 @@ palette and restores focus before emitting the selected item ID. Escape, outside
 While the query field has marked (composing) text, the palette defers to
 the field: arrows, page keys, Tab and Enter stay in the field, and Escape
 unmarks the text once before a second Escape dismisses the palette.
-Rows and headings grow together with the theme's text scale. In a window
-with room for less than one row, the results take the room there is.
+Rows and headings grow together with the theme's text scale. Changing the
+control size or text scale keeps a visible selection in view and respects
+manual scrolling away from it. In a window with room for less than one row,
+the results take the room there is.
 The app chooses the opening shortcut. Under `LayoutDirection::Rtl`, the query
 input places its search icon on the right and aligns the query and placeholder
 to the right. Group headings and result rows

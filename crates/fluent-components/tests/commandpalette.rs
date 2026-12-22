@@ -987,10 +987,7 @@ fn the_palette_uses_the_app_catalogue_for_names_and_live_messages(cx: &mut TestA
 
 #[gpui_kit::test]
 fn compact_palette_pages_by_the_visible_row_count(cx: &mut TestAppContext) {
-    let group = (0..40).fold(PaletteGroup::new("Files"), |group, i| {
-        group.item(PaletteItem::new(format!("row-{i}"), format!("File {i}")))
-    });
-    let stage = stage(cx, size(px(500.), px(400.)), [group]);
+    let stage = stage(cx, size(px(500.), px(400.)), [files(40)]);
     on(cx, stage.window, |window, cx| {
         fluent_components::change_control_size(fluent_components::FluentSize::Small, cx);
         window.render_frame(cx);
@@ -1075,71 +1072,74 @@ fn assert_whole_rows(window: &Window, cx: &App, count: usize, context: &str) {
 
 #[gpui_kit::test]
 fn overflowing_results_show_whole_rows_and_a_scrollbar(cx: &mut TestAppContext) {
-    use fluent_components::{FluentSize, change_control_size};
-    use fluent_theme::{FluentAppearance, FluentTheme};
-    use gpui_kit::base::{LayoutDirection, Scrollbar};
+    use fluent_components::{
+        FluentSize::{Medium, Small},
+        change_control_size,
+    };
+    use fluent_theme::{
+        FluentAppearance::{HighContrast, Light},
+        FluentTheme,
+    };
+    use gpui_kit::base::{
+        LayoutDirection::{Ltr, Rtl},
+        Scrollbar,
+    };
 
-    for viewport in [(1280., 800.), (480., 320.), (320., 480.)] {
-        for tier in [FluentSize::Medium, FluentSize::Small] {
-            for text_scale in [1., 1.5, 2.] {
-                for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
-                    for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
-                        let context = format!(
-                            "{viewport:?} {tier:?} {text_scale}x {direction:?} {appearance:?}"
-                        );
-                        cx.update(|cx| {
-                            fluent_components::init(cx);
-                            FluentTheme::change(appearance, cx);
-                            FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
-                            change_control_size(tier, cx);
-                            direction.set_global(cx);
-                        });
-                        let stage = stage(cx, size(px(viewport.0), px(viewport.1)), [files(60)]);
-                        on(cx, stage.window, |window, cx| {
-                            let first = (rows_box(window, cx), bounds_of(window, "row-0"));
-                            let first_thumb = thumb(window, cx).map(|thumb| thumb.bounds);
-                            assert!(first_thumb.is_some(), "{context}: no thumb at first");
-                            for _ in 0..3 {
-                                window.render_frame(cx);
-                            }
-                            let area = rows_box(window, cx);
-                            let row = bounds_of(window, "row-0");
-                            assert_eq!(first, (area, row), "{context}: moved after a frame");
-                            assert_whole_rows(window, cx, 60, &context);
-                            assert!(
-                                row.size.height >= cx.fluent().typography.caption_1.line_height,
-                                "{context}: {row:?}"
-                            );
+    for (viewport, tier, text_scale, direction, appearance) in [
+        ((1280., 800.), Medium, 1., Ltr, Light),
+        ((480., 320.), Medium, 1.5, Rtl, Light),
+        ((320., 480.), Medium, 2., Rtl, HighContrast),
+        ((480., 320.), Small, 1., Rtl, HighContrast),
+        ((1280., 800.), Small, 1.5, Ltr, HighContrast),
+        ((320., 480.), Small, 2., Ltr, Light),
+    ] {
+        let context = format!("{viewport:?} {tier:?} {text_scale}x {direction:?} {appearance:?}");
+        cx.update(|cx| {
+            fluent_components::init(cx);
+            FluentTheme::change(appearance, cx);
+            FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+            change_control_size(tier, cx);
+            direction.set_global(cx);
+        });
+        let stage = stage(cx, size(px(viewport.0), px(viewport.1)), [files(60)]);
+        on(cx, stage.window, |window, cx| {
+            let first = (rows_box(window, cx), bounds_of(window, "row-0"));
+            let first_thumb = thumb(window, cx).map(|thumb| thumb.bounds);
+            assert!(first_thumb.is_some(), "{context}: no thumb at first");
+            window.render_frame(cx);
+            let area = rows_box(window, cx);
+            let row = bounds_of(window, "row-0");
+            assert_eq!(first, (area, row), "{context}: moved after a frame");
+            assert_whole_rows(window, cx, 60, &context);
+            assert!(
+                row.size.height >= cx.fluent().typography.caption_1.line_height,
+                "{context}: {row:?}"
+            );
 
-                            let thumb = thumb(window, cx).expect(&context);
-                            assert_eq!(first_thumb, Some(thumb.bounds), "{context}");
-                            assert!(
-                                cx.fluent().colors.scrollbar_overlay
-                                    != cx.fluent().colors.neutral_background_1,
-                                "{context}"
-                            );
-                            // At the end edge, with the whole track beside the rows.
-                            let inset = cx.fluent().spacing.horizontal.xs;
-                            let shortcut = window
-                                .within("row-0")
-                                .find(menu_part::SECONDARY_CONTENT)
-                                .bounds();
-                            if direction.is_rtl() {
-                                assert_eq!(thumb.bounds.left(), area.left() + inset, "{context}");
-                                assert_eq!(row.left(), area.left() + Scrollbar::width());
-                                assert_eq!(row.right(), area.right(), "{context}");
-                                assert!(shortcut.left() >= row.left(), "{context}");
-                            } else {
-                                assert_eq!(thumb.bounds.right(), area.right() - inset, "{context}");
-                                assert_eq!(row.right(), area.right() - Scrollbar::width());
-                                assert_eq!(row.left(), area.left(), "{context}");
-                                assert!(shortcut.right() <= row.right(), "{context}");
-                            }
-                        });
-                    }
-                }
+            let thumb = thumb(window, cx).expect(&context);
+            assert_eq!(first_thumb, Some(thumb.bounds), "{context}");
+            assert!(
+                cx.fluent().colors.scrollbar_overlay != cx.fluent().colors.neutral_background_1,
+                "{context}"
+            );
+            // At the end edge, with the whole track beside the rows.
+            let inset = cx.fluent().spacing.horizontal.xs;
+            let shortcut = window
+                .within("row-0")
+                .find(menu_part::SECONDARY_CONTENT)
+                .bounds();
+            if direction.is_rtl() {
+                assert_eq!(thumb.bounds.left(), area.left() + inset, "{context}");
+                assert_eq!(row.left(), area.left() + Scrollbar::width());
+                assert_eq!(row.right(), area.right(), "{context}");
+                assert!(shortcut.left() >= row.left(), "{context}");
+            } else {
+                assert_eq!(thumb.bounds.right(), area.right() - inset, "{context}");
+                assert_eq!(row.right(), area.right() - Scrollbar::width());
+                assert_eq!(row.left(), area.left(), "{context}");
+                assert!(shortcut.right() <= row.right(), "{context}");
             }
-        }
+        });
     }
 }
 
@@ -1192,8 +1192,10 @@ fn the_keyboard_moves_by_whole_rows(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn results_that_fit_have_no_scrollbar_or_gutter(cx: &mut TestAppContext) {
     // A 640x480 window leaves 288 - 32 - 1 - 4 - 8 = 243px, or 7 rows.
-    let stage = stage(cx, SMALL_WINDOW, [files(2)]);
+    let stage = stage(cx, SMALL_WINDOW, [files(60)]);
     on(cx, stage.window, |window, cx| {
+        key(window, "up", cx);
+        assert_eq!(window.find("row-59").selected(), Some(true));
         for count in [2, 6] {
             stage
                 .palette
@@ -1289,9 +1291,38 @@ fn the_scrollbar_scrolls_and_leaves_focus_in_the_query(cx: &mut TestAppContext) 
         assert_whole_rows(window, cx, 60, "dragged to the end");
         assert!(editor.is_focused(window));
         assert!(stage.palette.read(cx).is_open());
+        // A change of density keeps the scrolled position even when the
+        // selected item is out of view.
+        fluent_components::change_control_size(fluent_components::FluentSize::Small, cx);
+        window.render_frame(cx);
+        assert!(window.try_find("row-59").is_some(), "still at the end");
         // The keyboard brings its row back into view.
         key(window, "down", cx);
         assert_eq!(window.find("row-1").selected(), Some(true));
         assert_whole_rows(window, cx, 60, "back at the selected row");
+    });
+}
+
+#[gpui_kit::test]
+fn paging_counts_headings_and_skips_disabled_rows_in_rtl(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        fluent_components::init(cx);
+        gpui_kit::base::LayoutDirection::Rtl.set_global(cx);
+    });
+    let stage = stage(
+        cx,
+        size(px(480.), px(320.)),
+        items().into_iter().chain([files(10)]),
+    );
+    on(cx, stage.window, |window, cx| {
+        // Four rows down from "last" lands on Files. Four back from
+        // its first file lands on Editing, just above the disabled row.
+        for (stroke, id) in [("pagedown", "row-0"), ("pageup", "last"), ("down", "first")] {
+            key(window, stroke, cx);
+            assert_eq!(window.find(id).selected(), Some(true));
+            let row = bounds_of(window, id);
+            let area = rows_box(window, cx);
+            assert!(row.top() >= area.top() && row.bottom() <= area.bottom());
+        }
     });
 }

@@ -503,15 +503,16 @@ impl RenderOnce for CommandPalette {
         if state.owner_layer != owner_layer || state.row_height != row_height {
             self.state.update(cx, |state, _| {
                 state.owner_layer = owner_layer;
-                if state.row_height != row_height {
-                    // Keep the same rows in view at their new height.
-                    let scroll = state.scroll.0.borrow().base_handle.clone();
-                    let offset = scroll.offset();
-                    scroll.set_offset(point(offset.x, offset.y * (row_height / state.row_height)));
-                    state.row_height = row_height;
-                }
+                // Keep the first visible row in place. Follow the selection
+                // only if the user hasn't scrolled away from it.
+                let scroll = state.scroll.0.borrow().base_handle.clone();
+                let offset = scroll.offset();
+                let old_height = std::mem::replace(&mut state.row_height, row_height);
+                scroll.set_offset(point(offset.x, offset.y * (row_height / old_height)));
                 if state.open
                     && let Some(&row) = state.results.enabled.get(state.active)
+                    && offset.y + old_height * (row + 1) > px(0.)
+                    && offset.y + old_height * row < scroll.bounds().size.height
                 {
                     state.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                 }
