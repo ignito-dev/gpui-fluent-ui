@@ -406,9 +406,9 @@ impl AccessKeyListeners {
         &self.keys
     }
 
-    /// Takes the underlines away when focus or the window's activation is
-    /// lost: the release of Alt is then not heard. This can run at the end of
-    /// a draw, which ignores a refresh.
+    /// Takes the underlines away when focus is lost: the release of Alt is
+    /// then not heard. This can run at the end of a draw, which ignores a
+    /// refresh.
     pub(crate) fn clear(&self, window: &mut Window, cx: &mut App) {
         if self.keys.shown.replace(false) {
             window.defer(cx, |window, _| window.refresh());
@@ -416,9 +416,12 @@ impl AccessKeyListeners {
     }
 
     /// Before a frame: takes the underlines away if Alt was released where
-    /// the window could not hear it, as in its system menu.
+    /// the window could not hear it, as in its system menu, or if the window
+    /// is no longer the active one. Alt+Tab leaves it with Alt still held, and
+    /// GPUI draws a window afresh as that changes.
     pub(crate) fn prepare(&self, window: &mut Window, cx: &mut App) {
-        if self.keys.shown.get() && !is_alt(window.modifiers(), cx) {
+        let held = window.is_window_active() && is_alt(window.modifiers(), cx);
+        if self.keys.shown.get() && !held {
             self.clear(window, cx);
         }
     }

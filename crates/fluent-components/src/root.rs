@@ -94,7 +94,6 @@ impl FluentSurface {
         });
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
             this.tab_focus.clear(window, cx);
-            // Also when the window stops being the active one.
             this.access_keys.clear(window, cx);
             #[cfg(feature = "dialog")]
             crate::focus_validation::on_window_focus_lost(window, cx);
