@@ -108,6 +108,7 @@ pub struct Checkbox {
     on_change: Option<ChangeHandler>,
     accessibility_label: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
+    access_key: Option<char>,
     tab_index: isize,
     tab_stop: bool,
     style: StyleRefinement,
@@ -135,6 +136,7 @@ impl Checkbox {
             on_change: None,
             accessibility_label: None,
             focus_handle: None,
+            access_key: None,
             tab_index: 0,
             tab_stop: true,
             style: StyleRefinement::default(),
@@ -230,6 +232,15 @@ impl Checkbox {
     /// visible label is not its name.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// The access key: Alt and the key focus the checkbox and change it from
+    /// anywhere in the window, and it is underlined in the label while Alt
+    /// is held. Which character to choose, and what comes first where several
+    /// controls have it, is as for a Button's access key.
+    pub fn access_key(mut self, key: char) -> Self {
+        self.access_key = Some(key);
         self
     }
 
@@ -374,6 +385,19 @@ impl RenderOnce for Checkbox {
         let font_features = theme.font_features.clone();
         let group = CHECKBOX_GROUP;
         let interactive = !self.disabled;
+        let shortcut = self
+            .access_key
+            .and_then(|key| crate::access_key::shortcut(key, cx));
+        let access_key = self.access_key.filter(|_| interactive);
+        let access_target = access_key.map(|key| {
+            // As a click does: a mixed checkbox becomes checked.
+            let next = match self.state {
+                CheckboxState::Checked => CheckboxState::Unchecked,
+                CheckboxState::Unchecked | CheckboxState::Indeterminate => CheckboxState::Checked,
+            };
+            let change = crate::access_key::change(self.on_change.as_ref(), next);
+            crate::access_key::target(key, &focus_handle, true, change)
+        });
         // The indicator, its glyph and the label take the pointer's colours
         // from one answer.
         let hover = Hover::of(self.id.clone(), window);
@@ -457,6 +481,7 @@ impl RenderOnce for Checkbox {
                 }
             };
             let text = Text::new(label.clone())
+                .access_key(access_key)
                 .presentational(true)
                 .with_role(style.label_role)
                 .font_family(font_family.clone())
@@ -508,6 +533,7 @@ impl RenderOnce for Checkbox {
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
+            .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
             .when(self.required, |this| {
                 this.aria_description(REQUIRED_DESCRIPTION)
             })
@@ -523,6 +549,7 @@ impl RenderOnce for Checkbox {
             .child(indicator)
             .when_some(after, |this, label| this.child(label))
             .when_some(outline, |this, outline| this.child(outline))
+            .children(access_target)
             .refine_style(&self.style)
             // After the caller's style, which GPUI's hover style would win
             // over.

@@ -56,6 +56,7 @@ pub struct Label {
     weight: LabelWeight,
     required: bool,
     disabled: bool,
+    access_key: Option<char>,
     style: StyleRefinement,
 }
 
@@ -69,6 +70,7 @@ impl Label {
             weight: LabelWeight::default(),
             required: false,
             disabled: false,
+            access_key: None,
             style: StyleRefinement::default(),
         }
     }
@@ -115,6 +117,13 @@ impl Label {
     /// Whether the label carries the required marker.
     pub fn is_required(&self) -> bool {
         self.required
+    }
+
+    /// Underlines `key` in the text while the window shows its access keys.
+    #[cfg(any(feature = "switch", feature = "infolabel"))]
+    pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
+        self.access_key = key;
+        self
     }
 
     /// Greys the label, its marker included, to match a disabled control.
@@ -184,7 +193,7 @@ impl RenderOnce for Label {
         let label = div()
             .relative()
             .flex_none()
-            .child(text(self.text.clone(), color));
+            .child(text(self.text.clone(), color).access_key(self.access_key));
         if !self.required {
             return finish(label, self.id);
         }

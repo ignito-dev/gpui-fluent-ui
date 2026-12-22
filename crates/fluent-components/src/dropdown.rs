@@ -1157,7 +1157,7 @@ impl Focusable for DropdownState {
 #[must_use]
 pub struct Dropdown {
     id: ElementId,
-    state: Entity<DropdownState>,
+    pub(crate) state: Entity<DropdownState>,
     items: Vec<Item>,
     selected: Vec<SharedString>,
     display_text: Option<SharedString>,

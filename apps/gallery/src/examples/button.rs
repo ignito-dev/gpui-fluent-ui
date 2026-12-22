@@ -22,11 +22,14 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
                 .primary()
                 .icon(IconName::Save)
                 .label("Save changes")
+                // Hold Alt to see the letter underlined; Alt+S saves.
+                .access_key('s')
                 .on_click(set_status(&status, "Changes saved")),
         )
         .child(
             Button::new("button-example/discard")
                 .label("Discard")
+                .access_key('d')
                 .on_click(set_status(&status, "Changes discarded")),
         )
         .child(Text::new(message).secondary())

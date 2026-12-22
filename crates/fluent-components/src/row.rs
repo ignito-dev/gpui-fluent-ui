@@ -627,7 +627,13 @@ pub(crate) fn guard_composing<E: InteractiveElement, S: ComposingHost>(
     let escape_state = state.clone();
     let cancel_state = state.clone();
     let tab_state = state.clone();
+    let key_state = state.clone();
     let element = element
+        .capture_key_down(move |event, window, cx| {
+            if event.keystroke.modifiers.alt && is_active_composing(&key_state, window, cx) {
+                crate::access_key::composing(window, cx);
+            }
+        })
         .capture_action(move |_: &InputEscape, window, cx| {
             if is_active_composing(&escape_state, window, cx) {
                 unmark_on_escape(&escape_state, window, cx);

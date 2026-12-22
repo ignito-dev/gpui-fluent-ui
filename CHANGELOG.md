@@ -11,9 +11,22 @@
 - `Spinner` wraps a long label in the space left in its row.
 - `Radio` wraps a long label beside its circle. Planner's theme choices fit
   a narrow window at twice the text size.
+- `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,
+  `Radio`, `Switch` and `Field` a letter that works them with Alt, underlined
+  while Alt is held. A dialog's keys come before the page's, and the page's
+  before the menu bar's. See [access keys](docs/components/README.md#access-keys).
+- `change_always_show_access_keys` underlines access keys all the time, menus
+  included.
+- A click on a `Field`'s label focuses a `Dropdown`, `Combobox`, `Select`,
+  `TagPicker`, `DatePicker` or `FontPicker` too.
+- Alt and F10 no longer enter a `MenuBar` behind a modal `Drawer`, and Alt with
+  a letter no longer opens its menus from an open context menu or a popover
+  that traps focus.
+- GPUI 0.3.0 does not pass access keys or menu shortcuts to screen readers.
+  The menu documentation now says so.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
-- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
+- `Keycap`, the shortcut labels and the access keys of a `MenuBar` keep `ß`
   as typed instead of writing `SS`.
 - The resize handle of a left or right dock is on its inner edge in
   right-to-left layouts. It was at the edge of the window.

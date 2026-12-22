@@ -383,7 +383,7 @@ fn navigation(state: &mut DropdownState) -> &mut Navigation {
 #[must_use]
 pub struct Select {
     id: ElementId,
-    state: Entity<DropdownState>,
+    pub(crate) state: Entity<DropdownState>,
     items: Vec<Item>,
     selected: Option<SharedString>,
     appearance: InputAppearance,

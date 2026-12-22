@@ -116,7 +116,7 @@ impl Keycap {
     }
 
     /// Leaves the shortcut out of the accessibility tree, for caps inside a
-    /// control that announces its shortcut itself, as a menu item does.
+    /// control that already names its shortcut in its accessible description.
     pub fn presentational(mut self, presentational: bool) -> Self {
         self.presentational = presentational;
         self

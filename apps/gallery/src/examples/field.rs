@@ -21,6 +21,7 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
     });
     let address = email.read(cx).value();
     let email_field = Field::new("field-example/email-field", "Email")
+        .access_key('e')
         .control(Input::new(&email))
         .required(true)
         .w(FIELD_WIDTH)
@@ -39,7 +40,9 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .items_start()
         .w_full()
         .child(
+            // Alt+N goes to this field and Alt+E to the next.
             Field::new("field-example/name-field", "Name on the card")
+                .access_key('n')
                 .control(Input::new(&name))
                 .required(true)
                 .w(FIELD_WIDTH)

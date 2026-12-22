@@ -201,7 +201,7 @@ fn matches_query(option: &ListboxOption, query: Option<&SharedString>) -> bool {
 #[must_use]
 pub struct Combobox {
     id: ElementId,
-    state: Entity<ComboboxState>,
+    pub(crate) state: Entity<ComboboxState>,
     items: Vec<Item>,
     selected: Vec<SharedString>,
     placeholder: Option<SharedString>,

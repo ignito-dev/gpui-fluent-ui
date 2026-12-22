@@ -17,6 +17,8 @@ use gpui_kit::{
     StyleRefinement, Styled, Subscription, WeakFocusHandle, Window, WindowId, div, point, px,
 };
 
+use crate::access_key::AccessKeys;
+
 /// The origin during dispatch and the destination while Tab is held.
 enum Traversal {
     Pressed {
@@ -116,9 +118,11 @@ impl TabFocus {
     /// Wraps the window root so pointer presses, modifier changes, and Tab
     /// releases are observed in capture phase before any descendant can stop
     /// propagation or occlude hit testing.
-    pub(crate) fn wrap(&self, child: AnyElement) -> AnyElement {
+    /// The window's access keys listen there too.
+    pub(crate) fn wrap(&self, child: AnyElement, access_keys: Rc<AccessKeys>) -> AnyElement {
         TabFocusScope {
             traversal: self.traversal.clone(),
+            access_keys,
             child,
         }
         .into_any_element()
@@ -127,6 +131,7 @@ impl TabFocus {
 
 struct TabFocusScope {
     traversal: Rc<Cell<Option<Traversal>>>,
+    access_keys: Rc<AccessKeys>,
     child: AnyElement,
 }
 
@@ -174,6 +179,7 @@ impl Element for TabFocusScope {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.access_keys.listen(window);
         let mouse_traversal = self.traversal.clone();
         window.on_mouse_event(move |_: &MouseDownEvent, phase, _, _| {
             if phase == DispatchPhase::Capture {

@@ -532,7 +532,13 @@ impl TagPickerState {
 impl Focusable for TagPickerState {
     /// The text field's focus, or the button's in a select-only picker.
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.select_only {
+        self.focus_for(self.select_only, cx)
+    }
+}
+
+impl TagPickerState {
+    fn focus_for(&self, select_only: bool, cx: &App) -> FocusHandle {
+        if select_only {
             self.button.clone()
         } else {
             self.input.read(cx).presentation().focus_handle().clone()
@@ -712,6 +718,12 @@ pub struct TagPicker {
 }
 
 impl TagPicker {
+    /// The field is laid out before this picker copies its mode into the state.
+    #[cfg(feature = "field")]
+    pub(crate) fn field_focus(&self, cx: &App) -> FocusHandle {
+        self.state.read(cx).focus_for(self.select_only, cx)
+    }
+
     /// An outlined picker with no options and nothing chosen, whose
     /// text field, focus and open list are kept in `state`.
     pub fn new(id: impl Into<ElementId>, state: &Entity<TagPickerState>) -> Self {

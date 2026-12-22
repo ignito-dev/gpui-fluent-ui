@@ -536,7 +536,7 @@ impl Focusable for DatePickerState {
 #[must_use]
 pub struct DatePicker {
     id: ElementId,
-    state: Entity<DatePickerState>,
+    pub(crate) state: Entity<DatePickerState>,
     value: Option<Date>,
     today: Option<Date>,
     min: Option<Date>,

@@ -38,9 +38,9 @@ use gpui_kit::{
     KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId,
     LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
     RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent, TouchPhase,
-    UnderlineStyle, WeakEntity, WeakFocusHandle, Window, WindowId, accesskit, actions, canvas,
-    deferred, div, point, prelude::FluentBuilder as _, px, transparent_black,
+    Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent, TouchPhase, WeakEntity,
+    WeakFocusHandle, Window, WindowId, accesskit, actions, canvas, deferred, div, point,
+    prelude::FluentBuilder as _, px, transparent_black,
 };
 
 use crate::chrome::is_window_chrome;
@@ -299,8 +299,9 @@ impl MenuItem {
         self
     }
 
-    /// The text at the item's trailing edge: its keyboard shortcut. It is
-    /// shown, and announced as the item's shortcut; it binds no key.
+    /// Shows the keyboard shortcut at the item's trailing edge. It binds no
+    /// key. GPUI 0.3.0 keeps the shortcut in its accessibility tree but does
+    /// not pass it to screen readers.
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
         self.secondary = Some(shortcut.into());
         self
@@ -2311,7 +2312,7 @@ fn access_key(
         .filter(|at| {
             slots[*at]
                 .access_key
-                .is_some_and(|key| key.to_lowercase().eq(typed.to_lowercase()))
+                .is_some_and(|key| crate::access_key::is_key(key, typed))
         })
         .collect();
     match matching.as_slice() {
@@ -2359,26 +2360,8 @@ pub(crate) fn access_key_label(
     key: Option<char>,
     thickness: Pixels,
 ) -> AnyElement {
-    let found = key.and_then(|key| {
-        label
-            .char_indices()
-            .find(|(_, c)| c.to_lowercase().eq(key.to_lowercase()))
-            .map(|(at, c)| at..at + c.len_utf8())
-    });
-    match found {
-        Some(range) => StyledText::new(label)
-            .with_highlights([(
-                range,
-                HighlightStyle {
-                    underline: Some(UnderlineStyle {
-                        thickness,
-                        color: None,
-                        wavy: false,
-                    }),
-                    ..HighlightStyle::default()
-                },
-            )])
-            .into_any_element(),
+    match key.and_then(|key| crate::access_key::first(&label, key)) {
+        Some(at) => crate::access_key::underlined(label, at, thickness).into_any_element(),
         None => label.into_any_element(),
     }
 }
@@ -3547,6 +3530,22 @@ pub(crate) fn collect_unmount_fallbacks(
     cx: &mut App,
 ) -> Vec<WeakFocusHandle> {
     PopupFocusStack::collect_unmount_fallbacks(window, entry_id, cx)
+}
+
+/// Whether focus is in an open menu, or another popup that keeps the
+/// keyboard to itself.
+pub(crate) fn is_focus_in_popup(window: &Window, cx: &App) -> bool {
+    let window_id = window.window_handle().window_id();
+    let entries = cx
+        .try_global::<PopupFocusStack>()
+        .and_then(|stack| stack.windows.get(&window_id));
+    entries
+        .zip(window.focused(cx))
+        .is_some_and(|(entries, focus)| {
+            entries
+                .iter()
+                .any(|entry| entry.is_open_live(cx) && (entry.owns)(&focus, window, cx))
+        })
 }
 
 type PopupHitTest = Box<dyn Fn(Point<Pixels>, &Window, &App) -> bool>;
@@ -5019,7 +5018,10 @@ fn draw_item_row(
             .px(look.hair)
             .when(rtl, |this| this.text_right())
             .map(|this| {
-                if host.is_some_and(|host| host.show_access_keys) && access_key.is_some() {
+                if host.is_some_and(|host| {
+                    host.show_access_keys || crate::access_key::always_show_access_keys(cx)
+                }) && access_key.is_some()
+                {
                     this.child(access_key_label(label.clone(), access_key, look.stroke))
                 } else if let Some(option) = &option {
                     this.whitespace_nowrap().overflow_hidden().child(

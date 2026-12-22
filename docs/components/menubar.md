@@ -143,13 +143,14 @@ An [explicitly sized list or submenu](menu.md#sizes) keeps its own size.
 ## Keyboard and accessibility
 
 The bar is not a tab stop, as on Windows: the keyboard enters it with Alt or
-F10. While an open modal `Dialog` blocks the bar's layer, F10 and Alt
-(including Alt+letter) do nothing and leave focus inside the modal.
+F10. A modal dialog or drawer blocks the bar behind it. On macOS, F10 and
+Option alone still enter the bar. A letter then opens its menu. Option
+and a letter together are left to text input.
 
 | Where | Key | Does |
 | --- | --- | --- |
-| anywhere in the window | Alt (pressed and released alone), F10 | Enters key mode: the first menu's name has focus, and every access key is underlined (ignored while a modal dialog blocks the bar's layer) |
-| anywhere in the window | Alt+letter | Outside macOS, opens the menu with that access key, its first item focused, unless the application binds the keystroke or a modal dialog blocks the bar's layer. Ctrl+Alt (AltGr) does not count, nor a keystroke a text field takes as a character |
+| anywhere in the window | Alt (pressed and released alone), F10 | Enters key mode: the first menu's name has focus, and every access key is underlined (ignored while a modal dialog or drawer blocks the bar) |
+| anywhere in the window | Alt+letter | Outside macOS, opens the menu with that access key, its first item focused, unless the application binds the keystroke, a control on the page has the same access key, or a modal dialog or drawer blocks the bar. Ctrl+Alt (AltGr) does not count, nor a keystroke a text field takes as a character |
 | on a menu's name | Left, Right | The previous or next menu, round the ends, passing over a disabled one (follows visual direction under `LayoutDirection::Rtl`: Left moves to the next menu, Right to the previous) |
 | on a menu's name | Home, End | The first or the last menu |
 | on a menu's name | Down, Enter, Space | Opens that menu on its first item |
@@ -170,11 +171,10 @@ F10. While an open modal `Dialog` blocks the bar's layer, F10 and Alt
 
 The bar is a menu bar to assistive technology, named by
 `accessibility_label`. Each menu's name is a menu item, with whether its menu
-is expanded and, outside macOS, `Alt+F` as its key shortcut: GPUI has no
-access-key property, so the access key is announced as the shortcut that opens
-the menu (omitted on macOS, where Option+letter is disabled). The open menu is
-announced as [Menu](menu.md) announces it. A menu item's access key is not
-announced; its `shortcut` is.
+is expanded. Outside macOS it also has `Alt+F` as its key shortcut in GPUI's
+accessibility tree, but GPUI 0.3.0 does not pass key shortcuts on to the
+system, so a screen reader does not say it. The open menu is announced as
+[Menu](menu.md) announces it.
 
 Collapsed, nothing is announced as a menu bar, since a menu bar holds menu
 items: the one button is announced as a button with a menu, named by

@@ -260,6 +260,7 @@ pub struct SplitButton {
     focus_handle: Option<FocusHandle>,
     menu_focus_handle: Option<FocusHandle>,
     is_menu_trigger: bool,
+    access_key: Option<char>,
     style: StyleRefinement,
 }
 
@@ -286,6 +287,7 @@ impl SplitButton {
             focus_handle: None,
             menu_focus_handle: None,
             is_menu_trigger: false,
+            access_key: None,
             style: StyleRefinement::default(),
         }
     }
@@ -402,6 +404,14 @@ impl SplitButton {
         self.expanded
     }
 
+    /// The primary action's access key: Alt and the key do the action from
+    /// anywhere in the window, and it is underlined in the label while Alt
+    /// is held. See [`Button::access_key`].
+    pub fn access_key(mut self, key: char) -> Self {
+        self.access_key = Some(key);
+        self
+    }
+
     /// Sets the primary action: what a click, Enter or Space on the first
     /// half does.
     pub fn on_click(
@@ -504,6 +514,7 @@ impl RenderOnce for SplitButton {
             .split_hovered(hover.is_on())
             .with_icon_position(self.icon_position)
             .when_some(self.label, Button::label)
+            .when_some(self.access_key, Button::access_key)
             .when_some(self.icon, Button::icon)
             .when_some(self.accessibility_label, Button::accessibility_label)
             .when_some(self.focus_handle.as_ref(), Button::track_focus)

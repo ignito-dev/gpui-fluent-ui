@@ -397,7 +397,7 @@ impl Focusable for FontPickerState {
 #[must_use]
 pub struct FontPicker {
     id: ElementId,
-    state: Entity<FontPickerState>,
+    pub(crate) state: Entity<FontPickerState>,
     families: Rc<[SharedString]>,
     selected: Option<SharedString>,
     placeholder: Option<SharedString>,

@@ -143,6 +143,7 @@ pub struct CompoundButton {
     focus_handle: Option<FocusHandle>,
     tab_index: isize,
     tab_stop: bool,
+    access_key: Option<char>,
     style: StyleRefinement,
 }
 
@@ -167,6 +168,7 @@ impl CompoundButton {
             focus_handle: None,
             tab_index: 0,
             tab_stop: true,
+            access_key: None,
             style: StyleRefinement::default(),
         }
     }
@@ -314,6 +316,14 @@ impl CompoundButton {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// The access key: Alt and the key press the button from anywhere in the
+    /// window, as a click does, and it is underlined in the label while Alt
+    /// is held. See [`Button::access_key`](crate::Button::access_key).
+    pub fn access_key(mut self, key: char) -> Self {
+        self.access_key = Some(key);
         self
     }
 
@@ -479,6 +489,12 @@ impl RenderOnce for CompoundButton {
             IconPosition::After => (None, icon),
         };
 
+        let shortcut = self
+            .access_key
+            .and_then(|key| crate::access_key::shortcut(key, cx));
+        let access_key = self.access_key.filter(|_| interactive);
+        let access_target = access_key
+            .map(|key| crate::access_key::target(key, &focus_handle, true, self.on_click.clone()));
         let name = self.accessibility_label.or_else(|| self.label.clone());
         let description = self
             .accessibility_description
@@ -494,6 +510,7 @@ impl RenderOnce for CompoundButton {
                     // The label is the button's name, so it is not read again.
                     this.child(
                         Text::new(label)
+                            .access_key(access_key)
                             .presentational(true)
                             .with_id(part::LABEL)
                             .with_role(role)
@@ -605,6 +622,7 @@ impl RenderOnce for CompoundButton {
                 })
             })
             .when_some(name, |this, name| this.accessibility_label(name))
+            .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
             .when_some(description, |this, description| {
                 this.aria_description(description)
             })
@@ -619,7 +637,8 @@ impl RenderOnce for CompoundButton {
             .when_some(icon_before, |this, icon| this.child(icon))
             .when_some(content, |this, content| this.child(content))
             .when_some(icon_after, |this, icon| this.child(icon))
-            .when_some(focus_outline, |this, outline| this.child(outline));
+            .when_some(focus_outline, |this, outline| this.child(outline))
+            .children(access_target);
         // A button that refuses activation and stays a tab stop is not
         // disabled to Base, so its node is marked here.
         hover.track(Announced {

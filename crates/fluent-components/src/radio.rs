@@ -116,6 +116,7 @@ pub struct Radio {
     on_change: Option<ChangeHandler>,
     accessibility_label: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
+    access_key: Option<char>,
     tab_index: isize,
     tab_stop: bool,
     /// The radio's one-based place in its group, and the group's length.
@@ -137,6 +138,7 @@ impl Radio {
             on_change: None,
             accessibility_label: None,
             focus_handle: None,
+            access_key: None,
             tab_index: 0,
             tab_stop: true,
             position_in_set: None,
@@ -204,6 +206,16 @@ impl Radio {
     /// visible label is not its name, or that has none.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// The access key: Alt and the key focus the radio and choose it from
+    /// anywhere in the window, and it is underlined in the label while Alt
+    /// is held. Which character to choose, and what comes first where several
+    /// controls have it, is as for a Button's access key.
+    /// A radio that is chosen already only takes focus.
+    pub fn access_key(mut self, key: char) -> Self {
+        self.access_key = Some(key);
         self
     }
 
@@ -384,6 +396,15 @@ impl RenderOnce for Radio {
         let font_features = theme.font_features.clone();
         let group = RADIO_GROUP;
         let interactive = !self.disabled;
+        let shortcut = self
+            .access_key
+            .and_then(|key| crate::access_key::shortcut(key, cx));
+        let access_key = self.access_key.filter(|_| interactive);
+        let access_target = access_key.map(|key| {
+            let on_change = self.on_change.as_ref().filter(|_| !self.checked);
+            let change = crate::access_key::change(on_change, true);
+            crate::access_key::target(key, &focus_handle, true, change)
+        });
         // The circle, the dot and the label take the pointer's colours from
         // one answer.
         let hover = Hover::of(self.id.clone(), window);
@@ -442,6 +463,7 @@ impl RenderOnce for Radio {
             let [top, end, bottom, start] = style.label_padding;
             let padded = div().pt(top).pe(end, cx).pb(bottom).ps(start, cx);
             let first_line = Text::new(label)
+                .access_key(access_key)
                 .presentational(true)
                 .with_role(style.label_role)
                 .font_family(font_family.clone())
@@ -503,6 +525,7 @@ impl RenderOnce for Radio {
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
+            .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
             // The second line is what there is to say of the choice beyond
             // its name.
             .when_some(description, |this, description| {
@@ -526,6 +549,7 @@ impl RenderOnce for Radio {
             .child(indicator)
             .children(label)
             .children(outline)
+            .children(access_target)
             .refine_style(&self.style)
             // After the caller's style, which GPUI's hover style would win
             // over.

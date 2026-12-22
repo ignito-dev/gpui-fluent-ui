@@ -117,6 +117,7 @@ On `Radio`:
 | --- | --- | --- |
 | Value | `checked(bool)` | Whether this is the checked radio of its set |
 | Change | `on_change(impl Fn(&bool, &mut Window, &mut App) + 'static)` | Called with `true` when the radio asks to be checked. A checked radio cannot uncheck itself |
+| Access key | `access_key(char)` | Alt and the key choose the radio, inside a group or outside one. One that is chosen already only takes focus. See [Access keys](README.md#access-keys) |
 | Label | `label(impl Into<SharedString>)` | The text beside the circle, which is also the radio's name |
 | Second line | `subtext(impl Into<SharedString>)` | A line under the label in smaller text and the label's colour, which is also the radio's accessibility description. The circle stays beside the first line; below the circle both lines are centred |
 | Label side | `with_label_position(RadioLabelPosition)` | `After` the circle (default), or `Below` it and centred on it |

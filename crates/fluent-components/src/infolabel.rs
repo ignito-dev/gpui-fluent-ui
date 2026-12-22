@@ -106,6 +106,7 @@ pub struct InfoLabel {
     weight: LabelWeight,
     required: bool,
     disabled: bool,
+    access_key: Option<char>,
     button_label: SharedString,
     open: Option<bool>,
     default_open: bool,
@@ -127,6 +128,7 @@ impl InfoLabel {
             weight: LabelWeight::default(),
             required: false,
             disabled: false,
+            access_key: None,
             button_label: SharedString::new_static(INFO_BUTTON_LABEL),
             open: None,
             default_open: false,
@@ -136,6 +138,13 @@ impl InfoLabel {
             tab_stop: true,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// Underlines `key` in the label while the window shows its access keys.
+    #[cfg(feature = "field")]
+    pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
+        self.access_key = key;
+        self
     }
 
     /// The label's text, which is also the name of the control it labels.
@@ -608,6 +617,7 @@ impl RenderOnce for InfoLabel {
             .with_id(part::LABEL)
             .with_size(size)
             .with_weight(self.weight)
+            .access_key(self.access_key)
             .required(self.required)
             .disabled(self.disabled);
         let root = div()
