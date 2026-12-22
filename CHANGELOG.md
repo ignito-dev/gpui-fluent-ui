@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Planner's Settings page wraps a long workspace file path inside its card
+  instead of growing wider than the window.
+
 ## 0.2.0-alpha (2026-12-20)
 
 - Switched the opt-in `bundled-mono-font` typeface from JetBrains Mono to
