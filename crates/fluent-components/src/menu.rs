@@ -799,8 +799,9 @@ impl MenuList {
     /// Overrides Fluent's 300px maximum surface width, for commands that need
     /// more room on one line. Longer text wraps.
     ///
-    /// It is a maximum: a menu with short items stays narrow, and in a narrow
-    /// window the menu narrows to fit it. Submenus have the same maximum
+    /// It is a maximum: a menu with short items stays narrow, and a maximum
+    /// below 138px (or a window narrower than that) also lowers Fluent's
+    /// 138px minimum so the surface still fits. Submenus have the same maximum
     /// unless they set their own. A list drawn in place has no surface, so
     /// there it is the maximum width of the rows, in place of Fluent's 290px.
     pub fn with_max_width(mut self, width: Pixels) -> Self {

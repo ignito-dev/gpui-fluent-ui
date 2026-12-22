@@ -194,6 +194,8 @@ fn compare_menu() -> Menu {
 `max_width() -> Option<Pixels>` reads it back.
 
 - It is a maximum. A menu with short items stays narrow, and longer text wraps.
+  A maximum below 138px, or a window narrower than that, also lowers Fluent's
+  138px minimum.
 - In a narrow window the menu narrows to stay 8px inside the edges.
 - Submenus have the same maximum unless they set their own.
 - On a list [drawn in place](#drawn-in-place) it is the maximum width of the
