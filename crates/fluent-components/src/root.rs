@@ -86,6 +86,7 @@ impl FluentSurface {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.tab_focus.clear(window, cx);
+                this.access_keys.clear(window, cx);
                 #[cfg(feature = "dialog")]
                 crate::dialog::clear_swallowed_enter(window.window_handle().window_id());
                 #[cfg(feature = "menu")]

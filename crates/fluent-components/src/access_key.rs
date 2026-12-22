@@ -69,10 +69,15 @@ pub(crate) fn underlined(label: SharedString, at: Range<usize>, thickness: Pixel
 }
 
 /// The shortcut stored in GPUI's accessibility tree for `key`, as `Alt+F`.
-/// None on macOS, where Option and a letter types a character.
+/// None on macOS, where Option and a letter type a character.
 pub(crate) fn shortcut(key: char, cx: &App) -> Option<SharedString> {
     (cx.platform_info().os != OperatingSystem::Mac)
         .then(|| format!("Alt+{}", crate::keys::uppercase_key_char(key)).into())
+}
+
+fn single_char(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
 }
 
 /// The character of a keystroke that asks for an access key: Alt and one
@@ -83,8 +88,7 @@ pub(crate) fn typed(keystroke: &Keystroke, preference: InputPreference, cx: &App
     if !is_alt(keystroke.modifiers, cx) || preference == InputPreference::CharacterInput {
         return None;
     }
-    let mut chars = keystroke.key.chars();
-    chars.next().filter(|_| chars.next().is_none())
+    single_char(&keystroke.key)
 }
 
 fn is_alt(modifiers: Modifiers, cx: &App) -> bool {
@@ -169,7 +173,8 @@ pub(crate) trait Bar {
 
 /// How long after one press of a key with nothing focused the next press of
 /// it is the same one, still held. GPUI tells a held key only to a focused
-/// element's ancestors. Longer than any system waits before it repeats.
+/// element's ancestors. With no such event, two quick presses and a slow
+/// repeat cannot be distinguished. Never override a real key-down event.
 const HELD: Duration = Duration::from_millis(1100);
 
 /// The access keys of one window. Everything drawn is held by the painted
@@ -181,8 +186,12 @@ pub(crate) struct AccessKeys {
     bars: RefCell<Vec<Weak<dyn Bar>>>,
     /// Whether Alt is held, so the underlines show.
     shown: Cell<bool>,
+    /// The highest painted modal layer used for underline visibility this frame.
+    modal_layer: Cell<usize>,
     /// Whether the key press on its way through the window is a repeat.
-    repeat: Cell<bool>,
+    repeat: Cell<Option<bool>>,
+    /// An editor has marked text and needs this keystroke.
+    composing: Cell<bool>,
     /// The last key answered, until it is seen to be released.
     answered: Cell<Option<(char, Instant)>>,
 }
@@ -199,6 +208,14 @@ fn of(window: &Window, cx: &App) -> Option<Rc<AccessKeys>> {
         .keys
         .get(&window.window_handle().window_id())?
         .upgrade()
+}
+
+/// Leave this keystroke to an editor with marked text. Do not consume it:
+/// the platform may still need to insert a character.
+pub(crate) fn composing(window: &Window, cx: &App) {
+    if let Some(keys) = of(window, cx) {
+        keys.composing.set(true);
+    }
 }
 
 /// Whether the window has a Fluent surface, which answers access keys.
@@ -236,7 +253,14 @@ pub fn change_always_show_access_keys(show: bool, cx: &mut App) {
 
 /// Whether the underlines of access keys show in `window`.
 pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
-    always_show_access_keys(cx) || of(window, cx).is_some_and(|keys| keys.shown.get())
+    let keys = of(window, cx);
+    if !(always_show_access_keys(cx) || keys.as_ref().is_some_and(|keys| keys.shown.get())) {
+        return false;
+    }
+    // Labels are laid out before their focus handles are in this frame's
+    // tree. Use the layer of the painted modal, as for popup hit testing.
+    let layer = crate::focus::owner_layer_priority();
+    keys.is_none_or(|keys| keys.modal_layer.get() <= layer)
 }
 
 /// Where to underline the access key `key` in `label`, while they show.
@@ -309,6 +333,10 @@ fn paint_target(
             let Some(keys) = of(window, cx) else {
                 return;
             };
+            // A scroll container still paints its fully clipped children.
+            if bounds.intersect(&window.content_mask().bounds).is_empty() {
+                return;
+            }
             let target = Rc::new(Target {
                 key,
                 focus,
@@ -333,20 +361,26 @@ pub(crate) fn surface(root: &FocusHandle, kind: SurfaceKind) -> impl IntoElement
     let root = root.clone();
     canvas(
         |_, _, _| {},
-        move |_, _, window, cx| paint_surface(&root, kind, window, cx),
+        move |_, _, window, cx| paint_surface(&root, kind, layer_priority(), window, cx),
     )
     .absolute()
     .size_0()
 }
 
 /// Notes a surface over the page, whose controls and focus are inside
-/// `root`, as it paints.
-pub(crate) fn paint_surface(root: &FocusHandle, kind: SurfaceKind, window: &mut Window, cx: &App) {
+/// `root`, as it paints at `layer`.
+pub(crate) fn paint_surface(
+    root: &FocusHandle,
+    kind: SurfaceKind,
+    layer: usize,
+    window: &mut Window,
+    cx: &App,
+) {
     if let Some(keys) = of(window, cx) {
         let surface = Rc::new(Surface {
             root: root.clone(),
             kind,
-            layer: layer_priority(),
+            layer,
         });
         add(&keys.surfaces, &surface);
         hold(surface, window);
@@ -374,10 +408,11 @@ impl AccessKeyListeners {
                 let keys = keys.clone();
                 move |event, window, _| {
                     if window.window_handle() == id {
-                        keys.repeat.set(false);
+                        keys.repeat.set(None);
+                        keys.composing.set(false);
                         let key = &event.keystroke.key;
                         if let Some((last, _)) = keys.answered.get()
-                            && !key.chars().eq([last])
+                            && !single_char(key).is_some_and(|c| is_key(c, last))
                         {
                             keys.answered.set(None);
                         }
@@ -392,6 +427,7 @@ impl AccessKeyListeners {
                 move |event, window, cx| {
                     if window.window_handle() == id
                         && event.action.is_none()
+                        && !keys.composing.get()
                         && let Some(typed) = typed(&event.keystroke, event.input_preference, cx)
                     {
                         keys.answer(typed, window, cx);
@@ -406,23 +442,39 @@ impl AccessKeyListeners {
         &self.keys
     }
 
-    /// Takes the underlines away when focus is lost: the release of Alt is
-    /// then not heard. This can run at the end of a draw, which ignores a
-    /// refresh.
+    /// Takes the underlines away when focus or activation is lost: the release
+    /// of Alt is then not heard. This can run at the end of a draw, which
+    /// ignores a refresh.
     pub(crate) fn clear(&self, window: &mut Window, cx: &mut App) {
+        self.keys.answered.set(None);
         if self.keys.shown.replace(false) {
             window.defer(cx, |window, _| window.refresh());
         }
     }
 
-    /// Before a frame: takes the underlines away if Alt was released where
-    /// the window could not hear it, as in its system menu, or if the window
-    /// is no longer the active one. Alt+Tab leaves it with Alt still held, and
-    /// GPUI draws a window afresh as that changes.
+    /// Before a frame: keeps underline visibility in step with whether Alt is
+    /// still held in an active, focused window (recovering if a closing
+    /// surface briefly cleared focus while Alt stayed down, and clearing if
+    /// Alt was released where the window could not hear it).
     pub(crate) fn prepare(&self, window: &mut Window, cx: &mut App) {
-        let held = window.is_window_active() && is_alt(window.modifiers(), cx);
+        let held = window.is_window_active()
+            && window.focused(cx).is_some()
+            && is_alt(window.modifiers(), cx);
         if self.keys.shown.get() && !held {
             self.clear(window, cx);
+        } else if !self.keys.shown.get() && held && self.keys.has_targets() {
+            self.keys.shown.set(true);
+            window.defer(cx, |window, _| window.refresh());
+        }
+        let modal_layer = self.keys.max_modal_layer();
+        self.keys.modal_layer.set(modal_layer);
+        if self.keys.shown.get() || always_show_access_keys(cx) {
+            let keys = self.keys.clone();
+            window.defer(cx, move |window, _| {
+                if keys.max_modal_layer() != modal_layer {
+                    window.refresh();
+                }
+            });
         }
     }
 }
@@ -443,7 +495,7 @@ impl AccessKeys {
         let keys = self.clone();
         window.on_key_event(move |event: &KeyDownEvent, phase, _, _| {
             if phase == DispatchPhase::Capture {
-                keys.repeat.set(event.is_held);
+                keys.repeat.set(Some(event.is_held));
             }
         });
         let keys = self.clone();
@@ -454,9 +506,13 @@ impl AccessKeys {
         });
     }
 
+    fn has_targets(&self) -> bool {
+        self.targets.borrow().iter().any(|t| t.strong_count() > 0)
+    }
+
     fn show(&self, window: &mut Window) {
         // A window of controls with no access keys is left alone.
-        if !self.shown.get() && !live(&self.targets).is_empty() {
+        if !self.shown.get() && self.has_targets() {
             self.shown.set(true);
             window.refresh();
         }
@@ -468,11 +524,25 @@ impl AccessKeys {
         }
     }
 
+    fn max_modal_layer(&self) -> usize {
+        self.surfaces
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|s| s.kind == SurfaceKind::Modal)
+            .map(|s| s.layer)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// Answers Alt and `typed` once, however long it is held.
     fn answer(&self, typed: char, window: &mut Window, cx: &mut App) {
         let now = cx.background_executor().now();
-        let last = self.answered.get().filter(|(key, _)| *key == typed);
-        let held = self.repeat.take() || last.is_some_and(|(_, at)| now - at < HELD);
+        let last = self.answered.get().filter(|(key, _)| is_key(*key, typed));
+        let held = self
+            .repeat
+            .take()
+            .unwrap_or_else(|| last.is_some_and(|(_, at)| now - at < HELD));
         let answered = if held {
             last.is_some()
         } else {
@@ -488,6 +558,9 @@ impl AccessKeys {
     /// Finds the controls `typed` is for, nearest to focus first, and acts on
     /// the first layer that has any. Returns whether one had.
     fn search(&self, typed: char, window: &mut Window, cx: &mut App) -> bool {
+        if self.targets.borrow().is_empty() && self.bars.borrow().is_empty() {
+            return false;
+        }
         let bars = live(&self.bars);
         let bar_focus = bars
             .iter()
@@ -525,9 +598,18 @@ impl AccessKeys {
             layers.push(modals.max_by_key(|s| s.layer));
         }
 
-        let targets: Vec<_> = live(&self.targets)
-            .into_iter()
-            .filter(|target| is_key(target.key, typed))
+        let trap = gpui_kit::base::active_focus_trap(window, cx);
+        let targets: Vec<_> = self
+            .targets
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|target| {
+                is_key(target.key, typed)
+                    && trap
+                        .as_ref()
+                        .is_none_or(|root| root.contains(&target.focus, window))
+            })
             .map(|target| {
                 let around = surfaces
                     .iter()

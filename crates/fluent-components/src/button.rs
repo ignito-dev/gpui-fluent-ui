@@ -587,7 +587,7 @@ impl Button {
     /// application's own binding of the keystroke wins over all of them.
     ///
     /// It needs GPUI Kit's `Root` as the window's root, and does nothing on
-    /// macOS, where Option and a letter types a character. Nothing is
+    /// macOS, where Option and a letter type a character. Nothing is
     /// underlined while nothing in the window has focus, though the key
     /// works.
     pub fn access_key(mut self, key: char) -> Self {

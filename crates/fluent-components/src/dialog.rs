@@ -1778,7 +1778,7 @@ fn dialog_paint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyElement 
                 } else {
                     access_key::SurfaceKind::Open
                 };
-                access_key::paint_surface(&entry.focus.root, kind, window, cx);
+                access_key::paint_surface(&entry.focus.root, kind, entry.priority, window, cx);
             }
             if !crate::menu::has_fluent_root(window, cx) {
                 crate::focus_validation::on_focus_validation_paint(window, cx);

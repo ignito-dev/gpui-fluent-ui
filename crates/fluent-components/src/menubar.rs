@@ -568,9 +568,17 @@ impl Bar {
     fn has_window_keys(&self, window: &Window, cx: &App) -> bool {
         let state = self.state.read(cx);
         state.window_keys
+            && state.bar_hitbox.borrow().as_ref().is_some_and(|hitbox| {
+                !hitbox
+                    .bounds
+                    .intersect(&hitbox.content_mask.bounds)
+                    .is_empty()
+            })
             && !crate::dialog::is_layer_blocked_by_modal(state.owner_layer, window, cx)
             && !state.scope().is_some_and(|scope| {
                 crate::focus_validation::is_behind_modal_drawer(scope, window, cx)
+                    || gpui_kit::base::active_focus_trap(window, cx)
+                        .is_some_and(|trap| !trap.contains(scope, window))
             })
     }
 
@@ -761,7 +769,7 @@ impl RenderOnce for MenuBar {
         // has left the bar: it forgets the menu and the underlines, and has
         // nothing to give back.
         let owner_layer = crate::focus::layer_priority();
-        let (open, keyboard, start_submenu) = state.update(cx, |state, _| {
+        let (mut open, mut keyboard, mut start_submenu) = state.update(cx, |state, _| {
             state.owner_layer = owner_layer;
             let remapped_open = if !collapsed {
                 state.open.and_then(|open_idx| {
@@ -788,6 +796,9 @@ impl RenderOnce for MenuBar {
         let active = open.is_some() || keyboard;
         if !state.read(cx).holds_focus(window, cx) {
             if active {
+                open = None;
+                keyboard = false;
+                start_submenu = None;
                 let focus_entry = state.update(cx, |state, _| {
                     state.open = None;
                     state.keyboard = false;

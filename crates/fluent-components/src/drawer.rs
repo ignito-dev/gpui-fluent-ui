@@ -835,7 +835,7 @@ fn drawer_paint_tracker(
                 } else {
                     access_key::SurfaceKind::Open
                 };
-                access_key::paint_surface(&root, kind, window, cx);
+                access_key::paint_surface(&root, kind, layer_priority(), window, cx);
             }
             if !crate::menu::has_fluent_root(window, cx) {
                 focus_validation::on_focus_validation_paint(window, cx);
