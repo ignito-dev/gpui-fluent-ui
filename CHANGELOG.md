@@ -8,6 +8,9 @@
 - `Keycap`, `shortcut_label`, `chord_label`, `action_shortcut` and `MenuBar`
   access-key announcements now keep keys as typed when uppercasing expands them
   to multiple characters (for example, `ß` stays `ß` instead of `SS`).
+- Side `DockArea` resize handles now resolve their physical edge from the active
+  layout direction so left and right dock handles sit on the inner seam in
+  right-to-left layouts.
 
 ## 0.2.0-alpha (2026-12-20)
 

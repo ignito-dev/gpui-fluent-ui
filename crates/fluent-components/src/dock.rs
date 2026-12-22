@@ -341,7 +341,7 @@ impl DockAreaRenderer for DockSkin {
         dock: &DockContext,
         content: AnyElement,
         _: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
         let placement = dock.placement();
         // One id per placement: the docks render under one stateful ancestor,
@@ -353,8 +353,10 @@ impl DockAreaRenderer for DockSkin {
             DockPlacement::Center => "dock-edge-center",
         };
         // Base clips a dock to its own box, so the handle sits inside it, on
-        // the edge the dock shares with the centre.
-        let edge = match placement {
+        // the edge the dock shares with the centre. `HandleEdge` is physical
+        // (`Leading` is always left or top), while Base mirrors the dock row
+        // in RTL, so resolve the placement physically first.
+        let edge = match placement.physical(LayoutDirection::global(cx)) {
             DockPlacement::Left => HandleEdge::Trailing,
             _ => HandleEdge::Leading,
         };
