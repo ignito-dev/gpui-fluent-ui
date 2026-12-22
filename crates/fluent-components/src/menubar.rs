@@ -994,7 +994,10 @@ fn top_level(
         .role(Role::MenuItem)
         .aria_label(label.clone())
         .when_some(access_key.filter(|_| announce_shortcut), |this, key| {
-            this.aria_keyshortcuts(SharedString::from(format!("Alt+{}", key.to_uppercase())))
+            this.aria_keyshortcuts(SharedString::from(format!(
+                "Alt+{}",
+                crate::uppercase_key_char(key)
+            )))
         })
         .when(!disabled, |this| this.track_focus(&slot.name))
         // A press on the name is let in with what had focus before it still

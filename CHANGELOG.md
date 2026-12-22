@@ -5,6 +5,9 @@
 - `Dialog`, `Drawer`, `DataGrid` and `layout::Page` now apply the shared Fluent
   scrollbar styles so overflowing scrollbars draw a rounded `colorScrollbarOverlay`
   thumb across Light, Dark and High Contrast themes.
+- `Keycap`, `shortcut_label`, `chord_label`, `action_shortcut` and `MenuBar`
+  access-key announcements now keep keys as typed when uppercasing expands them
+  to multiple characters (for example, `ß` stays `ß` instead of `SS`).
 
 ## 0.2.0-alpha (2026-12-20)
 

@@ -296,3 +296,61 @@ fn readers_report_what_the_builders_set() {
         "Ctrl+Shift+K"
     );
 }
+
+#[gpui_kit::test]
+fn keycap_and_action_shortcut_preserve_expanding_keys_and_raise_single_char_letters(
+    cx: &mut TestAppContext,
+) {
+    cx.set_platform_info(PlatformInfo {
+        os: OperatingSystem::Windows,
+        target: PlatformTarget::Native,
+    });
+    cx.update(|cx| {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-ß", Save, None),
+            KeyBinding::new("ctrl-д", CloseOthers, None),
+        ]);
+    });
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Keycap::new(keys("alt-cmd-ß"))
+                .with_id("eszett-mac")
+                .with_os(OperatingSystem::Mac)
+                .into_any_element(),
+            Keycap::new(keys("ctrl-ß"))
+                .with_id("eszett-win")
+                .with_os(OperatingSystem::Windows)
+                .into_any_element(),
+            Keycap::new(keys("ctrl-a"))
+                .with_id("latin")
+                .with_os(OperatingSystem::Windows)
+                .into_any_element(),
+            Keycap::new(keys("ctrl-д"))
+                .with_id("cyrillic")
+                .with_os(OperatingSystem::Windows)
+                .into_any_element(),
+            Keycap::new(keys("ctrl-あ"))
+                .with_id("hiragana")
+                .with_os(OperatingSystem::Windows)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    on(cx, window, |window, cx| {
+        assert_eq!(window.find("eszett-mac").value(), Some("Option+Command+ß"));
+        assert_eq!(window.find("eszett-win").value(), Some("Ctrl+ß"));
+        assert_eq!(window.find("latin").value(), Some("Ctrl+A"));
+        assert_eq!(window.find("cyrillic").value(), Some("Ctrl+Д"));
+        assert_eq!(window.find("hiragana").value(), Some("Ctrl+あ"));
+        // Single-character `ß` stays a square 20px cap instead of widening for `SS`.
+        assert_eq!(caps(window, "eszett-win", 0)[1].size.width, px(20.));
+        assert_eq!(
+            action_shortcut(&Save, None, window, cx).as_deref(),
+            Some("Ctrl+ß")
+        );
+        assert_eq!(
+            action_shortcut(&CloseOthers, None, window, cx).as_deref(),
+            Some("Ctrl+Д")
+        );
+    });
+}

@@ -507,13 +507,15 @@ fn key_name(key: &str, os: OperatingSystem) -> SharedString {
         "function" if mac => "fn",
         "function" => "Fn",
         // A letter in capitals, as it is printed on the key; a function key
-        // as `F5`; any other key as GPUI names it, its first letter raised.
+        // as `F5`; any other key as GPUI names it, its first letter raised
+        // when its uppercase is a single character.
         key => {
             let mut chars = key.chars();
             return match chars.next() {
                 None => SharedString::default(),
                 Some(first) => {
-                    let mut name: String = first.to_uppercase().collect();
+                    let mut name = String::with_capacity(key.len());
+                    name.push(crate::uppercase_key_char(first));
                     name.push_str(chars.as_str());
                     name.into()
                 }
@@ -665,5 +667,38 @@ mod tests {
             spoken_label(&[parse("ctrl-shift-k")], OperatingSystem::Windows),
             "Ctrl+Shift+K"
         );
+    }
+
+    #[test]
+    fn keys_whose_uppercase_expands_stay_as_typed_while_single_char_letters_raise() {
+        // Multi-character uppercase (`ß` -> `SS`, `ΰ` -> 3 chars) stays as typed.
+        assert_eq!(label("alt-cmd-ß", OperatingSystem::Mac), "⌥⌘ß");
+        assert_eq!(label("ctrl-ß", OperatingSystem::Windows), "Ctrl+ß");
+        assert_eq!(label("ctrl-ß", OperatingSystem::Linux), "Ctrl+ß");
+        assert_eq!(
+            key_names(&parse("alt-cmd-ß"), OperatingSystem::Mac),
+            ["⌥", "⌘", "ß"]
+        );
+        assert_eq!(
+            spoken_label(&[parse("alt-cmd-ß")], OperatingSystem::Mac),
+            "Option+Command+ß"
+        );
+        assert_eq!(
+            spoken_label(&[parse("ctrl-ß")], OperatingSystem::Windows),
+            "Ctrl+ß"
+        );
+        assert_eq!(label("ctrl-ΰ", OperatingSystem::Windows), "Ctrl+ΰ");
+
+        // Plain Latin and single-character non-Latin letters still uppercase.
+        assert_eq!(label("ctrl-a", OperatingSystem::Windows), "Ctrl+A");
+        assert_eq!(label("cmd-a", OperatingSystem::Mac), "⌘A");
+        assert_eq!(label("ctrl-д", OperatingSystem::Windows), "Ctrl+Д");
+        assert_eq!(label("cmd-д", OperatingSystem::Mac), "⌘Д");
+        assert_eq!(
+            spoken_label(&[parse("cmd-д")], OperatingSystem::Mac),
+            "Command+Д"
+        );
+        assert_eq!(label("ctrl-α", OperatingSystem::Linux), "Ctrl+Α");
+        assert_eq!(label("ctrl-あ", OperatingSystem::Windows), "Ctrl+あ");
     }
 }
