@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,
+  `Radio`, `Switch` and `Field` a letter that works them with Alt, underlined
+  while Alt is held. A dialog's keys come before the page's, and the page's
+  before the menu bar's. See [access keys](docs/components/README.md#access-keys).
+- `change_always_show_access_keys` underlines access keys all the time, menus
+  included.
+- A click on a `Field`'s label focuses a `Dropdown`, `Combobox`, `Select`,
+  `TagPicker`, `DatePicker` or `FontPicker` too.
+- Alt and F10 no longer enter a `MenuBar` behind a modal `Drawer`, and Alt with
+  a letter no longer opens its menus from an open context menu or a popover
+  that traps focus.
+- The documentation no longer says that screen readers announce a `MenuBar`'s
+  access keys. GPUI does not pass them on.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
 - `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`

@@ -63,6 +63,7 @@ impl Render for NewPlan {
 | Width | `.w(...)` and the other `Styled` setters | Given a width too narrow for its label, the label wraps |
 | Disabled | `disabled(true)` | Refuses activation and leaves the tab order |
 | Disabled, still focusable | `disabled_focusable(true)` | Looks and is announced disabled, and refuses activation, but stays a tab stop |
+| Access key | `access_key(char)` | Alt and the key press the button; it is underlined in the label, not in the second line. See [Access keys](README.md#access-keys) |
 
 ## Keyboard and accessibility
 

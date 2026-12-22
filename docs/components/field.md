@@ -102,6 +102,7 @@ width.
 | Required | `required(bool)` | The label carries the required marker, and the control's name says so |
 | Validation | `with_validation(FieldValidationState, impl Into<SharedString>)` | The message under the control and what it says of the value. `None` (default): a message with no verdict and no icon. `Error`: the message and its icon are red, and the control is marked invalid. `Warning` and `Success`: a neutral message with a coloured icon |
 | Hint | `hint(impl Into<SharedString>)` | Small text under everything else, which says what the field wants |
+| Access key | `access_key(char)` | Alt and the key focus the control, or the first tab stop of a child. The key is underlined in the label. See [Access keys](README.md#access-keys) |
 | Disabled | `disabled(bool)` | Greys the label, for a field whose control is disabled |
 
 A text field, a spin button, a search box, a dropdown, a combobox, a select
@@ -120,9 +121,8 @@ The readers are `label()`, `is_vertical()`, `size()`, `is_required()`,
 ## Keyboard and accessibility
 
 The field itself has no role and takes no focus. Tab goes to its control. A
-click on the label focuses an enabled `Input`, `Textarea`, `SpinButton`,
-`SearchBox`, `AutoSuggestBox` or `TimePicker` given with `control`. Other
-pickers and custom children handle focus themselves.
+click on the label focuses an enabled control given with `control`. Custom
+children handle focus themselves. The field's access key focuses either.
 
 The label, the message and the hint are text, which assistive technology
 does not reach on its own, and a control cannot point at them. So the field

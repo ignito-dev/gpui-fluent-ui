@@ -37,6 +37,7 @@ impl Render for Network {
 | --- | --- | --- |
 | Value | `checked(bool)` | Whether the switch is on. Off by default |
 | Change | `on_change(impl Fn(&bool, &mut Window, &mut App) + 'static)` | Called with the value the switch asks to change to |
+| Access key | `access_key(char)` | Alt and the key flip the switch. See [Access keys](README.md#access-keys) |
 | Label | `label(impl Into<SharedString>)` | The text beside the track, which is also the switch's name. In a switch narrower than its label (`max_w(px(400.))`, or a narrow column) the label wraps under itself and the track stays at the first line |
 | Label side | `with_label_position(SwitchLabelPosition)` | `After` the track (default). `Before` it, for a settings row whose switches line up at the end. `Above` it |
 | Size | `small()`, `medium()`, `large()` (`Sizable`) | Medium (default): a 40px by 20px track. Small: 32px by 16px. Fluent has no large switch: `large()` is drawn as medium |

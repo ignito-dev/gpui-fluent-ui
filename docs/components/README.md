@@ -35,6 +35,47 @@ tags. Lists with a caller-specified row height keep that height. The
 [`control_size` API](../../crates/fluent-components/src/size.rs) lists the
 components that follow application density and those with independent sizes.
 
+## Access keys
+
+An access key is a letter that works a control with Alt from anywhere in the
+window. `Button`, `CompoundButton`, `SplitButton`, `Checkbox`, `Radio`,
+`Switch`, `Field` and the menus of a [MenuBar](menubar.md) take one with
+`access_key(char)`:
+
+```rust
+Button::new("replace-all").label("Replace All").access_key('A')
+```
+
+The letter is underlined in the label while Alt is held. The first one in
+either case is underlined, unless the key is a capital the label has: `'A'`
+above is the second word's. A letter that is not in the label still works
+and is not shown, so add it to a label in another script yourself: "查找(F)".
+
+The key acts as a click does and takes focus with it. A `Field` focuses its
+control. Where several controls have the same letter, each press moves focus
+to the next and activates none.
+
+What is nearest to the keyboard comes first:
+
+1. An open menu, or a popover that traps focus, has its keys to itself.
+2. A popover, dialog or drawer with focus comes before the page.
+3. A modal dialog or drawer hides the page and the menu bar.
+4. The page comes before the menu bar, unless focus is in the bar.
+
+The application's own binding of the keystroke wins over all of these.
+Ctrl+Alt, which is AltGr on many keyboards, and a keystroke that types a
+character are left alone. There are no access keys on macOS, where Option and
+a letter types a character.
+
+Call `change_always_show_access_keys(true, cx)` to underline the keys all the
+time, menus included. Windows has a setting for this, which GPUI does not
+report. `always_show_access_keys(cx)` reads the choice.
+
+Access keys need GPUI Kit's `Root` as the window's root. While nothing in the
+window has focus the keys work but holding Alt does not underline them. No
+screen reader is told the keys: see
+[accessibility](../accessibility.md#what-gpui-cannot-express).
+
 ## Actions
 
 - [Button](button.md): an action taken with a click, Enter or Space

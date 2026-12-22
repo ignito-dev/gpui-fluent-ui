@@ -209,9 +209,9 @@ impl MenuBarMenu {
 ///
 /// To assistive technology the bar is a menu bar, each name a menu item with
 /// whether its menu is expanded, and the open menu as [`Menu`] has it. Outside
-/// macOS the access key is announced as the name's key shortcut (`Alt+F`): GPUI
-/// has no access-key property. On macOS, where Option+letter is disabled, no
-/// key shortcut is announced.
+/// macOS the access key is the name's key shortcut (`Alt+F`) in GPUI's
+/// accessibility tree. GPUI 0.3.0 does not pass key shortcuts on to the
+/// system, so a screen reader does not say it.
 #[derive(IntoElement)]
 #[must_use]
 pub struct MenuBar {
