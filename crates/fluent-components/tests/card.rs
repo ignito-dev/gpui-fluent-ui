@@ -788,8 +788,8 @@ fn a_long_title_stays_inside_the_card(cx: &mut TestAppContext) {
                         let header = CardHeader::new()
                             .image(div().size(px(36.)))
                             .header(match wraps {
-                                true => Text::new(name.clone()).min_w_0(),
-                                false => Text::new(name.clone()).truncate(),
+                                true => Text::new(name.clone()).with_id("title"),
+                                false => Text::new(name.clone()).with_id("title").truncate(),
                             })
                             .description(Text::new("Due 4 May"))
                             .action(Button::new("more").label("More"));
@@ -805,7 +805,12 @@ fn a_long_title_stays_inside_the_card(cx: &mut TestAppContext) {
                     window.render_frame(cx);
                     let card = bounds_of(window, "card");
                     let line_height = cx.fluent().typography.body_1.line_height;
-                    let title = bounds_of(window, part::HEADER_TEXT);
+                    let title = bounds_of(window, "title");
+                    let slot = bounds_of(window, part::HEADER_TEXT);
+                    assert!(
+                        title.left() >= slot.left() && title.right() <= slot.right(),
+                        "{at}: {title:?} in {slot:?}"
+                    );
                     assert_eq!(title.size.height > line_height, wraps, "{at}: {title:?}");
                     for part in [
                         part::HEADER,

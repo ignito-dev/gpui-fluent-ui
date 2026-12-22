@@ -936,20 +936,13 @@ impl RenderOnce for CardHeader {
             // way.
             .min_w_0()
             .when_some(self.header, |text, header| {
-                text.child(
-                    div()
-                        .id(part::HEADER_TEXT)
-                        .test_support()
-                        .flex_row_dir(cx)
-                        .child(header),
-                )
+                text.child(div().id(part::HEADER_TEXT).test_support().child(header))
             })
             .when_some(self.description, |text, description| {
                 text.child(
                     div()
                         .id(part::HEADER_DESCRIPTION)
                         .test_support()
-                        .flex_row_dir(cx)
                         .child(description),
                 )
             });

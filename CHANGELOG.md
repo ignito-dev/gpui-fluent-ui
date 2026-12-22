@@ -6,8 +6,8 @@
   instead of running off the edge. In a crowded row it now shrinks to its
   longest word. For the one line it had before, set `whitespace_nowrap()` on it.
 - `Toast` puts footer links that do not fit side by side under one another.
-- `CardHeader` keeps a long truncated title, and the action after it, inside
-  the card.
+- `CardHeader` wraps a long title or description clear of the action. A title
+  with `truncate()` is cut short inside the card.
 - `Spinner` wraps a long label instead of growing wider than its container.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
