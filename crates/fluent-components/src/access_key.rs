@@ -206,9 +206,37 @@ pub(crate) fn is_answered(window: &Window, cx: &App) -> bool {
     of(window, cx).is_some()
 }
 
+/// Whether the application always shows its access keys.
+struct AlwaysShown(bool);
+
+impl Global for AlwaysShown {}
+
+/// Whether access keys are underlined all the time, rather than while Alt is
+/// held or the keyboard is in a menu bar. They are not until
+/// [`change_always_show_access_keys`] says so.
+pub fn always_show_access_keys(cx: &App) -> bool {
+    cx.try_global::<AlwaysShown>()
+        .is_some_and(|always| always.0)
+}
+
+/// Sets whether access keys are underlined all the time, as Windows does
+/// with its setting "Underline access keys when available", and redraws
+/// every window. GPUI does not tell an application that setting.
+///
+/// It covers every control with an access key, the names of a `MenuBar` and
+/// the items of an open menu. It does nothing on macOS, which has no access
+/// keys.
+pub fn change_always_show_access_keys(show: bool, cx: &mut App) {
+    if cx.platform_info().os == OperatingSystem::Mac {
+        return;
+    }
+    cx.set_global(AlwaysShown(show));
+    cx.refresh_windows();
+}
+
 /// Whether the underlines of access keys show in `window`.
 pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
-    of(window, cx).is_some_and(|keys| keys.shown.get())
+    always_show_access_keys(cx) || of(window, cx).is_some_and(|keys| keys.shown.get())
 }
 
 /// Where to underline the access key `key` in `label`, while they show.

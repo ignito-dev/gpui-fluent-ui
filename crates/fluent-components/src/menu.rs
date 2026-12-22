@@ -5013,7 +5013,10 @@ fn draw_item_row(
             .px(look.hair)
             .when(rtl, |this| this.text_right())
             .map(|this| {
-                if host.is_some_and(|host| host.show_access_keys) && access_key.is_some() {
+                if host.is_some_and(|host| {
+                    host.show_access_keys || crate::access_key::always_show_access_keys(cx)
+                }) && access_key.is_some()
+                {
                     this.child(access_key_label(label.clone(), access_key, look.stroke))
                 } else if let Some(option) = &option {
                     this.whitespace_nowrap().overflow_hidden().child(

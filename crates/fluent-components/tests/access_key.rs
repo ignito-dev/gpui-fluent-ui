@@ -13,7 +13,8 @@ use fluent_components::{
     Button, Checkbox, Combobox, ComboboxState, CompoundButton, DatePicker, DatePickerState, Dialog,
     DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Field, FontPicker,
     FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem, Popover, Radio,
-    RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState,
+    RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState, always_show_access_keys,
+    change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -1197,5 +1198,53 @@ fn a_field_focuses_the_first_stop_of_a_child_and_nothing_of_an_empty_one(cx: &mu
         key(window, "alt-p", cx);
         assert!(is_focused(window, "paper"));
         assert_eq!(taken(&log), [""; 0], "the control is not activated");
+    });
+}
+
+// --- always shown ------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_keys_can_show_all_the_time_in_every_window(cx: &mut TestAppContext) {
+    let page = |log: &Log, _: &mut Window, _: &mut App| {
+        vec![
+            bar().into_any_element(),
+            button(log, "save", "Save", 's').into_any_element(),
+        ]
+    };
+    let (first, _) = mount_page(cx, page);
+    let (second, _) = mount_page(cx, page);
+    cx.update(|cx| {
+        assert!(!always_show_access_keys(cx));
+        change_always_show_access_keys(true, cx);
+        assert!(always_show_access_keys(cx));
+    });
+    for window in [first, second] {
+        on(cx, window, |window, cx| {
+            // Alt held and let go changes nothing; nor does focus.
+            for _ in 0..2 {
+                window.render_frame(cx);
+                assert_eq!(underlines(window), 2);
+                tap_alt(window, cx);
+                tap_alt(window, cx);
+                window.blur(cx);
+            }
+            // An open menu's items show theirs, opened by the pointer too.
+            window.click("file", cx);
+            settle(window, cx);
+            assert!(is_file_open(window));
+            assert_eq!(underlines(window), 4);
+            key(window, "escape", cx);
+            key(window, "escape", cx);
+        });
+    }
+    cx.update(|cx| change_always_show_access_keys(false, cx));
+    on(cx, first, |window, cx| {
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+    });
+    set_os(cx, OperatingSystem::Mac);
+    cx.update(|cx| {
+        change_always_show_access_keys(true, cx);
+        assert!(!always_show_access_keys(cx));
     });
 }
