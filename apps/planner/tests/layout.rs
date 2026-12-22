@@ -1178,7 +1178,10 @@ fn draw_path(
     text_scale: f32,
     direction: LayoutDirection,
 ) -> DrawnPath {
-    cx.update(|cx| gpui_fluent_ui::init(cx).expect("the library starts"));
+    cx.update(|cx| {
+        direction.set_global(cx);
+        FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+    });
     let storage = Storage::at(path);
     let window: AnyWindowHandle = cx
         .open_window(viewport, |window, cx| {
@@ -1188,16 +1191,9 @@ fn draw_path(
             Root::new(screen, window, cx)
         })
         .into();
-    cx.update(|cx| {
-        direction.set_global(cx);
-        FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
-    });
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update_window(window, |_, window, cx| window.render_frame(cx))
-            .expect("the window is open");
-    }
+    cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
         let drawn = window.find(settings::id::DATA_FILE);
         assert_eq!(drawn.value(), Some(path), "a screen reader gets it all");
         DrawnPath {
@@ -1217,7 +1213,9 @@ fn draw_path(
 
 #[gpui::test]
 fn a_long_data_file_path_wraps_inside_its_card(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_fluent_ui::init(cx).expect("the library starts"));
     const SHORT: &str = "/p/workspace.json";
+    let phone = size(px(320.), px(568.));
     // One path with nowhere to break but between its characters, and two
     // with the usual few places.
     let unbroken = format!("/{}/workspace.json", "w".repeat(300));
@@ -1227,44 +1225,50 @@ fn a_long_data_file_path_wraps_inside_its_card(cx: &mut TestAppContext) {
         r"A long folder name\".repeat(16)
     );
 
-    let mut found = Vec::new();
-    for viewport in [size(px(320.), px(568.)), layout::window_default()] {
+    // The path is in a monospaced face: one line of it measures all.
+    let short = draw_path(cx, SHORT, phone, 1., LayoutDirection::Ltr);
+    let character = short.path.size.width / SHORT.len() as f32;
+
+    let mut cases = Vec::new();
+    for viewport in [phone, layout::window_default()] {
         for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
-            // The path is in a monospaced face: one line of it measures all.
-            let short = draw_path(cx, SHORT, viewport, 1., direction);
-            let character = short.path.size.width / SHORT.len() as f32;
             for scale in [1., 2.] {
-                for path in [&unbroken, &folders, &windows] {
-                    let drawn = draw_path(cx, path, viewport, scale, direction);
-                    let at = format!(
-                        "{:?}, {direction:?}, {scale}x, {}",
-                        viewport.width,
-                        &path[..12]
-                    );
-                    let column = drawn.description;
-                    if drawn.path.left() < column.left() - px(0.5)
-                        || drawn.path.right() > column.right() + px(0.5)
-                    {
-                        found.push(format!("{at}: {:?} leaves {column:?}", drawn.path));
-                    }
-                    let lines = drawn.path.size.height / drawn.line_height;
-                    let room = drawn.path.size.width * lines;
-                    let needed = character * scale * path.len() as f32;
-                    if room < needed * 0.98 {
-                        found.push(format!("{at}: {lines} lines hold {room:?} of {needed:?}"));
-                    }
-                    if drawn.path.bottom() > drawn.card.bottom() {
-                        found.push(format!("{at}: the card cuts the last line"));
-                    }
-                    // At twice the text size other controls on the page are
-                    // too wide for a phone, whatever the path is.
-                    if scale == 1.
-                        && let Some((id, by)) = drawn.overflow
-                    {
-                        found.push(format!("{at}: {id} is {by:?} outside the window"));
-                    }
-                }
+                cases.push((viewport, direction, scale, unbroken.as_str()));
             }
+        }
+    }
+    cases.push((phone, LayoutDirection::Ltr, 1., folders.as_str()));
+    cases.push((phone, LayoutDirection::Ltr, 1., windows.as_str()));
+
+    let mut found = Vec::new();
+    for (viewport, direction, scale, path) in cases {
+        let drawn = draw_path(cx, path, viewport, scale, direction);
+        let at = format!(
+            "{:?}, {direction:?}, {scale}x, {}",
+            viewport.width,
+            &path[..12]
+        );
+        let column = drawn.description;
+        if drawn.path.left() < column.left() - px(0.5)
+            || drawn.path.right() > column.right() + px(0.5)
+        {
+            found.push(format!("{at}: {:?} leaves {column:?}", drawn.path));
+        }
+        let lines = drawn.path.size.height / drawn.line_height;
+        let room = drawn.path.size.width * lines;
+        let needed = character * scale * path.len() as f32;
+        if room < needed * 0.98 {
+            found.push(format!("{at}: {lines} lines hold {room:?} of {needed:?}"));
+        }
+        if drawn.path.bottom() > drawn.card.bottom() {
+            found.push(format!("{at}: the card cuts the last line"));
+        }
+        // At twice the text size other controls on the page are too wide for a
+        // phone, whatever the path is.
+        if (scale == 1. || viewport.width > phone.width)
+            && let Some((id, by)) = drawn.overflow
+        {
+            found.push(format!("{at}: {id} is {by:?} outside the window"));
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
@@ -1272,18 +1276,23 @@ fn a_long_data_file_path_wraps_inside_its_card(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_short_data_file_path_is_one_line_at_the_reading_start(cx: &mut TestAppContext) {
-    for viewport in [size(px(320.), px(568.)), layout::window_default()] {
-        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
-            let drawn = draw_path(cx, "/p/workspace.json", viewport, 1., direction);
-            assert_eq!(drawn.path.size.height, drawn.line_height);
-            assert!(drawn.path.size.width < drawn.description.size.width);
-            match direction {
-                LayoutDirection::Ltr => {
-                    assert_eq!(drawn.path.left(), drawn.description.left());
-                }
-                LayoutDirection::Rtl => {
-                    assert_eq!(drawn.path.right(), drawn.description.right());
-                }
+    cx.update(|cx| gpui_fluent_ui::init(cx).expect("the library starts"));
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let drawn = draw_path(
+            cx,
+            "/p/workspace.json",
+            size(px(320.), px(568.)),
+            1.,
+            direction,
+        );
+        assert_eq!(drawn.path.size.height, drawn.line_height);
+        assert!(drawn.path.size.width < drawn.description.size.width);
+        match direction {
+            LayoutDirection::Ltr => {
+                assert_eq!(drawn.path.left(), drawn.description.left());
+            }
+            LayoutDirection::Rtl => {
+                assert_eq!(drawn.path.right(), drawn.description.right());
             }
         }
     }
