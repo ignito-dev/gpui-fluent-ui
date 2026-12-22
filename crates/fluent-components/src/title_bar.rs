@@ -1,6 +1,6 @@
 //! TitleBar: the application's own title bar and window controls.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -8,11 +8,11 @@ use fluent_assets::IconName;
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _, h_flex};
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Corners, Decorations, Global, Hsla,
+    AlignSelf, AnyElement, App, Bounds, ClickEvent, Corners, Decorations, Global, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, RenderOnce,
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, TitlebarOptions,
     Window, WindowButton, WindowButtonLayout, WindowControlArea, WindowDecorations, WindowId,
-    WindowOptions, div, point, prelude::FluentBuilder as _, px, size,
+    WindowOptions, canvas, div, point, prelude::FluentBuilder as _, px, size,
 };
 use smallvec::SmallVec;
 
@@ -22,11 +22,13 @@ use crate::{
     root::{window_content_insets, window_corner_radii},
 };
 
-/// The caption height, matching the Windows 11 title bar.
+/// The caption height, matching the Windows 11 title bar. A bar whose content
+/// needs more, such as document tabs at a large text scale, is taller.
 pub const TITLE_BAR_HEIGHT: Pixels = px(32.);
 
 /// The height of a [tall](TitleBar::tall) bar: what Windows 11 gives a
-/// title bar that holds a search box or a person's picture.
+/// title bar that holds a search box or a person's picture. It too grows with
+/// its content.
 pub const TITLE_BAR_TALL_HEIGHT: Pixels = px(48.);
 
 /// The width of one window control button, matching Windows 11.
@@ -70,14 +72,31 @@ thread_local! {
     /// How tall the bar each window last drew is. A window is drawn on one
     /// thread, and [`TitleBar::content_bounds`] is asked with no `App` to
     /// keep this in.
-    static BAR_HEIGHTS: RefCell<HashMap<WindowId, Pixels>> = RefCell::new(HashMap::new());
+    static BAR_HEIGHTS: RefCell<HashMap<WindowId, (Pixels, bool)>> = RefCell::new(HashMap::new());
 }
 
-/// Notes how tall the bar `window` is drawing is, and returns what it last
-/// was.
-fn note_height(window: &Window, height: Pixels) -> Option<Pixels> {
-    BAR_HEIGHTS
-        .with_borrow_mut(|heights| heights.insert(window.window_handle().window_id(), height))
+/// Notes how tall the bar `window` is drawing is.
+fn note_height(window: &Window, height: Pixels, tall: bool) {
+    let last = BAR_HEIGHTS
+        .with_borrow_mut(|heights| {
+            heights.insert(window.window_handle().window_id(), (height, tall))
+        })
+        .unwrap_or((TITLE_BAR_HEIGHT, false));
+    // The traffic lights are the system's, placed once when the window
+    // opens: they are moved when the bar the window draws changes height,
+    // which for a tall bar is its first frame. In a bar that grew they stay
+    // in the middle of its height.
+    #[cfg(target_os = "macos")]
+    if last != (height, tall) {
+        let (lights, least) = if tall {
+            (TALL_TRAFFIC_LIGHTS, TITLE_BAR_TALL_HEIGHT)
+        } else {
+            (TRAFFIC_LIGHTS, TITLE_BAR_HEIGHT)
+        };
+        window.set_traffic_light_position(point(lights, lights + (height - least) / 2.));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = last;
 }
 
 type CloseHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -129,7 +148,7 @@ impl TitleBar {
         self
     }
 
-    /// Makes the bar 48px tall ([`TITLE_BAR_TALL_HEIGHT`]) in place of 32,
+    /// Makes the bar at least 48px tall ([`TITLE_BAR_TALL_HEIGHT`]) in place of 32,
     /// for one that holds a search box, a person's picture or any other
     /// control of the medium size: Windows 11's title bar grows by as much
     /// for the same reason.
@@ -210,8 +229,8 @@ impl TitleBar {
 
     /// The part of the window under its title bar: the window's surface
     /// less the height of the bar it last drew, standard or
-    /// [tall](Self::tall). A window that has drawn no bar yet is taken to
-    /// have a standard one.
+    /// [tall](Self::tall), or more when the bar's content needed it. A window
+    /// that has drawn no bar yet is taken to have a standard one.
     ///
     /// An overlay that should leave the bar in reach is laid out over it:
     /// `Drawer::within(TitleBar::content_bounds(window))`. An overlay drawer
@@ -222,7 +241,11 @@ impl TitleBar {
         let insets = window_content_insets(window);
         let viewport = window.viewport_size();
         let bar = BAR_HEIGHTS
-            .with_borrow(|heights| heights.get(&window.window_handle().window_id()).copied())
+            .with_borrow(|heights| {
+                heights
+                    .get(&window.window_handle().window_id())
+                    .map(|(height, _)| *height)
+            })
             .unwrap_or(TITLE_BAR_HEIGHT);
         Bounds::new(
             point(insets.left, insets.top + bar),
@@ -315,26 +338,51 @@ impl RenderOnce for TitleBar {
             name_window(title, window, cx);
         }
 
-        let (height, start_padding) = if self.tall {
+        let (least_height, start_padding) = if self.tall {
             (TITLE_BAR_TALL_HEIGHT, TALL_START_PADDING)
         } else {
             (TITLE_BAR_HEIGHT, START_PADDING)
         };
-        // The traffic lights are the system's, placed once when the window
-        // opens: they are moved when the bar the window draws changes
-        // height, which for a tall bar is its first frame.
-        let last = note_height(window, height).unwrap_or(TITLE_BAR_HEIGHT);
-        #[cfg(target_os = "macos")]
-        if last != height {
-            let lights = if self.tall {
-                TALL_TRAFFIC_LIGHTS
-            } else {
-                TRAFFIC_LIGHTS
-            };
-            window.set_traffic_light_position(point(lights, lights));
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = last;
+        // The bar is as tall as its content needs, which is known once it is
+        // laid out. Until then it is taken to be as tall as it last was.
+        let tall = self.tall;
+        let drawn = window.use_keyed_state(
+            ("fluent-title-bar-height", usize::from(tall)),
+            cx,
+            |_, _| least_height,
+        );
+        let height = *drawn.read(cx);
+        note_height(window, height, tall);
+        let content_bottom = Rc::new(Cell::new(None));
+        let measure_content = canvas(
+            {
+                let content_bottom = content_bottom.clone();
+                move |bounds, _, _| content_bottom.set(Some(bounds.bottom()))
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+        // Padding an application adds under the content is not counted: it is
+        // there for content that hangs below the caption.
+        let measure = canvas(
+            move |bounds, window, cx| {
+                let Some(bottom) = content_bottom.get() else {
+                    return;
+                };
+                let now = (bottom - bounds.top()).max(Pixels::ZERO);
+                if (now - height).abs() > px(0.5) {
+                    drawn.update(cx, |drawn, _| *drawn = now);
+                    note_height(window, now, tall);
+                    // What asked for `content_bounds` in this frame was told
+                    // the old height.
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
 
         let layout = button_layout(cx);
         let start_corner = Corners {
@@ -384,7 +432,10 @@ impl RenderOnce for TitleBar {
             .flex_none()
             .items_center()
             .w_full()
-            .h(height)
+            // An application's own height stands, below the least one too.
+            .when(self.style.size.height.is_none(), |this| {
+                this.min_h(least_height)
+            })
             .pl(outer_left_padding)
             .bg(background)
             .text_color(foreground)
@@ -413,7 +464,9 @@ impl RenderOnce for TitleBar {
                 h_flex()
                     .id("fluent-title-bar-content")
                     .flex_row_dir(cx)
-                    .h_full()
+                    // Stretched, not `h_full`: the bar has no height of its
+                    // own for a percentage to be of.
+                    .map(stretched)
                     .flex_1()
                     .min_w_0()
                     .items_center()
@@ -430,8 +483,10 @@ impl RenderOnce for TitleBar {
                         self.children
                             .into_iter()
                             .map(|child| crate::chrome::taken(child, &taken)),
-                    ),
+                    )
+                    .child(measure_content),
             )
+            .child(measure)
             .when(self.window_controls && !is_macos, |this| {
                 this.children(window_controls(
                     "end",
@@ -454,6 +509,12 @@ impl RenderOnce for TitleBar {
 
         bar
     }
+}
+
+/// Makes `element` as tall as the flex row it is in.
+fn stretched<E: Styled>(mut element: E) -> E {
+    element.style().align_self = Some(AlignSelf::Stretch);
+    element
 }
 
 /// The title each window was last given by its bar: the platforms do not all
@@ -610,7 +671,7 @@ fn window_controls(
                 .flex()
                 .flex_none()
                 .w(CONTROL_WIDTH)
-                .h_full()
+                .map(stretched)
                 .items_center()
                 .justify_center()
                 .rounded_tl(radii.top_left)

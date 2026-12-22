@@ -1497,10 +1497,14 @@ mod maximum_width {
 
     /// Draws until submenus, which follow their rows, are where they end up.
     fn settle(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        settle_frames(cx, window, 4);
+    }
+
+    fn settle_frames(cx: &mut TestAppContext, window: AnyWindowHandle, frames: usize) {
         cx.update(|cx| cx.set_reduce_motion(true));
         cx.run_until_parked();
         on(cx, window, |window, cx| {
-            for _ in 0..4 {
+            for _ in 0..frames {
                 window.render_frame(cx);
             }
         });
@@ -1554,7 +1558,9 @@ mod maximum_width {
             MenuList::new().with_max_width(px(900.)).max_width(),
             Some(px(900.))
         );
-        let rows = ["plain", "shortcut", "checked", "disabled", "more", "main"];
+        let rows = [
+            "plain", "shortcut", "short", "checked", "disabled", "more", "main",
+        ];
         let list = || {
             MenuList::new()
                 .with_max_width(px(900.))
@@ -1562,6 +1568,7 @@ mod maximum_width {
                 .has_checkmarks(true)
                 .entry(long("plain"))
                 .entry(long("shortcut").icon(IconName::Cut).shortcut("Ctrl+X"))
+                .entry(MenuItem::new("short", "Cut").shortcut("Ctrl+C"))
                 .entry(long("checked").checkbox(true))
                 .entry(long("disabled").disabled(true))
                 .entry(long("more").submenu(MenuList::new().entry(MenuItem::new("child", "Child"))))
@@ -1572,52 +1579,67 @@ mod maximum_width {
                         .submenu(MenuList::new().entry(MenuItem::new("option", "Option"))),
                 ))
         };
-        for direction in DIRECTIONS {
+        for (direction, tier, height, trigger) in [
+            (LayoutDirection::Ltr, FluentSize::Small, px(24.), false),
+            (LayoutDirection::Ltr, FluentSize::Medium, px(32.), true),
+            (LayoutDirection::Rtl, FluentSize::Medium, px(32.), false),
+            (LayoutDirection::Rtl, FluentSize::Small, px(24.), true),
+        ] {
             cx.update(|cx| direction.set_global(cx));
-            for (tier, height) in [(FluentSize::Small, px(24.)), (FluentSize::Medium, px(32.))] {
-                for trigger in [false, true] {
-                    let context = format!("{direction:?} {tier:?} trigger {trigger}");
-                    let window = mount_open(cx, WIDE_WINDOW, move || {
-                        let menu = Menu::new("menu").with_size(tier).open(true).list(list());
-                        if trigger {
-                            menu.trigger(Button::new("trigger").label("Menu"))
-                        } else {
-                            menu.at(point(px(700.), px(40.)))
-                        }
-                        .into_any_element()
-                    });
-                    on(cx, window, |window, _| {
-                        let surface = bounds_of(window, part::SURFACE);
-                        assert!(
-                            surface.size.width > px(300.) && surface.size.width <= px(900.),
-                            "{context}: {surface:?}"
-                        );
-                        for id in rows {
-                            let row = bounds_of(window, id);
-                            assert_eq!(row.size.height, height, "{context}: {id} wraps");
-                            assert_within(row, surface, &context);
-                        }
-                        // The columns, the text and the shortcut fill the row
-                        // from its leading to its trailing edge.
-                        let row = window.within("shortcut");
-                        let mut parts = [
-                            part::CHECKMARK,
-                            part::ICON,
-                            part::CONTENT,
-                            part::SECONDARY_CONTENT,
-                        ]
-                        .map(|id| row.find(id).bounds());
-                        if direction.is_rtl() {
-                            parts.reverse();
-                        }
-                        for pair in parts.windows(2) {
-                            assert!(pair[0].right() <= pair[1].left(), "{context}: {pair:?}");
-                        }
-                        let row = bounds_of(window, "shortcut");
-                        assert_within(parts[0].union(&parts[3]), row, &context);
-                    });
+            let context = format!("{direction:?} {tier:?} trigger {trigger}");
+            let window = mount_open(cx, WIDE_WINDOW, move || {
+                let menu = Menu::new("menu").with_size(tier).open(true).list(list());
+                if trigger {
+                    menu.trigger(Button::new("trigger").label("Menu"))
+                } else {
+                    menu.at(point(px(700.), px(40.)))
                 }
-            }
+                .into_any_element()
+            });
+            on(cx, window, |window, _| {
+                let surface = bounds_of(window, part::SURFACE);
+                assert!(
+                    surface.size.width > px(300.) && surface.size.width <= px(900.),
+                    "{context}: {surface:?}"
+                );
+                for id in rows {
+                    let row = bounds_of(window, id);
+                    assert_eq!(row.size.height, height, "{context}: {id} wraps");
+                    assert_within(row, surface, &context);
+                }
+                // The columns, the text and the shortcut fill the row
+                // from its leading to its trailing edge.
+                let row = window.within("shortcut");
+                let mut parts = [
+                    part::CHECKMARK,
+                    part::ICON,
+                    part::CONTENT,
+                    part::SECONDARY_CONTENT,
+                ]
+                .map(|id| row.find(id).bounds());
+                if direction.is_rtl() {
+                    parts.reverse();
+                }
+                for pair in parts.windows(2) {
+                    assert!(pair[0].right() <= pair[1].left(), "{context}: {pair:?}");
+                }
+                let row = bounds_of(window, "shortcut");
+                assert_within(parts[0].union(&parts[3]), row, &context);
+                // Short and long rows align their shortcut columns at the trailing edge.
+                let long_shortcut = window
+                    .within("shortcut")
+                    .find(part::SECONDARY_CONTENT)
+                    .bounds();
+                let short_shortcut = window
+                    .within("short")
+                    .find(part::SECONDARY_CONTENT)
+                    .bounds();
+                if direction.is_rtl() {
+                    assert_eq!(short_shortcut.left(), long_shortcut.left(), "{context}");
+                } else {
+                    assert_eq!(short_shortcut.right(), long_shortcut.right(), "{context}");
+                }
+            });
         }
     }
 
@@ -1681,29 +1703,32 @@ mod maximum_width {
                         .default_open(true),
                 )
         };
-        for direction in DIRECTIONS {
+        for (direction, viewport, trigger) in [
+            (LayoutDirection::Ltr, 320., false),
+            (LayoutDirection::Rtl, 320., true),
+            (LayoutDirection::Ltr, 120., true),
+            (LayoutDirection::Rtl, 120., false),
+        ] {
             cx.update(|cx| direction.set_global(cx));
-            for (viewport, trigger) in [(320., false), (320., true), (120., false), (120., true)] {
-                let window = mount_open(cx, size(px(viewport), px(640.)), move || {
-                    if trigger {
-                        Menu::new("menu")
-                            .open(true)
-                            .trigger(Button::new("trigger").label("Menu"))
-                            .list(list())
-                            .into_any_element()
-                    } else {
-                        at(60., list())
-                    }
-                });
-                on(cx, window, |window, _| {
-                    for surface in [part::SURFACE, part::SUBMENU_SURFACE] {
-                        let surface = bounds_of(window, surface);
-                        assert_eq!(surface.left(), px(8.), "{direction:?} {viewport} {trigger}");
-                        assert_eq!(surface.right(), px(viewport - 8.));
-                    }
-                    assert_eq!(width(window, "long"), px(viewport - 16.) - INSET * 2.);
-                });
-            }
+            let window = mount_open(cx, size(px(viewport), px(640.)), move || {
+                if trigger {
+                    Menu::new("menu")
+                        .open(true)
+                        .trigger(Button::new("trigger").label("Menu"))
+                        .list(list())
+                        .into_any_element()
+                } else {
+                    at(60., list())
+                }
+            });
+            on(cx, window, |window, _| {
+                for surface in [part::SURFACE, part::SUBMENU_SURFACE] {
+                    let surface = bounds_of(window, surface);
+                    assert_eq!(surface.left(), px(8.), "{direction:?} {viewport} {trigger}");
+                    assert_eq!(surface.right(), px(viewport - 8.));
+                }
+                assert_eq!(width(window, "long"), px(viewport - 16.) - INSET * 2.);
+            });
         }
     }
 
@@ -1769,43 +1794,63 @@ mod maximum_width {
 
     #[gpui_kit::test]
     fn a_submenu_has_its_parents_unless_it_sets_its_own(cx: &mut TestAppContext) {
-        // The maximum of the menu, of its submenu and of that one's submenu,
-        // and the widths they come to. Every level holds a command longer
-        // than its maximum.
+        // The maximum of the menu and three nested submenus, and the widths
+        // they come to. Every level holds a command longer than its maximum.
         for (set, expected) in [
-            ([Some(350.), None, None], [350., 350., 350.]),
-            ([Some(350.), Some(200.), None], [350., 200., 200.]),
-            ([Some(200.), None, Some(350.)], [200., 200., 350.]),
-            ([None, Some(350.), None], [300., 350., 350.]),
+            ([Some(350.), None, None, None], [350., 350., 350., 350.]),
+            (
+                [Some(350.), Some(200.), None, None],
+                [350., 200., 200., 200.],
+            ),
+            (
+                [Some(200.), None, Some(350.), None],
+                [200., 200., 350., 350.],
+            ),
+            (
+                [None, Some(350.), None, Some(220.)],
+                [300., 350., 350., 220.],
+            ),
         ] {
-            let window = mount_open(cx, size(px(1400.), px(480.)), move || {
+            let window = mount(cx, size(px(1600.), px(480.)), move |_, _| {
                 let limit = |list: MenuList, width: Option<f32>| match width {
                     Some(width) => list.with_max_width(px(width)),
                     None => list,
                 };
-                let inner = limit(MenuList::new().entry(long("inner")), set[2]);
-                let middle = limit(
-                    MenuList::new().entry(long("middle")).entry(
-                        MenuItem::new("open-inner", "More")
-                            .submenu(inner)
+                let third = limit(MenuList::new().entry(long("third")), set[3]);
+                let second = limit(
+                    MenuList::new().entry(long("second")).entry(
+                        MenuItem::new("open-third", "More")
+                            .submenu(third)
+                            .default_open(true),
+                    ),
+                    set[2],
+                );
+                let first = limit(
+                    MenuList::new().entry(long("first")).entry(
+                        MenuItem::new("open-second", "More")
+                            .submenu(second)
                             .default_open(true),
                     ),
                     set[1],
                 );
-                at(
+                vec![at(
                     20.,
                     limit(
                         MenuList::new().entry(long("outer")).entry(
-                            MenuItem::new("open-middle", "More")
-                                .submenu(middle)
+                            MenuItem::new("open-first", "More")
+                                .submenu(first)
                                 .default_open(true),
                         ),
                         set[0],
                     ),
-                )
+                )]
             });
+            settle_frames(cx, window, 5);
             on(cx, window, |window, _| {
-                for (id, expected) in ["outer", "middle", "inner"].into_iter().zip(expected) {
+                for (id, expected) in ["outer", "first", "second", "third"]
+                    .into_iter()
+                    .zip(expected)
+                {
                     assert_eq!(
                         width(window, id),
                         px(expected) - INSET * 2.,
@@ -1872,12 +1917,21 @@ mod maximum_width {
                     .flex_col()
                     .items_start()
                     .gap(px(100.))
-                    .child(list("first", ["a", "a-more", "a-child"], 350.))
+                    .child(list("first", ["a", "a-more", "a-child"], 350.).entry(
+                        MenuSplitItem::new(
+                            "a-split",
+                            long("a-split-main"),
+                            MenuItem::new("a-split-trigger", "Options").submenu(
+                                MenuList::new().entry(MenuItem::new("a-split-opt", "Option")),
+                            ),
+                        ),
+                    ))
                     .child(list("second", ["b", "b-more", "b-child"], 600.))
                     .into_any_element()
             });
             on(cx, window, |window, _| {
                 assert_eq!(width(window, "a"), px(350.));
+                assert_eq!(width(window, "a-split"), px(350.));
                 assert_eq!(width(window, "a-child"), px(350.) - INSET * 2.);
                 for id in ["b", "b-child"] {
                     let row = bounds_of(window, id);

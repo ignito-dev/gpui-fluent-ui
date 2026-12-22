@@ -2466,3 +2466,64 @@ fn translucent_title_bar_tints_resolved_background_and_keeps_glyphs_opaque(
         }
     }
 }
+
+#[gpui_kit::test]
+fn a_bar_grows_with_its_content_and_its_controls_with_it(cx: &mut TestAppContext) {
+    let tall_child = Rc::new(Cell::new(px(20.)));
+    let window = mount(cx, VIEWPORT, {
+        let height = tall_child.clone();
+        move |_, _| {
+            let height = height.get();
+            vec![
+                TitleBar::new()
+                    .title("Fluent")
+                    .child(div().id("child").test_support().w(px(40.)).h(height))
+                    .child(div().id("full").test_support().w(px(40.)).h_full())
+                    .into_any_element(),
+            ]
+        }
+    });
+    for (child, bar) in [(20., 32.), (32., 32.), (60., 60.), (20., 32.)] {
+        tall_child.set(px(child));
+        on(cx, window, |window, cx| {
+            for _ in 0..2 {
+                window.render_frame(cx);
+            }
+            // A percentage height is still of the bar.
+            let full = bounds_of(window, "full");
+            assert_eq!((full.top(), full.size.height), (MARGIN, px(bar)));
+            assert_eq!(
+                bounds_of(window, "child").center().y,
+                MARGIN + px(bar) / 2.,
+                "content stays centred"
+            );
+            assert_eq!(TitleBar::content_bounds(window).top(), px(bar));
+            if !cfg!(target_os = "macos") {
+                // The far corner of the close button answers the pointer.
+                let right = bar_bounds().right();
+                let corner = point(right - px(3.), MARGIN + px(bar) - px(3.));
+                window.pointer_move(corner, None, cx);
+                window.render_frame(cx);
+                let close = Bounds::new(
+                    point(right - CONTROL_WIDTH, MARGIN),
+                    size(CONTROL_WIDTH, px(bar)),
+                );
+                let red = cx.fluent().colors.status_danger_background_3;
+                assert!(painted_with(window, close, red), "a {bar}px bar's Close");
+                window.pointer_move(point(px(1.), px(1.)), None, cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn an_applications_own_bar_height_stands(cx: &mut TestAppContext) {
+    let (window, _) = mount_bar(cx, |bar| {
+        bar.h(px(28.))
+            .child(div().id("full").test_support().w(px(40.)).h_full())
+    });
+    on(cx, window, |window, _| {
+        assert_eq!(bounds_of(window, "full").size.height, px(28.));
+        assert_eq!(TitleBar::content_bounds(window).top(), px(28.));
+    });
+}
