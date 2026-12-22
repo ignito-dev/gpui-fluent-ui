@@ -4,7 +4,9 @@ mod common;
 
 use std::{cell::RefCell, rc::Rc};
 
-use common::{SMALL_WINDOW, announced, announced_node, bounds_of, mount, on, painted_boxes};
+use common::{
+    PaintedBox, SMALL_WINDOW, announced, announced_node, bounds_of, mount, on, painted_boxes,
+};
 use fluent_assets::IconName;
 use fluent_components::commandpalette::part;
 use fluent_components::menu::part as menu_part;
@@ -16,7 +18,7 @@ use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, FocusHandle, InteractiveElement as _,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, FocusHandle, InteractiveElement as _,
     IntoElement as _, Keystroke, Pixels, Size, Styled as _, Subscription, TestAppContext, Window,
     div, px, size,
 };
@@ -248,7 +250,8 @@ fn large_results_use_viewport_width_height_and_virtual_rows(cx: &mut TestAppCont
     on(cx, stage.window, |window, cx| {
         let surface = bounds_of(window, "palette");
         assert_eq!(surface.size.width, px(468.));
-        assert_eq!(surface.size.height, px(240.));
+        // 60% of the window is 240px, of which whole rows fill 237.
+        assert_eq!(surface.size.height, px(237.));
         assert_eq!(surface.left(), px(16.));
         assert!(window.try_find("row-0").is_some());
         assert!(window.try_find("row-100").is_none());
@@ -984,10 +987,7 @@ fn the_palette_uses_the_app_catalogue_for_names_and_live_messages(cx: &mut TestA
 
 #[gpui_kit::test]
 fn compact_palette_pages_by_the_visible_row_count(cx: &mut TestAppContext) {
-    let group = (0..40).fold(PaletteGroup::new("Files"), |group, i| {
-        group.item(PaletteItem::new(format!("row-{i}"), format!("File {i}")))
-    });
-    let stage = stage(cx, size(px(500.), px(400.)), [group]);
+    let stage = stage(cx, size(px(500.), px(400.)), [files(40)]);
     on(cx, stage.window, |window, cx| {
         fluent_components::change_control_size(fluent_components::FluentSize::Small, cx);
         window.render_frame(cx);
@@ -1002,5 +1002,327 @@ fn compact_palette_pages_by_the_visible_row_count(cx: &mut TestAppContext) {
         assert_eq!(window.find("row-8").selected(), Some(true));
         key(window, "pageup", cx);
         assert_eq!(window.find("row-0").selected(), Some(true));
+    });
+}
+
+/// A heading and `count` files with an icon and a shortcut.
+fn files(count: usize) -> PaletteGroup {
+    (0..count).fold(PaletteGroup::new("Files"), |group, i| {
+        group.item(
+            PaletteItem::new(format!("row-{i}"), format!("File {i}"))
+                .icon(IconName::Document)
+                .shortcut([Keystroke::parse("ctrl-s").unwrap()]),
+        )
+    })
+}
+
+/// The box the result rows are shown in: the listbox below its top gap.
+fn rows_box(window: &Window, cx: &App) -> Bounds<Pixels> {
+    let gap = cx.fluent().spacing.vertical.xs;
+    let mut rows = bounds_of(window, part::RESULTS);
+    rows.origin.y += gap;
+    rows.size.height -= gap;
+    rows
+}
+
+/// The scrollbar's thumb, if one was painted over the results.
+fn thumb(window: &Window, cx: &App) -> Option<PaintedBox> {
+    let theme = cx.fluent();
+    let results = bounds_of(window, part::RESULTS);
+    painted_boxes(window).into_iter().find(|painted| {
+        painted.has_background(theme.colors.scrollbar_overlay)
+            && painted.bounds.size.width == theme.spacing.horizontal.s_nudge
+            && painted.bounds.top() >= results.top()
+            && painted.bounds.bottom() <= results.bottom()
+    })
+}
+
+fn near(a: Pixels, b: Pixels) -> bool {
+    (a - b).abs() < px(0.1)
+}
+
+/// Asserts that every row drawn lies whole inside the results, one row height
+/// apart, and that together they fill the results from top to bottom.
+fn assert_whole_rows(window: &Window, cx: &App, count: usize, context: &str) {
+    let area = rows_box(window, cx);
+    let mut rows: Vec<_> = window
+        .try_find((part::HEADING, 0usize))
+        .map(|heading| heading.bounds())
+        .into_iter()
+        .collect();
+    rows.extend((0..count).filter_map(|i| Some(window.try_find(format!("row-{i}"))?.bounds())));
+    // The list also lays out a row that ends where the results begin.
+    rows.retain(|row| row.bottom() > area.top() + px(0.1) && row.top() < area.bottom() - px(0.1));
+    assert!(!rows.is_empty(), "{context}: no rows");
+    let height = rows[0].size.height;
+    assert!(
+        near(rows[0].top(), area.top()),
+        "{context}: {rows:?} in {area:?}"
+    );
+    for pair in rows.windows(2) {
+        assert!(near(pair[1].size.height, height), "{context}: {pair:?}");
+        assert!(near(pair[1].top(), pair[0].bottom()), "{context}: {pair:?}");
+    }
+    let last = rows.last().unwrap();
+    assert!(
+        near(last.bottom(), area.bottom()),
+        "{context}: {last:?} in {area:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn overflowing_results_show_whole_rows_and_a_scrollbar(cx: &mut TestAppContext) {
+    use fluent_components::{
+        FluentSize::{Medium, Small},
+        change_control_size,
+    };
+    use fluent_theme::{
+        FluentAppearance::{HighContrast, Light},
+        FluentTheme,
+    };
+    use gpui_kit::base::{
+        LayoutDirection::{Ltr, Rtl},
+        Scrollbar,
+    };
+
+    for (viewport, tier, text_scale, direction, appearance) in [
+        ((1280., 800.), Medium, 1., Ltr, Light),
+        ((480., 320.), Medium, 1.5, Rtl, Light),
+        ((320., 480.), Medium, 2., Rtl, HighContrast),
+        ((480., 320.), Small, 1., Rtl, HighContrast),
+        ((1280., 800.), Small, 1.5, Ltr, HighContrast),
+        ((320., 480.), Small, 2., Ltr, Light),
+    ] {
+        let context = format!("{viewport:?} {tier:?} {text_scale}x {direction:?} {appearance:?}");
+        cx.update(|cx| {
+            fluent_components::init(cx);
+            FluentTheme::change(appearance, cx);
+            FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+            change_control_size(tier, cx);
+            direction.set_global(cx);
+        });
+        let stage = stage(cx, size(px(viewport.0), px(viewport.1)), [files(60)]);
+        on(cx, stage.window, |window, cx| {
+            let first = (rows_box(window, cx), bounds_of(window, "row-0"));
+            let first_thumb = thumb(window, cx).map(|thumb| thumb.bounds);
+            assert!(first_thumb.is_some(), "{context}: no thumb at first");
+            window.render_frame(cx);
+            let area = rows_box(window, cx);
+            let row = bounds_of(window, "row-0");
+            assert_eq!(first, (area, row), "{context}: moved after a frame");
+            assert_whole_rows(window, cx, 60, &context);
+            assert!(
+                row.size.height >= cx.fluent().typography.caption_1.line_height,
+                "{context}: {row:?}"
+            );
+
+            let thumb = thumb(window, cx).expect(&context);
+            assert_eq!(first_thumb, Some(thumb.bounds), "{context}");
+            assert!(
+                cx.fluent().colors.scrollbar_overlay != cx.fluent().colors.neutral_background_1,
+                "{context}"
+            );
+            // At the end edge, with the whole track beside the rows.
+            let inset = cx.fluent().spacing.horizontal.xs;
+            let shortcut = window
+                .within("row-0")
+                .find(menu_part::SECONDARY_CONTENT)
+                .bounds();
+            if direction.is_rtl() {
+                assert_eq!(thumb.bounds.left(), area.left() + inset, "{context}");
+                assert_eq!(row.left(), area.left() + Scrollbar::width());
+                assert_eq!(row.right(), area.right(), "{context}");
+                assert!(shortcut.left() >= row.left(), "{context}");
+            } else {
+                assert_eq!(thumb.bounds.right(), area.right() - inset, "{context}");
+                assert_eq!(row.right(), area.right() - Scrollbar::width());
+                assert_eq!(row.left(), area.left(), "{context}");
+                assert!(shortcut.right() <= row.right(), "{context}");
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn the_keyboard_moves_by_whole_rows(cx: &mut TestAppContext) {
+    use fluent_theme::FluentTheme;
+
+    // At 1.5 device pixels to a pixel a row of scaled text is a fraction tall,
+    // so a page is not an exact division.
+    for (text_scale, device_scale) in [(1., 2.), (1.12, 1.5), (1.3, 1.5), (2., 1.25)] {
+        cx.update(|cx| {
+            fluent_components::init(cx);
+            FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+        });
+        let stage = stage(cx, size(px(480.), px(480.)), [files(60)]);
+        on(cx, stage.window, |window, cx| {
+            window.set_scale_factor(device_scale);
+            window.render_frame(cx);
+            let area = rows_box(window, cx);
+            let page = (area.size.height / bounds_of(window, "row-0").size.height).round() as usize;
+            assert!(page > 1);
+            let step = |window: &mut Window, stroke: &str, expected: usize, cx: &mut App| {
+                key(window, stroke, cx);
+                let context = format!("{text_scale}x at {device_scale} {stroke} to {expected}");
+                let id = format!("row-{expected}");
+                let row = window.find(id.clone());
+                assert_eq!(row.selected(), Some(true), "{context}");
+                let row = row.bounds();
+                assert!(
+                    row.top() > area.top() - px(0.1) && row.bottom() < area.bottom() + px(0.1),
+                    "{context}: {row:?} outside {area:?}"
+                );
+                assert_eq!(area, rows_box(window, cx), "{context}");
+                assert_whole_rows(window, cx, 60, &context);
+            };
+            step(window, "pagedown", page, cx);
+            step(window, "pagedown", page * 2, cx);
+            step(window, "down", page * 2 + 1, cx);
+            step(window, "pageup", page + 1, cx);
+            step(window, "up", page, cx);
+            step(window, "pageup", 0, cx);
+            step(window, "up", 59, cx);
+            step(window, "up", 58, cx);
+            step(window, "down", 59, cx);
+            step(window, "down", 0, cx);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn results_that_fit_have_no_scrollbar_or_gutter(cx: &mut TestAppContext) {
+    // A 640x480 window leaves 288 - 32 - 1 - 4 - 8 = 243px, or 7 rows.
+    let stage = stage(cx, SMALL_WINDOW, [files(60)]);
+    on(cx, stage.window, |window, cx| {
+        key(window, "up", cx);
+        assert_eq!(window.find("row-59").selected(), Some(true));
+        for count in [2, 6] {
+            stage
+                .palette
+                .update(cx, |state, cx| state.set_results([files(count)], cx));
+            window.render_frame(cx);
+            let area = rows_box(window, cx);
+            assert_eq!(area.size.height, px(32.) * (count + 1));
+            assert!(thumb(window, cx).is_none(), "{count} files fit");
+            assert_eq!(bounds_of(window, "row-0").right(), area.right());
+            assert_whole_rows(window, cx, count, "a list that fits");
+        }
+        stage
+            .palette
+            .update(cx, |state, cx| state.set_results([files(7)], cx));
+        window.render_frame(cx);
+        assert_eq!(rows_box(window, cx).size.height, px(32. * 7.));
+        assert!(thumb(window, cx).is_some(), "one row too many");
+        stage
+            .palette
+            .update(cx, |state, cx| state.set_results([], cx));
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, part::EMPTY).size.height, px(48.));
+        assert!(thumb(window, cx).is_none(), "the empty message");
+    });
+}
+
+#[gpui_kit::test]
+fn less_than_one_row_of_room_is_still_used(cx: &mut TestAppContext) {
+    // 60% of 120px less the query, rule, gap and padding leaves 27px.
+    let stage = stage(cx, size(px(320.), px(120.)), [files(10)]);
+    on(cx, stage.window, |window, cx| {
+        assert_eq!(rows_box(window, cx).size.height, px(27.));
+        assert_eq!(bounds_of(window, "palette").size.height, px(72.));
+        assert!(bounds_of(window, part::RESULTS).bottom() <= bounds_of(window, "palette").bottom());
+        key(window, "pagedown", cx);
+        assert_eq!(window.find("row-1").selected(), Some(true));
+        key(window, "enter", cx);
+    });
+    assert!(
+        stage
+            .events
+            .borrow()
+            .contains(&CommandPaletteEvent::Run("row-1".into()))
+    );
+}
+
+#[gpui_kit::test]
+fn rows_stay_whole_when_their_height_changes(cx: &mut TestAppContext) {
+    use fluent_components::{FluentSize, change_control_size};
+    use fluent_theme::FluentTheme;
+
+    let stage = stage(cx, size(px(480.), px(480.)), [files(60)]);
+    on(cx, stage.window, |window, cx| {
+        for _ in 0..3 {
+            key(window, "pagedown", cx);
+        }
+        let selected = |window: &Window| {
+            (0..60).find(|i| {
+                window
+                    .try_find(format!("row-{i}"))
+                    .is_some_and(|row| row.selected() == Some(true))
+            })
+        };
+        let before = selected(window).expect("a selected row in view");
+        change_control_size(FluentSize::Small, cx);
+        window.render_frame(cx);
+        assert_whole_rows(window, cx, 60, "Small");
+        assert_eq!(selected(window), Some(before));
+        FluentTheme::update(|theme| theme.set_text_scale(2.), cx);
+        window.render_frame(cx);
+        assert_whole_rows(window, cx, 60, "Small at 2x text");
+        assert_eq!(selected(window), Some(before));
+    });
+}
+
+#[gpui_kit::test]
+fn the_scrollbar_scrolls_and_leaves_focus_in_the_query(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    use gpui_kit::test::TestEventExt as _;
+
+    let stage = stage(cx, size(px(480.), px(480.)), [files(60)]);
+    on(cx, stage.window, |window, cx| {
+        let editor = window.focused(cx).expect("the query has focus");
+        let start = thumb(window, cx).expect("a thumb").bounds;
+        let end = gpui_kit::point(start.center().x, rows_box(window, cx).bottom());
+        window.pointer_move(start.center(), None, cx);
+        window.pointer_down(start.center(), MouseButton::Left, cx);
+        window.render_frame(cx);
+        window.pointer_move(end, Some(MouseButton::Left), cx);
+        window.pointer_up(end, MouseButton::Left, cx);
+        window.render_frame(cx);
+        assert!(window.try_find("row-59").is_some(), "dragged to the end");
+        assert_whole_rows(window, cx, 60, "dragged to the end");
+        assert!(editor.is_focused(window));
+        assert!(stage.palette.read(cx).is_open());
+        // A change of density keeps the scrolled position even when the
+        // selected item is out of view.
+        fluent_components::change_control_size(fluent_components::FluentSize::Small, cx);
+        window.render_frame(cx);
+        assert!(window.try_find("row-59").is_some(), "still at the end");
+        // The keyboard brings its row back into view.
+        key(window, "down", cx);
+        assert_eq!(window.find("row-1").selected(), Some(true));
+        assert_whole_rows(window, cx, 60, "back at the selected row");
+    });
+}
+
+#[gpui_kit::test]
+fn paging_counts_headings_and_skips_disabled_rows_in_rtl(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        fluent_components::init(cx);
+        gpui_kit::base::LayoutDirection::Rtl.set_global(cx);
+    });
+    let stage = stage(
+        cx,
+        size(px(480.), px(320.)),
+        items().into_iter().chain([files(10)]),
+    );
+    on(cx, stage.window, |window, cx| {
+        // Four rows down from "last" lands on Files. Four back from
+        // its first file lands on Editing, just above the disabled row.
+        for (stroke, id) in [("pagedown", "row-0"), ("pageup", "last"), ("down", "first")] {
+            key(window, stroke, cx);
+            assert_eq!(window.find(id).selected(), Some(true));
+            let row = bounds_of(window, id);
+            let area = rows_box(window, cx);
+            assert!(row.top() >= area.top() && row.bottom() <= area.bottom());
+        }
     });
 }

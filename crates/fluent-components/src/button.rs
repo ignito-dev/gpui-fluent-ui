@@ -6,11 +6,11 @@ use fluent_assets::IconName;
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::{LogicalStyledExt as _, Selectable, TestSupportExt as _};
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Element, ElementId, FocusHandle, Font, FontStyle,
-    FontWeight, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement,
-    LayoutId, ParentElement as _, Pixels, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, TextAlign, TextRun, Toggled, Window,
-    accesskit, canvas, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, ClickEvent, Element, ElementId, FocusHandle, FontWeight,
+    GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
+    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, TextAlign, Toggled, Window, accesskit, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
@@ -960,6 +960,46 @@ pub(crate) fn label_weight(given: Option<TextWeight>, size: FluentSize) -> TextW
     })
 }
 
+/// The width of a button's label on one line.
+fn shaped_width(
+    label: &SharedString,
+    size: Pixels,
+    weight: FontWeight,
+    theme: &FluentTheme,
+    window: &Window,
+) -> Pixels {
+    let mut run = window.text_style().to_run(label.len());
+    run.font.family = theme.font_family.clone();
+    run.font.features = theme.font_features.clone();
+    run.font.weight = weight;
+    window
+        .text_system()
+        .layout_line(label, size, &[run], None)
+        .width
+}
+
+/// The least width at which a button with only `label` and `padding_x` on
+/// either side shows the whole label: a whole number of device pixels, so
+/// layout cannot round it to less.
+pub(crate) fn fitted_width(
+    label: &SharedString,
+    size: FluentSize,
+    padding_x: Pixels,
+    window: &Window,
+    cx: &App,
+) -> Pixels {
+    let theme = cx.fluent();
+    let text = TextRole::for_control(size).token(theme);
+    let weight = label_weight(None, size).font_weight(theme);
+    let label = shaped_width(label, text.size, weight, theme, window).ceil();
+    let scale = window.scale_factor();
+    // GPUI rounds measured leaves up, but snaps padding and strokes
+    // independently to the nearest device pixel.
+    let inset =
+        window.pixel_snap(padding_x) + crate::focus::snapped_stroke(window, theme.stroke.thin);
+    (label * scale).ceil() / scale + inset * 2.
+}
+
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use gpui_kit::base::StyledExt as _;
@@ -1158,30 +1198,10 @@ impl RenderOnce for Button {
         let label = self.label;
         // The widest label the button keeps room for, its own among them.
         let label_room = (!self.label_room.is_empty()).then(|| {
-            let font = Font {
-                family: theme.font_family.clone(),
-                features: theme.font_features.clone(),
-                fallbacks: None,
-                weight,
-                style: FontStyle::Normal,
-            };
             self.label_room
                 .iter()
                 .chain(label.as_ref())
-                .map(|content| {
-                    let run = TextRun {
-                        len: content.len(),
-                        font: font.clone(),
-                        color: state.foreground,
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    window
-                        .text_system()
-                        .shape_line(content.clone(), text.size, &[run], None)
-                        .width
-                })
+                .map(|content| shaped_width(content, text.size, weight, theme, window))
                 .fold(px(0.), Pixels::max)
                 .ceil()
         });

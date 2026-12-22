@@ -846,6 +846,9 @@ impl SettingsScreen {
                         .with_role(TextRole::Caption1)
                         .font_family(mono)
                         .font_features(mono_features)
+                        // A flex item is as wide as its text on one line
+                        // unless it may shrink, and only then does it wrap.
+                        .min_w_0()
                         .wrap(true)
                         .secondary(),
                 )

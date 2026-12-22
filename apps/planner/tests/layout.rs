@@ -28,17 +28,21 @@ use std::path::Path;
 use fluent_planner::app::{self, Planner};
 use fluent_planner::metrics::{ActiveDensity, Space as Steps};
 use fluent_planner::route::{Route, Scope};
+use fluent_planner::settings::SettingsScreen;
+use fluent_planner::store::Store;
 use fluent_planner::{layout, overview, panel, projects, settings, shortcuts, surface, tasks};
-use gpui_fluent_ui::base::Root;
+use gpui_fluent_ui::base::{LayoutDirection, Root};
 use gpui_fluent_ui::component::layout::{
     NAVIGATION_WIDTH, READING_WIDTH, SizeClass, Space, part, rhythm,
 };
+use gpui_fluent_ui::component::settingscard;
 use gpui_fluent_ui::test::{LayoutCheck, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_fluent_ui::theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_fluent_ui::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Entity, Pixels, Size, TestAppContext,
     Window, point, px, size,
 };
-use planner_core::{Command, Date, Density, Storage};
+use planner_core::{Command, Date, Density, Storage, Workspace};
 
 fn today() -> Date {
     Date::constant(2026, 5, 20)
@@ -994,8 +998,12 @@ fn phone_views_fit_the_viewport(cx: &mut TestAppContext) {
 }
 
 fn check_viewport(cx: &mut TestAppContext, viewport: Size<Pixels>) {
+    // The app shows the path of its file, so a short temporary directory on
+    // one machine must not hide what a long one breaks on another.
     let home = tempfile::tempdir().expect("a temporary directory");
-    let launched = launch(cx, &home.path().join("workspace.json"), viewport);
+    let folder = home.path().join("workspace-".repeat(10));
+    std::fs::create_dir(&folder).expect("the folder is made");
+    let launched = launch(cx, &folder.join("workspace.json"), viewport);
     let mut overflowing = Vec::new();
     let mut check = |name: &str, cx: &mut TestAppContext| {
         on(cx, &launched, |window, _| {
@@ -1128,7 +1136,9 @@ fn check_viewport(cx: &mut TestAppContext, viewport: Size<Pixels>) {
 
     // Load error view
     let bad = tempfile::tempdir().expect("a temporary directory");
-    let bad_path = bad.path().join("workspace.json");
+    let bad_folder = bad.path().join("workspace-".repeat(10));
+    std::fs::create_dir(&bad_folder).expect("the folder is made");
+    let bad_path = bad_folder.join("workspace.json");
     std::fs::write(&bad_path, "{ \"this is\": not a workspace").expect("the file is written");
     let failed = launch(cx, &bad_path, viewport);
     settle(cx, &failed);
@@ -1147,4 +1157,143 @@ fn check_viewport(cx: &mut TestAppContext, viewport: Size<Pixels>) {
         viewport,
         overflowing.join("\n  ")
     );
+}
+
+/// Where Settings drew the path of the workspace file.
+struct DrawnPath {
+    path: Bounds<Pixels>,
+    /// The card's description, which the path is lined up with.
+    description: Bounds<Pixels>,
+    card: Bounds<Pixels>,
+    line_height: Pixels,
+    overflow: Option<(String, Pixels)>,
+}
+
+/// Draws Settings alone over the workspace file `path`. The file is only
+/// named, never read or written, so the path is the same on every machine.
+fn draw_path(
+    cx: &mut TestAppContext,
+    path: &str,
+    viewport: Size<Pixels>,
+    text_scale: f32,
+    direction: LayoutDirection,
+) -> DrawnPath {
+    cx.update(|cx| {
+        direction.set_global(cx);
+        FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+    });
+    let storage = Storage::at(path);
+    let window: AnyWindowHandle = cx
+        .open_window(viewport, |window, cx| {
+            let store =
+                cx.new(|cx| Store::new(Workspace::new(), Some(storage), today(), false, cx));
+            let screen = cx.new(|cx| SettingsScreen::new(&store, window, cx));
+            Root::new(screen, window, cx)
+        })
+        .into();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let drawn = window.find(settings::id::DATA_FILE);
+        assert_eq!(drawn.value(), Some(path), "a screen reader gets it all");
+        DrawnPath {
+            path: drawn.bounds(),
+            description: inside(
+                window,
+                "workspace-file-card",
+                settingscard::part::DESCRIPTION,
+            ),
+            card: inside(window, "workspace-file-card", settingscard::part::ROW),
+            line_height: cx.fluent().typography.caption_1.line_height,
+            overflow: sideways_overflow(window),
+        }
+    })
+    .expect("the window is open")
+}
+
+#[gpui::test]
+fn a_long_data_file_path_wraps_inside_its_card(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_fluent_ui::init(cx).expect("the library starts"));
+    const SHORT: &str = "/p/workspace.json";
+    let phone = size(px(320.), px(568.));
+    // One path with nowhere to break but between its characters, and two
+    // with the usual few places.
+    let unbroken = format!("/{}/workspace.json", "w".repeat(300));
+    let folders = format!("/home/{}workspace.json", "a-long-folder-name/".repeat(16));
+    let windows = format!(
+        r"C:\Users\{}workspace.json",
+        r"A long folder name\".repeat(16)
+    );
+
+    // The path is in a monospaced face: one line of it measures all.
+    let short = draw_path(cx, SHORT, phone, 1., LayoutDirection::Ltr);
+    let character = short.path.size.width / SHORT.len() as f32;
+
+    let mut cases = Vec::new();
+    for viewport in [phone, layout::window_default()] {
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for scale in [1., 2.] {
+                cases.push((viewport, direction, scale, unbroken.as_str()));
+            }
+        }
+    }
+    cases.push((phone, LayoutDirection::Ltr, 1., folders.as_str()));
+    cases.push((phone, LayoutDirection::Ltr, 1., windows.as_str()));
+
+    let mut found = Vec::new();
+    for (viewport, direction, scale, path) in cases {
+        let drawn = draw_path(cx, path, viewport, scale, direction);
+        let at = format!(
+            "{:?}, {direction:?}, {scale}x, {}",
+            viewport.width,
+            &path[..12]
+        );
+        let column = drawn.description;
+        if drawn.path.left() < column.left() - px(0.5)
+            || drawn.path.right() > column.right() + px(0.5)
+        {
+            found.push(format!("{at}: {:?} leaves {column:?}", drawn.path));
+        }
+        let lines = drawn.path.size.height / drawn.line_height;
+        let room = drawn.path.size.width * lines;
+        let needed = character * scale * path.len() as f32;
+        if room < needed * 0.98 {
+            found.push(format!("{at}: {lines} lines hold {room:?} of {needed:?}"));
+        }
+        if drawn.path.bottom() > drawn.card.bottom() {
+            found.push(format!("{at}: the card cuts the last line"));
+        }
+        // At twice the text size other controls on the page are too wide for a
+        // phone, whatever the path is.
+        if (scale == 1. || viewport.width > phone.width)
+            && let Some((id, by)) = drawn.overflow
+        {
+            found.push(format!("{at}: {id} is {by:?} outside the window"));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[gpui::test]
+fn a_short_data_file_path_is_one_line_at_the_reading_start(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_fluent_ui::init(cx).expect("the library starts"));
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let drawn = draw_path(
+            cx,
+            "/p/workspace.json",
+            size(px(320.), px(568.)),
+            1.,
+            direction,
+        );
+        assert_eq!(drawn.path.size.height, drawn.line_height);
+        assert!(drawn.path.size.width < drawn.description.size.width);
+        match direction {
+            LayoutDirection::Ltr => {
+                assert_eq!(drawn.path.left(), drawn.description.left());
+            }
+            LayoutDirection::Rtl => {
+                assert_eq!(drawn.path.right(), drawn.description.right());
+            }
+        }
+    }
 }
