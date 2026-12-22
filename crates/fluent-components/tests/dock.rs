@@ -2556,7 +2556,9 @@ fn divider_fault(window: &Window, divider: &Divider, color: gpui_kit::Hsla) -> O
 fn dividers_are_as_wide_as_a_thin_border_at_every_scale(cx: &mut TestAppContext) {
     let mut faults = Vec::new();
     for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
-        for scale in [1., 1.1, 1.15, 1.25, 1.3, 1.35, 1.5, 1.75, 2., 2.25] {
+        for scale in [
+            1., 1.1, 1.15, 1.25, 1.3, 1.35, 1.5, 1.65, 1.7, 1.75, 1.9, 2., 2.25,
+        ] {
             // At 1.5x the first starts on a device pixel and the second
             // halfway into one.
             for start in [px(100.), px(101.)] {
@@ -2638,6 +2640,117 @@ fn a_divider_keeps_its_width_under_the_pointer_and_while_dragged(cx: &mut TestAp
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[gpui_kit::test]
+fn divider_hit_areas_hover_and_drag_work_on_every_side_in_both_directions(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let (stage, dividers) = stage_with_every_divider(cx, direction, px(120.), 1.65);
+        let [rest, hover] = cx.update(|cx| {
+            let colors = &cx.fluent().colors;
+            [colors.neutral_stroke_2, colors.neutral_stroke_1_hover]
+        });
+
+        for (id, vertical, divider) in [
+            ("dock-edge-left", true, &dividers[0]),
+            ("dock-edge-right", true, &dividers[1]),
+            ("dock-edge-bottom", false, &dividers[2]),
+        ] {
+            let band = stage.bounds(cx, id);
+            let extent = if vertical {
+                band.size.width
+            } else {
+                band.size.height
+            };
+            let device = |length: Pixels| (length.as_f32() * 1.65 - 0.5).ceil();
+            assert_eq!(
+                device(extent),
+                device(px(5.)),
+                "{direction:?} {id}: 5px grab band"
+            );
+
+            // Point inside the inner grab padding (away from the 1px hairline).
+            let grab = if !vertical {
+                point(band.center().x, band.bottom() - px(1.))
+            } else if divider.far {
+                point(band.left() + px(1.), band.center().y)
+            } else {
+                point(band.right() - px(1.), band.center().y)
+            };
+            on(cx, stage.window, |window, cx| {
+                assert_eq!(
+                    divider_fault(window, divider, rest),
+                    None,
+                    "{direction:?} {id}: at rest"
+                );
+                window.pointer_move(grab, None, cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                assert_eq!(
+                    divider_fault(window, divider, hover),
+                    None,
+                    "{direction:?} {id}: hovered in grab padding"
+                );
+            });
+
+            let before = stage.bounds(cx, id);
+            let delta = if !vertical {
+                point(px(0.), px(-16.))
+            } else if divider.far {
+                point(px(16.), px(0.))
+            } else {
+                point(px(-16.), px(0.))
+            };
+            let to = point(grab.x + delta.x, grab.y + delta.y);
+            stage.drag(cx, grab, to);
+            let after = stage.bounds(cx, id);
+            let moved = if vertical {
+                (after.origin.x - before.origin.x).abs()
+            } else {
+                (after.origin.y - before.origin.y).abs()
+            };
+            let seam = if !vertical {
+                after.top()
+            } else if divider.far {
+                after.right()
+            } else {
+                after.left()
+            };
+            let target = if vertical { to.x } else { to.y };
+            assert!(
+                (seam - target).abs() <= px(1.) && moved >= px(8.),
+                "{direction:?} {id}: drag from grab padding resized (seam {seam:?}, target {target:?}, moved {moved:?})"
+            );
+            on(cx, stage.window, |window, cx| {
+                window.pointer_move(point(px(1.), px(1.)), None, cx);
+            });
+            stage.settle(cx);
+        }
+
+        // Split dividers still drag along both axes from their grab band.
+        for (panel, vertical, delta) in [
+            ("First", true, point(px(14.), px(0.))),
+            ("Second", false, point(px(0.), px(14.))),
+        ] {
+            let before = stage.bounds(cx, content(panel));
+            let grab = if vertical {
+                point(before.right() - px(2.), before.center().y)
+            } else {
+                point(before.center().x, before.bottom() - px(2.))
+            };
+            stage.drag(cx, grab, point(grab.x + delta.x, grab.y + delta.y));
+            let after = stage.bounds(cx, content(panel));
+            let grew = if vertical {
+                after.size.width - before.size.width
+            } else {
+                after.size.height - before.size.height
+            };
+            assert!(
+                grew >= px(8.),
+                "{direction:?} split {panel}: drag from grab band resized (grew {grew:?})"
+            );
+        }
+    }
 }
 
 /// A dock whose skin `configure` sets up, with one group of `pages`, and the

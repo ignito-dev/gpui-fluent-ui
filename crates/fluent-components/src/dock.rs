@@ -457,15 +457,24 @@ fn divider_line(handle: &ResizeHandleContext, cx: &App) -> AnyElement {
         .id(part::DIVIDER)
         .test_support()
         .flex_none()
-        .size_full()
         .border_color(color);
-    // The edges are physical. A split's handle names none: its line starts
-    // where the second slot does.
+    // The edges are physical. A trailing-edge handle hugs the dock's far edge,
+    // which is clipped to the dock's frame; anchoring it directly to that edge
+    // keeps the full border inside the frame when Base's content box rounds
+    // narrower than the stroke (such as at 1.65x, 1.7x and 1.9x). A split's
+    // handle names no edge: its line starts where the second slot does.
     match (handle.axis(), handle.edge()) {
-        (Axis::Horizontal, Some(HandleEdge::Trailing)) => line.border_r(width),
-        (Axis::Horizontal, _) => line.border_l(width),
-        (Axis::Vertical, Some(HandleEdge::Trailing)) => line.border_b(width),
-        (Axis::Vertical, _) => line.border_t(width),
+        (Axis::Horizontal, Some(HandleEdge::Trailing)) => {
+            line.absolute().top_0().bottom_0().right_0().border_r(width)
+        }
+        (Axis::Horizontal, _) => line.size_full().border_l(width),
+        (Axis::Vertical, Some(HandleEdge::Trailing)) => line
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .border_b(width),
+        (Axis::Vertical, _) => line.size_full().border_t(width),
     }
     .into_any_element()
 }
