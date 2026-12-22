@@ -30,7 +30,6 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{
     LayoutDirection, Scrollbar, ScrollbarPlacement, ScrollbarStyles, StyledExt as _,
     TestSupportExt as _,
@@ -213,17 +212,7 @@ impl Styled for VirtualList {
 /// Scrollbar::new(&self.scroll).styles(scrollbar_styles(cx))
 /// ```
 pub fn scrollbar_styles(cx: &App) -> impl FnOnce(ScrollbarStyles) -> ScrollbarStyles + use<> {
-    let theme = cx.fluent();
-    let color = theme.colors.scrollbar_overlay;
-    let radius = theme.radius.circular;
-    let spacing = theme.spacing.horizontal;
-    let (rest, active, inset) = (spacing.s_nudge, spacing.s, spacing.xs);
-    move |styles| {
-        styles
-            .thumb(|thumb| thumb.bg(color).width(rest).inset(inset).radius(radius))
-            .thumb_hover(|thumb| thumb.bg(color).width(active).inset(inset).radius(radius))
-            .thumb_active(|thumb| thumb.bg(color).width(active).inset(inset).radius(radius))
-    }
+    crate::paint::scrollbar_styles(cx)
 }
 
 impl RenderOnce for VirtualList {

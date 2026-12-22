@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gpui_fluent_ui::base::input::{InputEvent, InputState};
 use gpui_fluent_ui::base::{Scrollbar, TestSupportExt as _, h_flex, v_flex};
 use gpui_fluent_ui::component::layout::{Page as LayoutPage, Space, rhythm};
+use gpui_fluent_ui::component::virtual_list::scrollbar_styles;
 use gpui_fluent_ui::component::{Input, Switch, Text, TextRole};
 use gpui_fluent_ui::theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_fluent_ui::{
@@ -492,7 +493,8 @@ impl Render for ColourPage {
                         if self.blocks.is_empty() {
                             body.child(self.render_empty(cx))
                         } else {
-                            body.child(region).child(Scrollbar::new(&self.list))
+                            body.child(region)
+                                .child(Scrollbar::new(&self.list).styles(scrollbar_styles(cx)))
                         }
                     })
                     .children(specimen::region_focus_ring(&self.focus, window, cx)),

@@ -15,6 +15,7 @@ use gpui_fluent_ui::component::layout::{
     AppFrame, NavigationToggle, SizeClass, Space, is_navigation_folded, is_navigation_shown,
     reveal_navigation, show_navigation,
 };
+use gpui_fluent_ui::component::virtual_list::scrollbar_styles;
 use gpui_fluent_ui::component::{
     Button, Icon, Menu, MenuItem, Nav, NavCategory, NavItem, NavSubItem, SearchBox, Sizable as _,
     SurfacePlacement, Text, TextRole, TitleBar, Toaster, ToasterState, Tooltip,
@@ -544,7 +545,11 @@ impl Gallery {
                     .child(self.render_nav(cx)),
             )
             // Avoid time-dependent scrollbar fading in whole-window snapshots.
-            .child(Scrollbar::new(&self.navigation).mode(ScrollbarMode::Always))
+            .child(
+                Scrollbar::new(&self.navigation)
+                    .styles(scrollbar_styles(cx))
+                    .mode(ScrollbarMode::Always),
+            )
     }
 
     fn render_content(&self, cx: &mut Context<Self>) -> AnyElement {

@@ -414,7 +414,8 @@ impl RenderOnce for Page {
                         ScrollbarPlacement::BottomLeft
                     } else {
                         ScrollbarPlacement::BottomRight
-                    }),
+                    })
+                    .styles(crate::paint::scrollbar_styles(cx)),
             )
             .children(guides)
             .children(ring)

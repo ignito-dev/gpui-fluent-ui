@@ -10,6 +10,12 @@
 - `FindBar` makes room for translated **Replace** and **Replace all** captions.
   It reserves room for a short match count and shows truncated captions in
   tooltips.
+- `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
+  scrollbar. Theirs was a dim grey in High Contrast.
+- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
+  as typed instead of writing `SS`.
+- The resize handle of a left or right dock is on its inner edge in
+  right-to-left layouts. It was at the edge of the window.
 
 ## 0.2.0-alpha (2026-12-20)
 

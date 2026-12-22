@@ -1231,7 +1231,8 @@ impl RenderOnce for Drawer {
                             ScrollbarPlacement::BottomLeft
                         } else {
                             ScrollbarPlacement::BottomRight
-                        }),
+                        })
+                        .styles(crate::paint::scrollbar_styles(cx)),
                 )
             })
             .when(has_footer, |this| {

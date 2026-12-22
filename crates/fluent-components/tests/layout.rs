@@ -2021,3 +2021,18 @@ fn rtl_mirrors_page_header_margins_reading_column_section_and_grid(cx: &mut Test
 
     cx.update(|cx| LayoutDirection::set_global(LayoutDirection::Ltr, cx));
 }
+
+#[gpui_kit::test]
+fn a_page_that_scrolls_draws_the_fluent_scrollbar(cx: &mut TestAppContext) {
+    let window = mount(cx, size(px(800.), px(300.)), |_, _| {
+        Page::new("page")
+            .child(div().h(px(1200.)))
+            .into_any_element()
+    });
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let page = window.find("page").bounds();
+        assert!(common::scrollbar_thumb(window, page, cx).is_some());
+    });
+}

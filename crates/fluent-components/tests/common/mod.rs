@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
@@ -229,6 +230,21 @@ pub fn painted_boxes_within(window: &Window, outer: Bounds<Pixels>) -> Vec<Paint
                 && painted.bounds.bottom() <= outer.bottom()
         })
         .collect()
+}
+
+/// The thumb of a Fluent scrollbar at rest inside `outer`: 6px wide with round
+/// ends, in `colorScrollbarOverlay`.
+pub fn scrollbar_thumb(window: &Window, outer: Bounds<Pixels>, cx: &App) -> Option<Bounds<Pixels>> {
+    let theme = cx.fluent();
+    let width = theme.spacing.horizontal.s_nudge;
+    painted_boxes_within(window, outer)
+        .into_iter()
+        .find(|painted| {
+            painted.has_background(theme.colors.scrollbar_overlay)
+                && painted.bounds.size.width == width
+                && painted.has_uniform_radius(width / 2.)
+        })
+        .map(|painted| painted.bounds)
 }
 
 /// One box per distinct bounds, keeping the first painted.

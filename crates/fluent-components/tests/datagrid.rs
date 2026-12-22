@@ -3163,6 +3163,12 @@ fn a_grid_whose_rows_scroll_draws_a_scrollbar_that_moves_them(cx: &mut TestAppCo
         })
     };
     assert_eq!(offset(cx), px(0.));
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    act(cx, &mounted, |_, _| {});
+    on(cx, mounted.window, |window, cx| {
+        let body = window.find(part::BODY).bounds();
+        assert!(common::scrollbar_thumb(window, body, cx).is_some());
+    });
     // The thumb is at the top of the rows' end edge: a drag down it moves
     // the rows up.
     let start = on(cx, mounted.window, |window, _| {
