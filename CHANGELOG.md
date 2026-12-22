@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `Dialog`, `Drawer`, `DataGrid` and `layout::Page` draw the Fluent
+- `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
 - `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
   as typed instead of writing `SS`.
