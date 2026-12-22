@@ -124,7 +124,7 @@ mod sealed {
         /// Whether the label is greyed with the disabled control.
         pub greys_label: bool,
         /// The handle a click on the label focuses.
-        pub focus_handle: Option<FocusHandle>,
+        pub focus_handle: FocusHandle,
     }
 
     /// What [`FieldControl`](super::FieldControl) is made of. It is in a
@@ -175,7 +175,7 @@ macro_rules! text_field_control {
                         .into_any_element(),
                     disabled,
                     greys_label: true,
-                    focus_handle: Some(focus_handle),
+                    focus_handle,
                 }
             }
         }
@@ -195,14 +195,18 @@ text_field_control!(
 /// The controls over a state of their own, which holds what the field's label
 /// focuses.
 macro_rules! picker_control {
+    (@focus TagPicker, $picker:expr, $cx:expr) => { $picker.field_focus($cx) };
+    (@focus $control:ident, $picker:expr, $cx:expr) => {{
+        use gpui_kit::Focusable as _;
+        $picker.state.read($cx).focus_handle($cx)
+    }};
     ($($feature:literal => $control:ident => $disabled:expr),+ $(,)?) => {$(
         #[cfg(feature = $feature)]
         impl sealed::Sealed for crate::$control {
             fn place(self, context: &ControlContext, cx: &App) -> PlacedControl {
-                use gpui_kit::Focusable as _;
                 let disabled: fn(&crate::$control, &App) -> bool = $disabled;
                 let disabled = disabled(&self, cx);
-                let focus_handle = self.state.read(cx).focus_handle(cx);
+                let focus_handle = picker_control!(@focus $control, self, cx);
                 let control = self
                     .with_size(context.size)
                     .accessibility_label(context.label.clone());
@@ -219,7 +223,7 @@ macro_rules! picker_control {
                     // A field around a disabled date picker is told so with
                     // `Field::disabled`.
                     greys_label: $feature != "datepicker",
-                    focus_handle: Some(focus_handle),
+                    focus_handle,
                 }
             }
         }
@@ -559,24 +563,24 @@ impl RenderOnce for Field {
         let greyed = self.disabled || placed.as_ref().is_some_and(|p| p.disabled && p.greys_label);
         let focus_handle = placed
             .as_ref()
-            .and_then(|placed| placed.focus_handle.clone())
+            .map(|placed| placed.focus_handle.clone())
             .filter(|_| !disabled);
         let access_key = self.access_key.filter(|_| !disabled);
         // The box of a control that is a child, whose own focus is not known.
-        let control_box = access_key.filter(|_| focus_handle.is_none()).map(|_| {
-            window
+        let mut control_box = None;
+        let access_target = access_key.map(|key| {
+            if let Some(control) = &focus_handle {
+                return crate::access_key::target(key, control, true, None).into_any_element();
+            }
+            let focus = window
                 .use_keyed_state((self.id.clone(), "control-focus"), cx, |_, cx| {
                     cx.focus_handle()
                 })
                 .read(cx)
-                .clone()
-        });
-        let access_target = access_key.map(|key| match (&focus_handle, &control_box) {
-            (Some(control), _) => {
-                crate::access_key::target(key, control, true, None).into_any_element()
-            }
-            (None, Some(control)) => crate::access_key::box_target(key, control).into_any_element(),
-            (None, None) => div().into_any_element(),
+                .clone();
+            let target = crate::access_key::box_target(key, &focus).into_any_element();
+            control_box = Some(focus);
+            target
         });
 
         let theme = cx.fluent();
