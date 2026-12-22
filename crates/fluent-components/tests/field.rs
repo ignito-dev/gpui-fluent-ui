@@ -517,6 +517,40 @@ fn the_pickers_are_named_by_the_field(cx: &mut TestAppContext) {
     }
 }
 
+// A click on the label focuses a picker as it does a text field, unless the
+// picker is disabled.
+#[gpui_kit::test]
+fn clicking_the_label_focuses_a_picker(cx: &mut TestAppContext) {
+    for (disabled, picker) in [(false, 0), (false, 1), (false, 2), (true, 0), (true, 2)] {
+        let dropdown: Retained<DropdownState> = Retained::default();
+        let combobox: Retained<ComboboxState> = Retained::default();
+        let date: Retained<DatePickerState> = Retained::default();
+        let window = mount(cx, SMALL_WINDOW, move |window, cx| {
+            let field = profile();
+            vec![sized(match picker {
+                0 => {
+                    let state = dropdown.state(|| cx.new(|cx| DropdownState::new(window, cx)));
+                    field.control(Dropdown::new("picker", &state).disabled(disabled))
+                }
+                1 => {
+                    let state = combobox.state(|| cx.new(|cx| ComboboxState::new(window, cx)));
+                    field.control(Combobox::new("picker", &state).disabled(disabled))
+                }
+                _ => {
+                    let state = date.state(|| cx.new(|cx| DatePickerState::new(window, cx)));
+                    field.control(DatePicker::new("picker", &state).disabled(disabled))
+                }
+            })]
+        });
+        on(cx, window, |window, cx| {
+            window.click(part::LABEL, cx);
+            window.render_frame(cx);
+            let focused = window.focused(cx).is_some();
+            assert_eq!(focused, !disabled, "picker {picker}");
+        });
+    }
+}
+
 // Any other control is a child. The field lays it out under the label and
 // does nothing else to it: the caller names it, and says when it is
 // disabled.

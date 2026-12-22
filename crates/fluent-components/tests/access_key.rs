@@ -10,19 +10,20 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_focused, mount, on};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
-    Button, Checkbox, CompoundButton, Dialog, DialogModalType, Drawer, DrawerModalType, Input,
-    InputState, Menu, MenuBar, MenuBarMenu, MenuItem, Popover, Radio, RadioGroup, SplitButton,
-    Switch,
+    Button, Checkbox, Combobox, ComboboxState, CompoundButton, DatePicker, DatePickerState, Dialog,
+    DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Field, FontPicker,
+    FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem, Popover, Radio,
+    RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, InteractiveElement as _,
-    IntoElement, KeyBinding, KeyDownEvent, Keystroke, Modifiers, ModifiersChangedEvent,
-    OperatingSystem, ParentElement as _, PlatformInfo, PlatformInput, Render, Role,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestAppContext, Window, actions,
-    div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, Keystroke,
+    Modifiers, ModifiersChangedEvent, OperatingSystem, ParentElement as _, PlatformInfo,
+    PlatformInput, Render, Role, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    TestAppContext, Window, actions, div, px,
 };
 use serde_json::Value;
 
@@ -1063,5 +1064,138 @@ fn choices_underline_their_key_when_required_and_not_when_disabled(cx: &mut Test
         // The disabled one of the two does not count.
         key(window, "alt-g", cx);
         assert_eq!(taken(&log), ["agree"]);
+    });
+}
+
+// --- fields ----------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_field_focuses_its_control_whichever_it_is(cx: &mut TestAppContext) {
+    type Controls = Rc<RefCell<Option<Vec<(&'static str, FocusHandle)>>>>;
+    let handles: Controls = Rc::default();
+    let states: Rc<RefCell<Option<States>>> = Rc::default();
+    let (window, _) = mount_page(cx, {
+        let handles = handles.clone();
+        move |_, window, cx| {
+            let mut states = states.borrow_mut();
+            let s = states.get_or_insert_with(|| States::new(window, cx));
+            handles.borrow_mut().get_or_insert_with(|| s.handles(cx));
+            let field = |label: &'static str| {
+                Field::new(label, label).access_key(label.chars().next().unwrap())
+            };
+            vec![
+                field("Input")
+                    .control(Input::new(&s.input))
+                    .into_any_element(),
+                field("Combo")
+                    .control(Combobox::new("c", &s.combobox))
+                    .into_any_element(),
+                field("Dropdown")
+                    .control(Dropdown::new("d", &s.dropdown))
+                    .into_any_element(),
+                field("Select")
+                    .control(Select::new("s", &s.select))
+                    .into_any_element(),
+                field("Tags")
+                    .control(TagPicker::new("t", &s.tags))
+                    .into_any_element(),
+                field("Pick")
+                    .control(DatePicker::new("p", &s.date))
+                    .into_any_element(),
+                field("Font")
+                    .control(FontPicker::new("f", &s.font))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let handles = handles.borrow_mut().take().unwrap();
+    on(cx, window, |window, cx| {
+        for (typed, focus) in &handles {
+            key(window, &format!("alt-{typed}"), cx);
+            assert!(focus.is_focused(window), "alt-{typed}");
+        }
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), handles.len());
+    });
+}
+
+struct States {
+    input: Entity<InputState>,
+    combobox: Entity<ComboboxState>,
+    dropdown: Entity<DropdownState>,
+    select: Entity<DropdownState>,
+    tags: Entity<TagPickerState>,
+    date: Entity<DatePickerState>,
+    font: Entity<FontPickerState>,
+}
+
+impl States {
+    fn new(window: &mut Window, cx: &mut App) -> Self {
+        Self {
+            input: cx.new(|cx| InputState::new(window, cx)),
+            combobox: cx.new(|cx| ComboboxState::new(window, cx)),
+            dropdown: cx.new(|cx| DropdownState::new(window, cx)),
+            select: cx.new(|cx| DropdownState::new(window, cx)),
+            tags: cx.new(|cx| TagPickerState::new(window, cx)),
+            date: cx.new(|cx| DatePickerState::new(window, cx)),
+            font: cx.new(|cx| FontPickerState::new(window, cx)),
+        }
+    }
+
+    fn handles(&self, cx: &App) -> Vec<(&'static str, FocusHandle)> {
+        vec![
+            ("i", self.input.read(cx).focus_handle(cx)),
+            ("c", self.combobox.read(cx).focus_handle(cx)),
+            ("d", self.dropdown.read(cx).focus_handle(cx)),
+            ("s", self.select.read(cx).focus_handle(cx)),
+            ("t", self.tags.read(cx).focus_handle(cx)),
+            ("p", self.date.read(cx).focus_handle(cx)),
+            ("f", self.font.read(cx).focus_handle(cx)),
+        ]
+    }
+}
+
+#[gpui_kit::test]
+fn a_field_focuses_the_first_stop_of_a_child_and_nothing_of_an_empty_one(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        vec![
+            Field::new("density", "Density")
+                .access_key('d')
+                .required(true)
+                .child(
+                    RadioGroup::new("group")
+                        .radio(Radio::new("compact").label("Compact"))
+                        .radio(Radio::new("roomy").label("Roomy")),
+                )
+                .into_any_element(),
+            Field::new("empty", "Nothing")
+                .access_key('n')
+                .child("Text")
+                .into_any_element(),
+            Field::new("info", "Paper")
+                .access_key('p')
+                .info("For every page")
+                .child(button(log, "paper", "Letter", 'l'))
+                .into_any_element(),
+            Field::new("off", "Off")
+                .access_key('o')
+                .disabled(true)
+                .child(Button::new("inside-off").label("Off"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        hold_alt(window, true, cx);
+        // Three labels and the button in the last of them.
+        assert_eq!(underlines(window), 4);
+        hold_alt(window, false, cx);
+        key(window, "alt-d", cx);
+        assert!(is_focused(window, "compact"));
+        key(window, "alt-n", cx);
+        key(window, "alt-o", cx);
+        assert!(is_focused(window, "compact"));
+        key(window, "alt-p", cx);
+        assert!(is_focused(window, "paper"));
+        assert_eq!(taken(&log), [""; 0], "the control is not activated");
     });
 }

@@ -693,7 +693,7 @@ impl Metrics {
 #[must_use]
 pub struct TagPicker {
     id: ElementId,
-    state: Entity<TagPickerState>,
+    pub(crate) state: Entity<TagPickerState>,
     entries: Vec<Entry>,
     selected: Vec<SharedString>,
     placeholder: Option<SharedString>,

@@ -120,7 +120,7 @@ impl Label {
     }
 
     /// Underlines `key` in the text while the window shows its access keys.
-    #[cfg(feature = "switch")]
+    #[cfg(any(feature = "switch", feature = "infolabel"))]
     pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
         self.access_key = key;
         self

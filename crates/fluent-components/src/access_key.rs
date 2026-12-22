@@ -110,6 +110,8 @@ struct Target {
     focus: FocusHandle,
     /// Whether activating the control focuses it first.
     takes_focus: bool,
+    /// Whether `focus` is a box, whose first tab stop takes focus.
+    is_box: bool,
     /// What the key does beyond focusing the control.
     activate: Option<Activate>,
     click: ClickEvent,
@@ -130,6 +132,23 @@ impl SurfaceKind {
     /// The kind of a popover, which may trap focus.
     pub(crate) fn trapping(traps: bool) -> Self {
         if traps { Self::Trapping } else { Self::Open }
+    }
+}
+
+impl Target {
+    fn take_focus(&self, window: &mut Window, cx: &mut App) {
+        let before = window.focused(cx).filter(|_| self.is_box);
+        self.focus.focus(window, cx);
+        if self.is_box {
+            window.focus_next(cx);
+            // The box has no tab stop: the search went on after it.
+            if !self.focus.contains_focused(window, cx) {
+                match before {
+                    Some(before) => before.focus(window, cx),
+                    None => window.blur(cx),
+                }
+            }
+        }
     }
 }
 
@@ -239,7 +258,23 @@ pub(crate) fn target(
     takes_focus: bool,
     activate: Option<Activate>,
 ) -> impl IntoElement + use<> {
-    let focus = focus.clone();
+    paint_target(key, focus.clone(), takes_focus, false, activate)
+}
+
+/// Makes the box that tracks `focus` the target of `key`, which focuses the
+/// first tab stop in it.
+#[cfg(feature = "field")]
+pub(crate) fn box_target(key: char, focus: &FocusHandle) -> impl IntoElement + use<> {
+    paint_target(key, focus.clone(), true, true, None)
+}
+
+fn paint_target(
+    key: char,
+    focus: FocusHandle,
+    takes_focus: bool,
+    is_box: bool,
+    activate: Option<Activate>,
+) -> impl IntoElement + use<> {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
@@ -250,6 +285,7 @@ pub(crate) fn target(
                 key,
                 focus,
                 takes_focus,
+                is_box,
                 activate,
                 click: ClickEvent::Keyboard(KeyboardClickEvent {
                     button: KeyboardButton::Enter,
@@ -499,16 +535,18 @@ fn is_focus_in_popup(_: &Window, _: &App) -> bool {
 fn activate(matching: &[Rc<Target>], window: &mut Window, cx: &mut App) {
     if let [only] = matching {
         if only.takes_focus {
-            only.focus.focus(window, cx);
+            only.take_focus(window, cx);
         }
         if let Some(activate) = &only.activate {
             activate(&only.click, window, cx);
         }
         return;
     }
-    let at = matching.iter().position(|t| t.focus.is_focused(window));
+    let at = matching
+        .iter()
+        .position(|t| t.focus.contains_focused(window, cx));
     let next = at.map_or(0, |at| (at + 1) % matching.len());
-    matching[next].focus.focus(window, cx);
+    matching[next].take_focus(window, cx);
 }
 
 #[cfg(test)]
