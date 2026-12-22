@@ -2414,6 +2414,9 @@ fn build_rows(
                     .id(id)
                     .test_support()
                     .flex_row_dir(cx)
+                    .when(look.max_width.is_some(), |this| {
+                        this.max_w(look.item_max_width)
+                    })
                     .child(div().flex_1().min_w_0().flex().flex_col().child(item_row(
                         host,
                         main,
@@ -6009,6 +6012,9 @@ impl RenderOnce for MenuList {
             .relative()
             .flex()
             .flex_col()
+            .when(look.max_width.is_some(), |this| {
+                this.max_w(look.item_max_width)
+            })
             .text_color(look.surface_foreground)
             .text_size(look.text.0)
             .line_height(look.text.1)
