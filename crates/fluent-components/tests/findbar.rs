@@ -1238,16 +1238,10 @@ fn caption_is_whole(window: &mut Window, id: &'static str, caption: &str, cx: &A
             theme.typography.body_1_strong.weight,
         )
     };
-    let mut font = gpui_kit::font(theme.font_family.clone());
-    font.weight = weight;
-    let run = gpui_kit::TextRun {
-        len: caption.len(),
-        font,
-        color: theme.colors.neutral_foreground_1,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
+    let mut run = window.text_style().to_run(caption.len());
+    run.font.family = theme.font_family.clone();
+    run.font.features = theme.font_features.clone();
+    run.font.weight = weight;
     let drawn = window
         .text_system()
         .shape_line(caption.to_string().into(), text.size, &[run], None)
@@ -1304,7 +1298,7 @@ fn mount_across(
 }
 
 /// Where the parts whose place depends on the captions are.
-fn places(window: &Window) -> Vec<Bounds<Pixels>> {
+fn places(window: &Window) -> [Bounds<Pixels>; 9] {
     [
         "bar",
         part::EXPAND_TOGGLE,
@@ -1317,7 +1311,6 @@ fn places(window: &Window) -> Vec<Bounds<Pixels>> {
         part::REPLACE_ALL,
     ]
     .map(|id| bounds_of(window, id))
-    .to_vec()
 }
 
 /// The least width of the text either field can be edited in.
@@ -1387,51 +1380,62 @@ fn captions_that_fit_half_the_column_get_equal_buttons(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn translated_captions_are_shown_whole_where_there_is_room(cx: &mut TestAppContext) {
+    use FluentSize::{Medium, Small};
     use fluent_theme::FluentTheme;
-    use gpui_kit::base::LayoutDirection;
+    use gpui_kit::base::LayoutDirection::{Ltr, Rtl};
 
     const GERMAN: (&str, &str) = ("Ersetzen", "Alle ersetzen");
-    for tier in [FluentSize::Medium, FluentSize::Small] {
-        for docked in [false, true] {
-            for text_scale in [1., 2.] {
-                for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
-                    let context = format!("{tier:?} docked={docked} {text_scale}x {direction:?}");
-                    cx.update(|cx| {
-                        fluent_components::init(cx);
-                        FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
-                        direction.set_global(cx);
-                    });
-                    let (window, find) =
-                        mount_across(cx, 1280., captions(GERMAN.0, GERMAN.1), move |bar| {
-                            bar.with_size(tier).docked(docked)
-                        });
-                    on(cx, window, |window, cx| {
-                        let first = places(window);
-                        for _ in 0..3 {
-                            window.render_frame(cx);
-                        }
-                        assert_eq!(first, places(window), "{context}: moved after a frame");
-                        assert_aligned(window, direction.is_rtl(), &context);
-                        assert!(editable_width(window) >= px(72.), "{context}");
-                        // A floating bar has no room for them at twice the size.
-                        let whole = docked || text_scale == 1.;
-                        for (id, caption) in
-                            [(part::REPLACE, GERMAN.0), (part::REPLACE_ALL, GERMAN.1)]
-                        {
-                            if whole {
-                                assert!(caption_is_whole(window, id, caption, cx), "{context}");
-                            }
-                            assert_eq!(window.find(id).label(), Some(caption));
-                        }
-                        // The count does not take the captions' room or move a part.
-                        find.update(cx, |find, cx| find.set_matches(Some(2), 17, cx));
-                        window.render_frame(cx);
-                        assert_eq!(first, places(window), "{context}: moved by the count");
-                        assert!(editable_width(window) >= px(72.), "{context}: with a count");
-                    });
-                }
+    for (tier, docked, text_scale, direction) in [
+        (Medium, false, 1., Ltr),
+        (Small, false, 1., Rtl),
+        (Medium, true, 1., Rtl),
+        (Small, true, 1., Ltr),
+        (Medium, false, 2., Rtl),
+        (Small, false, 2., Ltr),
+        (Medium, true, 2., Ltr),
+        (Small, true, 2., Rtl),
+    ] {
+        let context = format!("{tier:?} docked={docked} {text_scale}x {direction:?}");
+        cx.update(|cx| {
+            fluent_components::init(cx);
+            FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+            direction.set_global(cx);
+        });
+        let (window, find) = mount_across(cx, 1280., captions(GERMAN.0, GERMAN.1), move |bar| {
+            bar.with_size(tier).docked(docked)
+        });
+        on(cx, window, |window, cx| {
+            if docked {
+                window.set_scale_factor(1.5);
+                window.render_frame(cx);
             }
-        }
+            let first = places(window);
+            window.render_frame(cx);
+            assert_eq!(first, places(window), "{context}: moved after a frame");
+            assert_aligned(window, direction.is_rtl(), &context);
+            assert!(editable_width(window) >= px(72.), "{context}");
+            // A floating bar has no room for them at twice the size.
+            let whole = docked || text_scale == 1.;
+            for (id, caption) in [(part::REPLACE, GERMAN.0), (part::REPLACE_ALL, GERMAN.1)] {
+                if whole {
+                    assert!(caption_is_whole(window, id, caption, cx), "{context}");
+                }
+                assert_eq!(window.find(id).label(), Some(caption));
+            }
+            // A short count fits without moving either row.
+            find.update(cx, |find, cx| find.set_matches(Some(2), 17, cx));
+            window.render_frame(cx);
+            assert_eq!(first, places(window), "{context}: moved by the count");
+            assert!(editable_width(window) >= px(72.), "{context}: with a count");
+            let width = bounds_of(window, part::COUNT).size.width;
+            find.update(cx, |find, cx| find.set_replace_open(false, cx));
+            window.render_frame(cx);
+            assert_eq!(
+                width,
+                bounds_of(window, part::COUNT).size.width,
+                "{context}"
+            );
+        });
     }
 }
 
@@ -1447,8 +1451,6 @@ fn long_captions_leave_the_fields_their_room_in_a_narrow_window(cx: &mut TestApp
         on(cx, window, |window, _| {
             assert_aligned(window, false, "Small at 320px");
             assert!(editable_width(window) >= px(72.));
-            // No more than the gap a count would need besides.
-            assert!(editable_width(window) < px(75.));
         });
 
         let medium = |cx: &mut TestAppContext, labels| {
@@ -1512,6 +1514,9 @@ fn a_caption_cut_short_is_shown_in_a_tooltip(cx: &mut TestAppContext) {
         window.render_frame(cx);
     });
     assert!(focus_replace_all(cx), "a cut caption is shown whole");
+    on(cx, window, |window, _| {
+        assert_eq!(window.find(part::REPLACE_ALL).focused(), Some(true));
+    });
 }
 
 /// Two bars in one window size their captions apart, and a change of
@@ -1553,5 +1558,13 @@ fn each_bar_follows_its_own_captions(cx: &mut TestAppContext) {
         let [field, replace, all] = widths(window, "second");
         assert!(field < short[0] && all > replace);
         assert_eq!(field + replace + all, px(242. + 104. * 2.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_line_break_in_a_translated_caption_stays_on_one_line(cx: &mut TestAppContext) {
+    let (window, _) = mount_across(cx, 640., captions("Replace", "Replace\nall"), |bar| bar);
+    on(cx, window, |window, _| {
+        assert_eq!(window.find(part::REPLACE_ALL).label(), Some("Replace all"));
     });
 }

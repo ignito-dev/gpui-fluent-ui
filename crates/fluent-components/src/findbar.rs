@@ -157,8 +157,8 @@ const FLOATING_WIDTH_SMALL: Pixels = px(440.);
 /// it widens for long Replace and Replace all captions.
 const MIN_FIELD_EDITABLE_WIDTH: Pixels = px(72.);
 
-/// How much sooner the trailing column takes spare width than the fields: it
-/// reaches the width its captions need while the fields keep their minimum.
+/// Give spare room to the captions first, up to their measured widths,
+/// while the fields keep room for editing and a short match count.
 const TRAILING_GROW: f32 = 1000.;
 
 /// A toggle of the find bar: how the application should read the text.
@@ -843,12 +843,15 @@ impl RenderOnce for FindBar {
                 .update(cx, |state, cx| state.refresh_labels(window, cx));
         }
         // Which of Replace and Replace all were cut short in the last frame.
-        let cut = window
-            .use_keyed_state((self.id.clone(), "cut-captions"), cx, |_, _| {
-                Rc::new(Cell::new([false; 2]))
-            })
-            .read(cx)
-            .clone();
+        let replace_open = self.replaceable && self.state.read(cx).replace_open;
+        let cut = replace_open.then(|| {
+            window
+                .use_keyed_state((self.id.clone(), "cut-captions"), cx, |_, _| {
+                    Rc::new(Cell::new([false; 2]))
+                })
+                .read(cx)
+                .clone()
+        });
         let state = self.state.read(cx);
         let labels = &state.labels;
         let label = |explicit: &Option<SharedString>, key, english| {
@@ -870,7 +873,6 @@ impl RenderOnce for FindBar {
         let find_input = state.find.clone();
         let replace_input = state.replace.clone();
         let query_on = state.options;
-        let replace_open = self.replaceable && state.replace_open;
         let invalid = state.invalid.clone();
         let count = state.count_label();
         let no_matches = state.has_no_matches();
@@ -1075,30 +1077,39 @@ impl RenderOnce for FindBar {
         // fit in half of it. Otherwise each starts from the width its own
         // caption needs, and the column widens on both rows if they need more
         // than it has.
-        let captions = [
-            label(&labels.replace, Msg::Replace, "Replace"),
-            label(&labels.replace_all, Msg::ReplaceAll, "Replace all"),
-        ];
         let caption_padding = if is_small {
             theme.spacing.horizontal.s_nudge
         } else {
             theme.spacing.horizontal.m
         };
-        let caption_widths = captions.each_ref().map(|caption| {
-            crate::button::fitted_width(caption, effective_size, caption_padding, window, cx)
+        let actions = cut.map(|cut| {
+            let captions = [
+                label(&labels.replace, Msg::Replace, "Replace"),
+                label(&labels.replace_all, Msg::ReplaceAll, "Replace all"),
+            ]
+            .map(|text| {
+                // These buttons always draw a single line.
+                if text.contains(['\r', '\n']) {
+                    text.replace("\r\n", " ").replace(['\r', '\n'], " ").into()
+                } else {
+                    text
+                }
+            });
+            let widths = captions.each_ref().map(|caption| {
+                crate::button::fitted_width(caption, effective_size, caption_padding, window, cx)
+            });
+            (captions, widths, cut)
         });
-        let half = (trailing_width - gap_replace_actions) / 2.;
-        let (action_widths, widest_trailing) =
-            if !replace_open || caption_widths.iter().all(|width| *width <= half) {
-                ([half; 2], trailing_width)
-            } else {
-                let [replace, replace_all] = caption_widths;
-                let needed = replace + window.pixel_snap(gap_replace_actions) + replace_all;
-                (caption_widths, trailing_width.max(needed))
-            };
+        let widest_trailing = actions.as_ref().map_or(trailing_width, |(_, widths, _)| {
+            trailing_width.max(widths[0] + window.pixel_snap(gap_replace_actions) + widths[1])
+        });
         // Both rows lay out their field and their column with these, so the
         // fields' edges line up at every width of the bar.
-        let field_width = Input::frame_width_for(MIN_FIELD_EDITABLE_WIDTH, effective_size, theme);
+        // Leave five em for a short count such as "3 of 12". Budget it
+        // before a search too, so the controls stay put as matches arrive.
+        let count_width = theme.typography.caption_1.size * 5.;
+        let field_width =
+            Input::frame_width_for(MIN_FIELD_EDITABLE_WIDTH, effective_size, theme) + count_width;
         let trailing_column = || {
             div()
                 .flex_basis(trailing_width)
@@ -1172,7 +1183,13 @@ impl RenderOnce for FindBar {
             .child(find_field)
             .child(trailing_column().child(trailing_controls));
 
-        let replace_row = replace_open.then(|| {
+        let replace_row = actions.map(|(captions, caption_widths, cut)| {
+            let half = (trailing_width - gap_replace_actions) / 2.;
+            let action_widths = if caption_widths.iter().all(|width| *width <= half) {
+                [half; 2]
+            } else {
+                caption_widths
+            };
             let [replace, replace_all] = captions;
             let actions = [
                 (part::REPLACE, replace, Request::Replace),
@@ -1209,7 +1226,8 @@ impl RenderOnce for FindBar {
                         .flex_shrink_1()
                         .min_w_0()
                         .on_prepaint(move |bounds, window, _| {
-                            let is_cut = bounds.size.width + px(0.5) < needed;
+                            let is_cut =
+                                window.pixel_snap(bounds.size.width) < window.pixel_snap(needed);
                             let mut now = cut.get();
                             if std::mem::replace(&mut now[index], is_cut) != is_cut {
                                 cut.set(now);

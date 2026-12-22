@@ -6,11 +6,11 @@ use fluent_assets::IconName;
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::{LogicalStyledExt as _, Selectable, TestSupportExt as _};
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Element, ElementId, FocusHandle, Font, FontStyle,
-    FontWeight, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement,
-    LayoutId, ParentElement as _, Pixels, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, TextAlign, TextRun, Toggled, Window,
-    accesskit, canvas, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, ClickEvent, Element, ElementId, FocusHandle, FontWeight,
+    GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
+    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, TextAlign, Toggled, Window, accesskit, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
@@ -968,23 +968,13 @@ fn shaped_width(
     theme: &FluentTheme,
     window: &Window,
 ) -> Pixels {
-    let run = TextRun {
-        len: label.len(),
-        font: Font {
-            family: theme.font_family.clone(),
-            features: theme.font_features.clone(),
-            fallbacks: None,
-            weight,
-            style: FontStyle::Normal,
-        },
-        color: theme.colors.neutral_foreground_1,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
+    let mut run = window.text_style().to_run(label.len());
+    run.font.family = theme.font_family.clone();
+    run.font.features = theme.font_features.clone();
+    run.font.weight = weight;
     window
         .text_system()
-        .shape_line(label.clone(), size, &[run], None)
+        .layout_line(label, size, &[run], None)
         .width
 }
 
@@ -1003,8 +993,11 @@ pub(crate) fn fitted_width(
     let weight = label_weight(None, size).font_weight(theme);
     let label = shaped_width(label, text.size, weight, theme, window).ceil();
     let scale = window.scale_factor();
-    let device_ceil = |width: Pixels| (width * scale).ceil() / scale;
-    device_ceil(label) + (device_ceil(padding_x) + device_ceil(theme.stroke.thin)) * 2.
+    // GPUI rounds measured leaves up, but snaps padding and strokes
+    // independently to the nearest device pixel.
+    let inset =
+        window.pixel_snap(padding_x) + crate::focus::snapped_stroke(window, theme.stroke.thin);
+    (label * scale).ceil() / scale + inset * 2.
 }
 
 impl RenderOnce for Button {

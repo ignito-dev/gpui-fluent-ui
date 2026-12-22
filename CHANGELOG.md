@@ -6,7 +6,8 @@
   they do not all fit. Group headings and results scale together and the
   list keeps its scroll position when row heights change.
 - `FindBar` makes room for translated **Replace** and **Replace all** captions.
-  One that still does not fit shows its full text in a tooltip.
+  It reserves room for a short match count and shows truncated captions in
+  tooltips.
 
 ## 0.2.0-alpha (2026-12-20)
 
