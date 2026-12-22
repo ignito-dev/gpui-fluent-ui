@@ -996,7 +996,7 @@ fn top_level(
         .when_some(access_key.filter(|_| announce_shortcut), |this, key| {
             this.aria_keyshortcuts(SharedString::from(format!(
                 "Alt+{}",
-                crate::uppercase_key_char(key)
+                crate::keys::uppercase_key_char(key)
             )))
         })
         .when(!disabled, |this| this.track_focus(&slot.name))

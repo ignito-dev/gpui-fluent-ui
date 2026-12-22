@@ -72,6 +72,7 @@ pub mod focus;
 mod focus_validation;
 pub mod icon;
 mod ids;
+mod keys;
 pub mod layout;
 #[cfg(any(feature = "dropdown", feature = "politestatus"))]
 mod live_status;
@@ -129,16 +130,6 @@ macro_rules! components {
 }
 
 include!("registry.rs");
-
-/// Uppercases a key character when Unicode maps it to a single character;
-/// keeps `c` as typed when uppercasing expands it (such as `ß` -> `SS`).
-pub(crate) fn uppercase_key_char(c: char) -> char {
-    let mut upper = c.to_uppercase();
-    match (upper.next(), upper.next()) {
-        (Some(single), None) => single,
-        _ => c,
-    }
-}
 
 /// Initializes the Fluent presentation layer.
 ///

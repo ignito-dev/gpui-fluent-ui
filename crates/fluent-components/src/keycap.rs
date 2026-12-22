@@ -515,7 +515,7 @@ fn key_name(key: &str, os: OperatingSystem) -> SharedString {
                 None => SharedString::default(),
                 Some(first) => {
                     let mut name = String::with_capacity(key.len());
-                    name.push(crate::uppercase_key_char(first));
+                    name.push(crate::keys::uppercase_key_char(first));
                     name.push_str(chars.as_str());
                     name.into()
                 }
