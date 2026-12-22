@@ -281,9 +281,9 @@ fn a_long_label_wraps_inside_its_container(cx: &mut TestAppContext) {
                     SpinnerLabelPosition::Above,
                     SpinnerLabelPosition::Below,
                 ] {
-                    for centred in [false, true] {
+                    for sibling in [None, Some(0.), Some(64.)] {
                         let at = format!(
-                            "{:.9} {direction:?} {scale}x {position:?} centred: {centred}",
+                            "{:.9} {direction:?} {scale}x {position:?} sibling: {sibling:?}",
                             name
                         );
                         let window = mount(cx, gpui_kit::size(px(320.), px(568.)), {
@@ -295,8 +295,11 @@ fn a_long_label_wraps_inside_its_container(cx: &mut TestAppContext) {
                                     .label(name.clone())
                                     .with_label_position(position);
                                 vec![
-                                    if centred {
-                                        row.flex().justify_center().child(spinner)
+                                    if let Some(width) = sibling {
+                                        row.flex()
+                                            .justify_center()
+                                            .child(div().flex_none().w(px(width)))
+                                            .child(spinner)
                                     } else {
                                         row.child(spinner)
                                     }

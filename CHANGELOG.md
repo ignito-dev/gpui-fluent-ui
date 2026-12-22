@@ -8,7 +8,7 @@
 - `Toast` puts footer links that do not fit side by side under one another.
 - `CardHeader` wraps a long title or description clear of the action. A title
   with `truncate()` is cut short inside the card.
-- `Spinner` wraps a long label instead of growing wider than its container.
+- `Spinner` wraps a long label in the space left in its row.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
 - `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`

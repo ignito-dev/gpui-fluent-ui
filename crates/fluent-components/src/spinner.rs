@@ -432,9 +432,11 @@ impl RenderOnce for Spinner {
             .test_support()
             .role(Role::ProgressIndicator)
             .when_some(name, |this, name| this.aria_label(name))
-            // As wide as its label on one line, and no wider than what it is in.
-            .flex_none()
-            .max_w_full()
+            // A label can give way to a neighbour in a row. The ring cannot.
+            .map(|this| match label {
+                Some(_) => this.min_w(edge).max_w_full(),
+                None => this.flex_none(),
+            })
             .when(vertical, |this| this.flex().flex_col())
             .when(!vertical, |this| this.flex_row_dir(cx))
             .items_center()
