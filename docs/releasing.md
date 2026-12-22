@@ -62,6 +62,10 @@ Check the released GPUI Kit's documentation and use the local all-feature
 rustdoc run to verify that charts, icons and the application test harness
 are present where documented.
 
+For Intel macOS, cross-build with `--target x86_64-apple-darwin` on the
+Apple silicon Mac mini and run the resulting binary on an Intel guest.
+Use the physical mini for Metal timing and macOS image comparisons.
+
 Run the tests on Linux, macOS and Windows from the same release commit.
 Use the [React reference captures](../reference/README.md) and the
 [approved images bundle](approved-images.md). On Windows, use a signed-in

@@ -323,6 +323,16 @@ from a service or SSH session, the test can report ignored captures.
 Run [in-parts.ps1](../tools/approved-images/in-parts.ps1) on the desktop.
 For a remote run, see [on-desktop.ps1](../tools/approved-images/on-desktop.ps1).
 
+For a separate build host, compile the approved test there with
+`cargo test --locked -p fluent-gallery --test approved --no-run`.
+Bundle the executable, its runtime dependencies, reference data and
+both PowerShell scripts. Preserve the workspace directory layout.
+Pass `-Prebuilt` with the executable path to either script on the signed-in
+desktop. Set `FLUENT_REFERENCE_DIR` and `FLUENT_APPROVED_IMAGES_DIR` to
+absolute paths in the bundle. The scripts return the result in the
+foreground. For a prebuilt reference test, also set
+`FLUENT_KNOWN_DIFFERENCES_DIR` to the bundled `apps/gallery/tests/known-differences`.
+
 ## Another machine
 
 Compare the current environment with the platform's `environment.txt`
