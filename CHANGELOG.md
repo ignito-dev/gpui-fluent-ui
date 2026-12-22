@@ -39,6 +39,12 @@
 - `MenuList::with_max_width` lets a menu grow past Fluent's 300px, so long
   commands can stay on one line. The menu stays inside the window, and its
   submenus have the same maximum unless they set their own.
+- Dock dividers are as wide as other thin borders at display scales such as
+  110%, 115%, 130% and 135%. There they could be a pixel too wide, or missing.
+- A dock can have its own size tier. `DockSkin` is `Sizable`, and
+  `DockSkin::size` and `DockSkin::set_size` read and change it on a dock that is
+  on screen. Without one the tab strips and the drag preview follow
+  `control_size`, as before.
 
 ## 0.2.0-alpha (2026-12-20)
 

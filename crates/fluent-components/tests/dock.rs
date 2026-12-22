@@ -13,11 +13,12 @@ use std::rc::Rc;
 
 use common::{announced, bounds_of, mount, on, painted_boxes, painted_boxes_within};
 use fluent_components::dock::{
-    self, DockArea, DockEvent, DockLayout, DockPanel, DockPlacement, Panel, PanelEvent, part,
+    self, DockArea, DockEvent, DockLayout, DockPanel, DockPlacement, DockSkin, Panel, PanelEvent,
+    part,
 };
 use fluent_components::{
-    Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Tree, TreeItem,
-    TreeState, documenttabs, menu, tooltip,
+    Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Sizable as _, Tree,
+    TreeItem, TreeState, change_control_size, documenttabs, menu, tooltip,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use fluent_tokens::BrandRamp;
@@ -1466,8 +1467,6 @@ fn selected_panel_tab_aligns_with_its_neighbor_at_every_scale(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppContext) {
-    use fluent_components::{FluentSize, change_control_size};
-
     let stage = Stage::open(cx);
     let [alpha, beta, gamma] = stage.pages(cx, ["Alpha", "Beta", "Gamma"]);
     two_groups(&stage, cx, &[&alpha, &beta], &[&gamma], px(360.));
@@ -2404,4 +2403,828 @@ fn a_side_docks_edge_is_the_seam_and_follows_the_pointer_in_both_directions(
         stage.drag(cx, from, to);
         assert_eq!(stage.bounds(cx, content("Left")).right(), to.x);
     }
+}
+
+/// One divider of [`stage_with_every_divider`], by its place among them.
+struct Divider {
+    name: &'static str,
+    index: usize,
+    /// Between columns, not rows.
+    vertical: bool,
+    /// The seam is on the line's right, not on its left or top.
+    far: bool,
+}
+
+/// An area with a divider of each kind, at `scale`: the edges of three docks
+/// and a split along each axis. The left dock's line starts `start` into the
+/// area, and the others move with it.
+fn stage_with_every_divider(
+    cx: &mut TestAppContext,
+    direction: LayoutDirection,
+    start: Pixels,
+    scale: f32,
+) -> (Stage, [Divider; 5]) {
+    let stage = Stage::open(cx);
+    cx.update(|cx| direction.set_global(cx));
+    let [left, right, bottom, first, second, third] =
+        stage.pages(cx, ["Left", "Right", "Bottom", "First", "Second", "Third"]);
+    let left_width = start + px(1.);
+    let across = px(220.) - start;
+    stage.area(cx, |area, window, cx| {
+        let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+            DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+        };
+        let rows = DockLayout::v_split()
+            .child(tabs(&second, cx), Some(start + px(20.)))
+            .child(tabs(&third, cx), None);
+        let columns = DockLayout::h_split()
+            .child(tabs(&first, cx), Some(px(199.)))
+            .child(rows, None);
+        area.set_center(columns, window, cx);
+        for (placement, page, size) in [
+            (DockPlacement::Left, &left, left_width),
+            (DockPlacement::Right, &right, across),
+            (DockPlacement::Bottom, &bottom, across),
+        ] {
+            area.set_dock(placement, tabs(page, cx), window, cx);
+            area.set_dock_size(placement, size, window, cx);
+        }
+    });
+    on(cx, stage.window, |window, _| window.set_scale_factor(scale));
+    stage.settle(cx);
+
+    let rtl = direction.is_rtl();
+    let (left_line, right_line, columns) = if rtl {
+        (AREA.width - left_width, across - px(1.), across)
+    } else {
+        (start, AREA.width - across, left_width)
+    };
+    let origin = stage.bounds(cx, "stage").origin;
+    let dividers = on(cx, stage.window, |window, _| {
+        let found = window.find_all(part::DIVIDER);
+        assert_eq!(found.len(), 5);
+        [
+            ("left dock", left_line, true, !rtl),
+            ("right dock", right_line, true, rtl),
+            ("bottom dock", AREA.height - across, false, false),
+            ("columns", columns + px(199.), true, false),
+            ("rows", start + px(20.), false, false),
+        ]
+        .map(|(name, at, vertical, far)| Divider {
+            name,
+            index: found
+                .iter()
+                .position(|divider| {
+                    let bounds = divider.bounds();
+                    let is_vertical = bounds.size.width < bounds.size.height;
+                    let from = if vertical {
+                        bounds.left() - origin.x
+                    } else {
+                        bounds.top() - origin.y
+                    };
+                    is_vertical == vertical && (from - at).abs() < px(2.)
+                })
+                .unwrap_or_else(|| panic!("{direction:?} {scale}x: no {name} line at {at:?}")),
+            vertical,
+            far,
+        })
+    });
+    (stage, dividers)
+}
+
+/// What is wrong with the line `divider` is painted as in `color`: it should
+/// be as wide in device pixels as any thin border, and on the seam.
+fn divider_fault(window: &Window, divider: &Divider, color: gpui_kit::Hsla) -> Option<String> {
+    let scale = window.scale_factor();
+    // GPUI rounds a stroke down at a half, and never to nothing.
+    let device = |length: Pixels| (length.as_f32() * scale - 0.5).ceil();
+    let expected = device(px(1.)).max(1.);
+    let within = window.find_all(part::DIVIDER)[divider.index].bounds();
+    let lines: Vec<_> = window
+        .painted_quads()
+        .into_iter()
+        .filter(|quad| quad.background == color.into())
+        // A border is painted as its whole box, masked to the border.
+        .map(|quad| quad.bounds.intersect(&quad.content_mask.bounds))
+        .filter(|painted| {
+            painted.size.width.as_f32() > 0.
+                && painted.size.height.as_f32() > 0.
+                && painted.left().as_f32() >= device(within.left())
+                && painted.right().as_f32() <= device(within.right())
+                && painted.top().as_f32() >= device(within.top())
+                && painted.bottom().as_f32() <= device(within.bottom())
+        })
+        .collect();
+    let [line] = lines.as_slice() else {
+        return Some(format!("{} lines painted", lines.len()));
+    };
+    let (from, to, near, far, length, seam) = if divider.vertical {
+        (
+            line.left(),
+            line.right(),
+            within.left(),
+            within.right(),
+            line.size.height,
+            within.size.height,
+        )
+    } else {
+        (
+            line.top(),
+            line.bottom(),
+            within.top(),
+            within.bottom(),
+            line.size.width,
+            within.size.width,
+        )
+    };
+    let (from, to) = (from.as_f32(), to.as_f32());
+    if to - from != expected {
+        return Some(format!("{} device pixels, not {expected}", to - from));
+    }
+    let on_seam = if divider.far {
+        to == device(far)
+    } else {
+        from == device(near)
+    };
+    if !on_seam {
+        return Some(format!("{from}..{to} is off the seam"));
+    }
+    (length.as_f32() != device(seam)).then(|| "shorter than the seam".to_owned())
+}
+
+#[gpui_kit::test]
+fn dividers_are_as_wide_as_a_thin_border_at_every_scale(cx: &mut TestAppContext) {
+    let mut faults = Vec::new();
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for scale in [
+            1., 1.1, 1.15, 1.25, 1.3, 1.35, 1.5, 1.65, 1.7, 1.75, 1.9, 2., 2.25,
+        ] {
+            // At 1.5x the first starts on a device pixel and the second
+            // halfway into one.
+            for start in [px(100.), px(101.)] {
+                let (stage, dividers) = stage_with_every_divider(cx, direction, start, scale);
+                let color = cx.update(|cx| cx.fluent().colors.neutral_stroke_2);
+                on(cx, stage.window, |window, _| {
+                    for divider in &dividers {
+                        if let Some(fault) = divider_fault(window, divider, color) {
+                            let name = divider.name;
+                            faults
+                                .push(format!("{direction:?} {scale}x {start:?} {name}: {fault}"));
+                        }
+                    }
+                });
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[gpui_kit::test]
+fn a_divider_keeps_its_width_under_the_pointer_and_while_dragged(cx: &mut TestAppContext) {
+    let mut faults = Vec::new();
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let (stage, dividers) = stage_with_every_divider(cx, direction, px(110.), 1.35);
+        for appearance in THEMES {
+            cx.update(|cx| FluentTheme::change(appearance, cx));
+            stage.settle(cx);
+            let [rest, hover, held] = cx.update(|cx| {
+                let colors = &cx.fluent().colors;
+                [
+                    colors.neutral_stroke_2,
+                    colors.neutral_stroke_1_hover,
+                    colors.compound_brand_stroke,
+                ]
+            });
+            for divider in &dividers {
+                on(cx, stage.window, |window, cx| {
+                    let mut check = |window: &Window, state: &str, color| {
+                        if let Some(fault) = divider_fault(window, divider, color) {
+                            let name = divider.name;
+                            faults.push(format!(
+                                "{direction:?} {appearance:?} {name}, {state}: {fault}"
+                            ));
+                        }
+                    };
+                    let draw = |window: &mut Window, cx: &mut App| {
+                        window.render_frame(cx);
+                        window.render_frame(cx);
+                    };
+                    check(window, "at rest", rest);
+
+                    let mut at = window.find_all(part::DIVIDER)[divider.index]
+                        .bounds()
+                        .center();
+                    window.pointer_move(at, None, cx);
+                    draw(window, cx);
+                    check(window, "under the pointer", hover);
+
+                    window.pointer_down(at, MouseButton::Left, cx);
+                    draw(window, cx);
+                    check(window, "pressed", held);
+
+                    for by in [px(5.), px(1.), px(-6.)] {
+                        at = if divider.vertical {
+                            point(at.x + by, at.y)
+                        } else {
+                            point(at.x, at.y + by)
+                        };
+                        window.pointer_move(at, Some(MouseButton::Left), cx);
+                        draw(window, cx);
+                        check(window, "dragged", held);
+                    }
+                    window.pointer_up(at, MouseButton::Left, cx);
+                    window.pointer_move(point(px(1.), px(1.)), None, cx);
+                });
+                stage.settle(cx);
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[gpui_kit::test]
+fn divider_hit_areas_hover_and_drag_work_on_every_side_in_both_directions(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let (stage, dividers) = stage_with_every_divider(cx, direction, px(120.), 1.65);
+        let [rest, hover] = cx.update(|cx| {
+            let colors = &cx.fluent().colors;
+            [colors.neutral_stroke_2, colors.neutral_stroke_1_hover]
+        });
+
+        for (id, vertical, divider) in [
+            ("dock-edge-left", true, &dividers[0]),
+            ("dock-edge-right", true, &dividers[1]),
+            ("dock-edge-bottom", false, &dividers[2]),
+        ] {
+            let band = stage.bounds(cx, id);
+            let extent = if vertical {
+                band.size.width
+            } else {
+                band.size.height
+            };
+            let device = |length: Pixels| (length.as_f32() * 1.65 - 0.5).ceil();
+            assert_eq!(
+                device(extent),
+                device(px(5.)),
+                "{direction:?} {id}: 5px grab band"
+            );
+
+            // Point inside the inner grab padding (away from the 1px hairline).
+            let grab = if !vertical {
+                point(band.center().x, band.bottom() - px(1.))
+            } else if divider.far {
+                point(band.left() + px(1.), band.center().y)
+            } else {
+                point(band.right() - px(1.), band.center().y)
+            };
+            on(cx, stage.window, |window, cx| {
+                assert_eq!(
+                    divider_fault(window, divider, rest),
+                    None,
+                    "{direction:?} {id}: at rest"
+                );
+                window.pointer_move(grab, None, cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                assert_eq!(
+                    divider_fault(window, divider, hover),
+                    None,
+                    "{direction:?} {id}: hovered in grab padding"
+                );
+            });
+
+            let before = stage.bounds(cx, id);
+            let delta = if !vertical {
+                point(px(0.), px(-16.))
+            } else if divider.far {
+                point(px(16.), px(0.))
+            } else {
+                point(px(-16.), px(0.))
+            };
+            let to = point(grab.x + delta.x, grab.y + delta.y);
+            stage.drag(cx, grab, to);
+            let after = stage.bounds(cx, id);
+            let moved = if vertical {
+                (after.origin.x - before.origin.x).abs()
+            } else {
+                (after.origin.y - before.origin.y).abs()
+            };
+            let seam = if !vertical {
+                after.top()
+            } else if divider.far {
+                after.right()
+            } else {
+                after.left()
+            };
+            let target = if vertical { to.x } else { to.y };
+            assert!(
+                (seam - target).abs() <= px(1.) && moved >= px(8.),
+                "{direction:?} {id}: drag from grab padding resized (seam {seam:?}, target {target:?}, moved {moved:?})"
+            );
+            on(cx, stage.window, |window, cx| {
+                window.pointer_move(point(px(1.), px(1.)), None, cx);
+            });
+            stage.settle(cx);
+        }
+
+        // Split dividers still drag along both axes from their grab band.
+        for (panel, vertical, delta) in [
+            ("First", true, point(px(14.), px(0.))),
+            ("Second", false, point(px(0.), px(14.))),
+        ] {
+            let before = stage.bounds(cx, content(panel));
+            let grab = if vertical {
+                point(before.right() - px(2.), before.center().y)
+            } else {
+                point(before.center().x, before.bottom() - px(2.))
+            };
+            stage.drag(cx, grab, point(grab.x + delta.x, grab.y + delta.y));
+            let after = stage.bounds(cx, content(panel));
+            let grew = if vertical {
+                after.size.width - before.size.width
+            } else {
+                after.size.height - before.size.height
+            };
+            assert!(
+                grew >= px(8.),
+                "{direction:?} split {panel}: drag from grab band resized (grew {grew:?})"
+            );
+        }
+    }
+}
+
+/// A dock whose skin `configure` sets up, with one group of `pages`, and the
+/// handle an application keeps to its skin.
+fn sized_dock(
+    window: &mut Window,
+    cx: &mut App,
+    pages: &[&Entity<Page>],
+    configure: impl FnOnce(DockSkin) -> DockSkin,
+) -> (Entity<DockArea>, Rc<DockSkin>) {
+    let mut kept = None;
+    let area = cx.new(|cx| {
+        let skin = Rc::new(configure(DockSkin::new(cx.weak_entity())));
+        kept = Some(skin.clone());
+        DockArea::new("sized", Some(1), window, cx).with_renderer(skin)
+    });
+    area.update(cx, |area, cx| {
+        let mut tabs = DockLayout::tabs();
+        for page in pages {
+            tabs = tabs.panel_view(dock::panel((*page).clone()), cx);
+        }
+        area.set_center(tabs, window, cx);
+    });
+    (area, kept.expect("the area was built"))
+}
+
+/// The heights of a page's tab, of the band it is in, and of the preview that
+/// follows the pointer when the tab is dragged.
+fn tab_heights(stage: &Stage, cx: &mut TestAppContext, page: &Entity<Page>) -> [Pixels; 3] {
+    let shown = stage.bounds(cx, tab(page));
+    let band = stage.bounds(cx, content(page.read_with(cx, |page, _| page.name))).top()
+        - shown.top()
+        // The band's own stroke, under the tabs.
+        - px(1.);
+    let from = shown.center();
+    let preview = on(cx, stage.window, |window, cx| {
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        for by in [px(4.), px(8.)] {
+            let to = point(from.x + by, from.y);
+            window.pointer_move(to, Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+        }
+        assert!(cx.has_active_drag(), "a tab is being dragged");
+        let preview = window.find("dock-drag-preview").bounds().size.height;
+        window.pointer_up(from, MouseButton::Left, cx);
+        window.pointer_move(point(px(1.), px(1.)), None, cx);
+        preview
+    });
+    stage.settle(cx);
+    [shown.size.height, band, preview]
+}
+
+#[gpui_kit::test]
+fn two_docks_in_one_window_have_their_own_sizes(cx: &mut TestAppContext) {
+    type Areas = Rc<RefCell<Vec<Entity<DockArea>>>>;
+    let areas = Areas::default();
+    let window = mount(cx, WINDOW, {
+        let areas = areas.clone();
+        move |_, _| {
+            areas
+                .borrow()
+                .iter()
+                .map(|area| {
+                    div()
+                        .w(AREA.width)
+                        .h(AREA.height / 2.)
+                        .child(area.clone())
+                        .into_any_element()
+                })
+                .collect()
+        }
+    });
+    let stage = Stage {
+        window,
+        slot: Rc::default(),
+    };
+    // Two panels each: Base does not let the only panel of an area be dragged.
+    let [alpha, beta, gamma, delta] = stage.pages(cx, ["Alpha", "Beta", "Gamma", "Delta"]);
+    let (own, follows) = on(cx, window, |window, cx| {
+        let (first, own) = sized_dock(window, cx, &[&alpha, &gamma], |skin| skin.small());
+        let (second, follows) = sized_dock(window, cx, &[&beta, &delta], |skin| skin);
+        areas.borrow_mut().extend([first, second]);
+        (own, follows)
+    });
+    stage.settle(cx);
+    assert_eq!(own.size(), Some(FluentSize::Small));
+    assert_eq!(follows.size(), None);
+
+    for (scale, small, medium) in [(1., px(24.), px(32.)), (2., px(40.), px(52.))] {
+        cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(scale), cx));
+        // The application's own size reaches the dock that has none, and only
+        // that one.
+        for (tier, followed) in [(FluentSize::Medium, medium), (FluentSize::Small, small)] {
+            cx.update(|cx| {
+                change_control_size(tier, cx);
+                own.set_size(Some(FluentSize::Small), cx);
+            });
+            stage.settle(cx);
+            assert_eq!(tab_heights(&stage, cx, &alpha), [small; 3], "{scale}x");
+            assert_eq!(tab_heights(&stage, cx, &beta), [followed; 3], "{scale}x");
+
+            // Large has the height of Medium here, as in DocumentTabs.
+            cx.update(|cx| own.set_size(Some(FluentSize::Large), cx));
+            stage.settle(cx);
+            assert_eq!(tab_heights(&stage, cx, &alpha), [medium; 3], "{scale}x");
+            assert_eq!(tab_heights(&stage, cx, &beta), [followed; 3], "{scale}x");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_new_size_redraws_a_dock_that_nothing_else_changed(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [alpha, beta] = stage.pages(cx, ["Alpha", "Beta"]);
+    let (area, skin) = on(cx, stage.window, |window, cx| {
+        sized_dock(window, cx, &[&alpha], |skin| skin)
+    });
+    *stage.slot.borrow_mut() = Some(area.clone());
+    stage.settle(cx);
+    // Read without asking for a frame: the change has to bring its own.
+    let drawn = |cx: &mut TestAppContext, page: &Entity<Page>| {
+        cx.run_until_parked();
+        let shown = stage.bounds(cx, tab(page));
+        let panel = stage.bounds(cx, content(page.read_with(cx, |page, _| page.name)));
+        (shown.size.height, panel.top() - shown.top())
+    };
+    let small = (px(24.), px(25.));
+    let medium = (px(32.), px(33.));
+    assert_eq!(drawn(cx, &alpha), medium);
+
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    assert_eq!(skin.size(), Some(FluentSize::Small));
+    assert_eq!(drawn(cx, &alpha), small);
+
+    // From code that is updating the area itself.
+    cx.update(|cx| area.update(cx, |_, cx| skin.set_size(Some(FluentSize::Medium), cx)));
+    assert_eq!(drawn(cx, &alpha), medium);
+
+    // No size follows the application's again.
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    assert_eq!(drawn(cx, &alpha), medium);
+    cx.update(|cx| skin.set_size(None, cx));
+    assert_eq!(skin.size(), None);
+    assert_eq!(drawn(cx, &alpha), small);
+
+    // A group made later has the dock's size too.
+    cx.update(|cx| skin.set_size(Some(FluentSize::Medium), cx));
+    on(cx, stage.window, |window, cx| {
+        area.update(cx, |area, cx| {
+            let tabs = DockLayout::tabs().panel_view(dock::panel(beta.clone()), cx);
+            area.set_center(tabs, window, cx);
+        });
+    });
+    stage.settle(cx);
+    assert_eq!(drawn(cx, &beta), medium);
+}
+
+#[gpui_kit::test]
+fn a_size_set_after_the_dock_is_gone_does_nothing(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [alpha] = stage.pages(cx, ["Alpha"]);
+    let (area, skin) = on(cx, stage.window, |window, cx| {
+        sized_dock(window, cx, &[&alpha], |skin| skin)
+    });
+    *stage.slot.borrow_mut() = Some(area.clone());
+    stage.settle(cx);
+
+    let gone = area.downgrade();
+    drop(area);
+    stage.slot.borrow_mut().take();
+    stage.settle(cx);
+    assert!(gone.upgrade().is_none(), "the skin does not keep its area");
+
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    stage.settle(cx);
+    assert_eq!(skin.size(), Some(FluentSize::Small));
+}
+
+#[gpui_kit::test]
+fn setting_the_same_size_does_not_notify_and_setting_during_render_works(cx: &mut TestAppContext) {
+    struct SyncPanel {
+        focus: FocusHandle,
+        skin: Rc<DockSkin>,
+        target: Rc<Cell<Option<Option<FluentSize>>>>,
+    }
+    impl Panel for SyncPanel {
+        fn panel_name(&self) -> &'static str {
+            "sync"
+        }
+    }
+    impl DockPanel for SyncPanel {
+        fn title(&self, _: &App) -> SharedString {
+            "Sync".into()
+        }
+    }
+    impl EventEmitter<PanelEvent> for SyncPanel {}
+    impl Focusable for SyncPanel {
+        fn focus_handle(&self, _: &App) -> FocusHandle {
+            self.focus.clone()
+        }
+    }
+    impl Render for SyncPanel {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            if let Some(size) = self.target.take() {
+                self.skin.set_size(size, cx);
+            }
+            div()
+                .id(content("Sync"))
+                .test_support()
+                .track_focus(&self.focus)
+                .size_full()
+        }
+    }
+
+    let desired_in_parent: Rc<Cell<Option<Option<FluentSize>>>> = Rc::default();
+    let area_slot: Rc<RefCell<Option<Entity<DockArea>>>> = Rc::default();
+    let skin_slot: Rc<RefCell<Option<Rc<DockSkin>>>> = Rc::default();
+    let window = mount(cx, WINDOW, {
+        let desired_in_parent = desired_in_parent.clone();
+        let area_slot = area_slot.clone();
+        let skin_slot = skin_slot.clone();
+        move |_, cx| {
+            if let (Some(size), Some(skin)) = (
+                desired_in_parent.get(),
+                skin_slot.borrow().as_ref().cloned(),
+            ) {
+                skin.set_size(size, cx);
+            }
+            area_slot
+                .borrow()
+                .iter()
+                .map(|area| {
+                    div()
+                        .w(AREA.width)
+                        .h(AREA.height)
+                        .child(area.clone())
+                        .into_any_element()
+                })
+                .collect()
+        }
+    });
+    let stage = Stage {
+        window,
+        slot: Rc::default(),
+    };
+    let panel_target: Rc<Cell<Option<Option<FluentSize>>>> = Rc::default();
+    let (area, skin, sync_panel) = on(cx, window, |window, cx| {
+        let mut kept = None;
+        let area = cx.new(|cx| {
+            let skin = Rc::new(DockSkin::new(cx.weak_entity()));
+            kept = Some(skin.clone());
+            DockArea::new("sync-area", Some(1), window, cx).with_renderer(skin)
+        });
+        let skin = kept.expect("the area was built");
+        let sync_panel = cx.new(|cx| SyncPanel {
+            focus: cx.focus_handle(),
+            skin: skin.clone(),
+            target: panel_target.clone(),
+        });
+        area.update(cx, |area, cx| {
+            area.set_center(
+                DockLayout::tabs().panel_view(dock::panel(sync_panel.clone()), cx),
+                window,
+                cx,
+            );
+        });
+        (area, skin, sync_panel)
+    });
+    *area_slot.borrow_mut() = Some(area.clone());
+    *skin_slot.borrow_mut() = Some(skin.clone());
+    stage.settle(cx);
+
+    let notifications = Rc::new(Cell::new(0usize));
+    let _observer = cx.update(|cx| {
+        let notifications = notifications.clone();
+        cx.observe(&area, move |_, _| {
+            notifications.set(notifications.get() + 1);
+        })
+    });
+
+    // Setting the same value (`None` -> `None`) does not notify.
+    cx.update(|cx| skin.set_size(None, cx));
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 0);
+
+    // Changing to `Small` notifies once; repeating `Small` does not.
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 1);
+    let sync_tab = (part::TAB, sync_panel.entity_id().as_u64());
+    assert_eq!(stage.bounds(cx, sync_tab).size.height, px(24.));
+
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 1);
+
+    // Setting during the parent's render takes effect on the same frame and
+    // repeating on later renders does not keep notifying.
+    desired_in_parent.set(Some(Some(FluentSize::Medium)));
+    stage.settle(cx);
+    assert_eq!(stage.bounds(cx, sync_tab).size.height, px(32.));
+    let after_parent_sync = notifications.get();
+    stage.settle(cx);
+    assert_eq!(notifications.get(), after_parent_sync);
+    desired_in_parent.set(None);
+
+    // Setting from inside a panel's render does not panic and applies cleanly.
+    panel_target.set(Some(Some(FluentSize::Small)));
+    cx.update(|cx| sync_panel.update(cx, |_, cx| cx.notify()));
+    stage.settle(cx);
+    assert_eq!(skin.size(), Some(FluentSize::Small));
+    assert_eq!(stage.bounds(cx, sync_tab).size.height, px(24.));
+}
+
+#[gpui_kit::test]
+fn a_docks_size_reaches_nested_splits_overflow_menus_and_moved_panels(cx: &mut TestAppContext) {
+    type Areas = Rc<RefCell<Vec<Entity<DockArea>>>>;
+    let areas = Areas::default();
+    let area_size = size(AREA.width, px(320.));
+    let window = mount(cx, size(AREA.width + px(40.), px(680.)), {
+        let areas = areas.clone();
+        move |_, _| {
+            areas
+                .borrow()
+                .iter()
+                .map(|area| {
+                    div()
+                        .w(area_size.width)
+                        .h(area_size.height)
+                        .child(area.clone())
+                        .into_any_element()
+                })
+                .collect()
+        }
+    });
+    let stage = Stage {
+        window,
+        slot: Rc::default(),
+    };
+    cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+
+    let [
+        left,
+        right,
+        bottom,
+        nested_top,
+        nested_bottom,
+        target_a,
+        target_b,
+    ] = stage.pages(
+        cx,
+        [
+            "Left", "Right", "Bottom", "Top", "Lower", "TargetA", "TargetB",
+        ],
+    );
+    let overflow = stage.pages(
+        cx,
+        [
+            "Budget",
+            "Photos",
+            "Trips",
+            "Collections",
+            "Spending",
+            "Reservations",
+            "Activity",
+        ],
+    );
+    let (small_area, medium_area) = on(cx, window, |window, cx| {
+        let small_area = cx.new(|cx| {
+            let skin = Rc::new(DockSkin::new(cx.weak_entity()).small());
+            DockArea::new("small-nested", Some(1), window, cx).with_renderer(skin)
+        });
+        small_area.update(cx, |area, cx| {
+            let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+                DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+            };
+            let mut crowded = DockLayout::tabs();
+            for page in &overflow {
+                crowded = crowded.panel_view(dock::panel(page.clone()), cx);
+            }
+            let nested = DockLayout::v_split()
+                .child(tabs(&nested_top, cx), Some(px(120.)))
+                .child(tabs(&nested_bottom, cx), None);
+            let center = DockLayout::h_split()
+                .child(crowded, Some(px(260.)))
+                .child(nested, None);
+            area.set_center(center, window, cx);
+            area.set_dock(DockPlacement::Left, tabs(&left, cx), window, cx);
+            area.set_dock(DockPlacement::Right, tabs(&right, cx), window, cx);
+            area.set_dock(DockPlacement::Bottom, tabs(&bottom, cx), window, cx);
+            area.set_dock_size(DockPlacement::Left, px(120.), window, cx);
+            area.set_dock_size(DockPlacement::Right, px(120.), window, cx);
+            area.set_dock_size(DockPlacement::Bottom, px(80.), window, cx);
+        });
+
+        let (medium_area, _) =
+            sized_dock(window, cx, &[&target_a, &target_b], |skin| skin.medium());
+        areas
+            .borrow_mut()
+            .extend([small_area.clone(), medium_area.clone()]);
+        (small_area, medium_area)
+    });
+    stage.settle(cx);
+
+    // Every tab strip across side docks, bottom dock, nested splits and
+    // overflowing group follows the dock's Small size (24px).
+    for page in [
+        &left,
+        &right,
+        &bottom,
+        &nested_top,
+        &nested_bottom,
+        &overflow[0],
+    ] {
+        assert_eq!(stage.bounds(cx, tab(page)).size.height, px(24.));
+    }
+    // The Maximize button stays 24px across every group.
+    let zoom_heights: Vec<_> = on(cx, window, |window, _| {
+        window
+            .find_all_by_label("Maximize")
+            .into_iter()
+            .map(|el| el.bounds().size.height)
+            .collect()
+    });
+    assert!(!zoom_heights.is_empty());
+    assert!(zoom_heights.iter().all(|&h| h == px(24.)));
+
+    // Overflow scroll buttons appear and the All tabs menu follows Small (24px rows).
+    let crowded_tab = stage.bounds(cx, tab(&overflow[0]));
+    let nested_tab = stage.bounds(cx, tab(&nested_top));
+    let all_tabs_at = on(cx, window, |window, _| {
+        assert!(window.try_find(documenttabs::part::SCROLL_END).is_some());
+        window
+            .find_all(documenttabs::part::ALL_TABS)
+            .into_iter()
+            .map(|el| el.bounds())
+            .find(|bounds| {
+                (bounds.center().y - crowded_tab.center().y).abs() < px(4.)
+                    && bounds.left() >= crowded_tab.left()
+                    && bounds.right() <= nested_tab.left()
+            })
+            .expect("crowded group's All tabs button")
+            .center()
+    });
+    on(cx, window, |window, cx| {
+        window.pointer_move(all_tabs_at, None, cx);
+        window.pointer_down(all_tabs_at, MouseButton::Left, cx);
+        window.pointer_up(all_tabs_at, MouseButton::Left, cx);
+    });
+    stage.settle(cx);
+    let menu_item_id = documenttabs::part::all_tabs_item(&key(&overflow[0]).to_string());
+    assert_eq!(stage.bounds(cx, menu_item_id.clone()).size.height, px(24.));
+    // Dismiss the All tabs menu by selecting the first tab.
+    stage.click(cx, menu_item_id);
+
+    // Moving a panel from the Small dock to the Medium dock makes it adopt the
+    // Medium dock's tab, band and drag preview heights.
+    assert_eq!(tab_heights(&stage, cx, &overflow[0]), [px(24.); 3]);
+    on(cx, window, |window, cx| {
+        small_area.update(cx, |area, cx| {
+            area.remove_panel(nested_bottom.clone(), window, cx);
+        });
+        medium_area.update(cx, |area, cx| {
+            area.add_panel_view(
+                dock::panel(nested_bottom.clone()),
+                DockPlacement::Center,
+                None,
+                window,
+                cx,
+            );
+        });
+    });
+    stage.settle(cx);
+    assert_eq!(tab_heights(&stage, cx, &nested_bottom), [px(32.); 3]);
+    assert_eq!(tab_heights(&stage, cx, &overflow[0]), [px(24.); 3]);
 }

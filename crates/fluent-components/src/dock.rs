@@ -77,7 +77,7 @@ pub use gpui_kit::base::dock::{
 };
 
 use crate::documenttabs::{DocumentTab, DocumentTabs, DocumentTabsAppearance, DocumentTabsState};
-use crate::{Button, FluentSize, Icon, MenuList, Sizable as _, Tooltip, TooltipRelationship};
+use crate::{Button, FluentSize, Icon, MenuList, Sizable, Tooltip, TooltipRelationship};
 
 /// The element ids of the dock's parts.
 ///
@@ -269,6 +269,7 @@ fn panel_selected_icon(panel: &Arc<dyn PanelView>, cx: &App) -> Option<Icon> {
 ///
 /// This is [`DockArea::new`] with the Fluent renderer installed; everything
 /// else about the area is upstream's, reached through the returned value.
+/// Build the [`DockSkin`] yourself to give the dock its own size tier.
 pub fn dock_area(
     id: impl Into<SharedString>,
     version: Option<usize>,
@@ -279,8 +280,10 @@ pub fn dock_area(
     DockArea::new(id, version, window, cx).with_renderer(Rc::new(skin))
 }
 
-/// What the skin of one area shares between its docks.
+/// What the skin of one area shares between its docks and tab groups.
 struct Shared {
+    /// The tab strips' own size tier, or `None` for the application's.
+    size: Cell<Option<FluentSize>>,
     /// The dock whose edge is being dragged, between the press and the
     /// release.
     resizing: Cell<Option<DockPlacement>>,
@@ -292,18 +295,58 @@ struct Shared {
 /// One skin serves one area, because a dock's resize is tracked between the
 /// press on its edge and a release anywhere in the window. [`dock_area`]
 /// builds both together.
+///
+/// The skin's size tier is that of the tab strips and of the tab that follows
+/// the pointer in a drag. Without one they follow
+/// [`control_size`](crate::control_size). To set one, build the skin yourself
+/// and keep a handle to it if the tier can change:
+///
+/// ```ignore
+/// let area = cx.new(|cx| {
+///     let skin = Rc::new(DockSkin::new(cx.weak_entity()).small());
+///     DockArea::new("workspace", Some(1), window, cx).with_renderer(skin)
+/// });
+/// ```
 pub struct DockSkin {
+    area: WeakEntity<DockArea>,
     shared: Rc<Shared>,
 }
 
 impl DockSkin {
     /// The skin for one [`DockArea`].
-    pub fn new(_area: WeakEntity<DockArea>) -> Self {
+    pub fn new(area: WeakEntity<DockArea>) -> Self {
         Self {
+            area,
             shared: Rc::new(Shared {
+                size: Cell::new(None),
                 resizing: Cell::new(None),
             }),
         }
+    }
+
+    /// Explicit size tier set via [`Sizable`] or [`set_size`](Self::set_size),
+    /// or `None` when the dock follows [`control_size`](crate::control_size).
+    pub fn size(&self) -> Option<FluentSize> {
+        self.shared.size.get()
+    }
+
+    /// Changes the size tier of a dock that is already on screen and redraws
+    /// it. `None` follows [`control_size`](crate::control_size) again.
+    pub fn set_size(&self, size: Option<FluentSize>, cx: &mut App) {
+        if self.shared.size.replace(size) == size {
+            return;
+        }
+        // By id, so that this also works while the area is being updated.
+        if self.area.upgrade().is_some() {
+            cx.notify(self.area.entity_id());
+        }
+    }
+}
+
+impl Sizable for DockSkin {
+    fn with_size(self, size: FluentSize) -> Self {
+        self.shared.size.set(Some(size));
+        self
     }
 }
 
@@ -384,29 +427,58 @@ impl DockAreaRenderer for DockSkin {
     }
 
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
-        Rc::new(TabGroupSkin::default())
+        Rc::new(TabGroupSkin {
+            shared: self.shared.clone(),
+            tabs: RefCell::default(),
+            zoom_focus: RefCell::default(),
+        })
     }
 }
 
-/// The painted line of a divider, filling the one-pixel box Base gives it.
+/// The painted line of a divider, on the seam side of the one-pixel box Base
+/// gives it.
+///
+/// The line is a border and not a fill of that box. The box is what is left
+/// of the handle once GPUI has rounded the handle's size and its padding to
+/// device pixels, so at 1.1x a split's is two pixels wide and a dock's one.
+/// A border is rounded by itself, like every other hairline.
 ///
 /// It is a hairline at rest, darker under the pointer, and the brand stroke
 /// while it is held, which is how a Fluent control marks the thing being
 /// manipulated.
 fn divider_line(handle: &ResizeHandleContext, cx: &App) -> AnyElement {
-    let colors = &cx.fluent().colors;
+    let theme = cx.fluent();
+    let colors = &theme.colors;
     let color = match handle.state() {
         ResizeHandleState::Idle => colors.neutral_stroke_2,
         ResizeHandleState::Hovered => colors.neutral_stroke_1_hover,
         ResizeHandleState::Pressed | ResizeHandleState::Dragging => colors.compound_brand_stroke,
     };
-    div()
+    let width = theme.stroke.thin;
+    let line = div()
         .id(part::DIVIDER)
         .test_support()
         .flex_none()
-        .size_full()
-        .bg(color)
-        .into_any_element()
+        .border_color(color);
+    // The edges are physical. A trailing-edge handle hugs the dock's far edge,
+    // which is clipped to the dock's frame; anchoring it directly to that edge
+    // keeps the full border inside the frame when Base's content box rounds
+    // narrower than the stroke (such as at 1.65x, 1.7x and 1.9x). A split's
+    // handle names no edge: its line starts where the second slot does.
+    match (handle.axis(), handle.edge()) {
+        (Axis::Horizontal, Some(HandleEdge::Trailing)) => {
+            line.absolute().top_0().bottom_0().right_0().border_r(width)
+        }
+        (Axis::Horizontal, _) => line.size_full().border_l(width),
+        (Axis::Vertical, Some(HandleEdge::Trailing)) => line
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .border_b(width),
+        (Axis::Vertical, _) => line.size_full().border_t(width),
+    }
+    .into_any_element()
 }
 
 /// What a dock's edge drags. It draws nothing: the edge is the affordance.
@@ -510,9 +582,9 @@ fn tab_value(id: PanelId) -> SharedString {
 }
 
 /// Fluent's appearance for one tab group. Base builds one per group, so what
-/// it holds is that group's own.
-#[derive(Default)]
+/// it holds is that group's own, besides what the area shares.
 struct TabGroupSkin {
+    shared: Rc<Shared>,
     tabs: RefCell<Option<Entity<DocumentTabsState>>>,
     /// The zoom button's focus handle. Base draws a zoomed group under the
     /// area and not under its split, where a handle the button kept under
@@ -605,6 +677,7 @@ impl TabGroupRenderer for TabGroupSkin {
             .min_w_0()
             .accessibility_label("Panel tabs")
             .all_tabs_menu(true)
+            .when_some(self.shared.size.get(), |strip, size| strip.with_size(size))
             .tabs(tabs)
             .when_some(shown.filter(|_| !collapsed), |strip, id| {
                 strip.selected_value(tab_value(id))
@@ -664,6 +737,7 @@ impl TabGroupRenderer for TabGroupSkin {
             .tab_interaction({
                 let group = group.clone();
                 let visible = visible.clone();
+                let shared = self.shared.clone();
                 let drags: Rc<[_]> = visible
                     .iter()
                     .map(|(ix, _, _)| {
@@ -684,10 +758,12 @@ impl TabGroupRenderer for TabGroupSkin {
                     tab.when_some(drag.clone(), |tab, drag| {
                         let title = title.clone();
                         let icon = icon.clone();
+                        let shared = shared.clone();
                         tab.on_drag(drag, move |drag, offset, _, cx| {
                             cx.stop_propagation();
                             drag.set_drag_offset(offset);
                             cx.new(|_| DragPreview {
+                                shared: shared.clone(),
                                 title: title.clone(),
                                 icon: icon.clone(),
                             })
@@ -914,13 +990,14 @@ impl TabGroupRenderer for TabGroupSkin {
 
 /// What follows the pointer while a tab is dragged: the tab, lifted.
 struct DragPreview {
+    shared: Rc<Shared>,
     title: SharedString,
     icon: Option<Icon>,
 }
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = crate::size::resolve_control_size(None, cx);
+        let size = crate::size::resolve_control_size(self.shared.size.get(), cx);
         let theme = cx.fluent();
         let colors = &theme.colors;
         let height = crate::documenttabs::tab_height(size, theme);
