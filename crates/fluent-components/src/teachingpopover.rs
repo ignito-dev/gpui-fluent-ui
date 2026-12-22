@@ -29,6 +29,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key::{self, SurfaceKind};
 use crate::button::{Facet, Metrics, Palette, label_weight};
 use crate::focus::{inner_focus_ring, is_focus_visible, outline, snapped_stroke};
 use crate::paint::border_on;
@@ -725,6 +726,10 @@ impl RenderOnce for TeachingPopover {
                         this.role(Role::Group).aria_label(label)
                     })
                     .test_support()
+                    .child(access_key::surface(
+                        &focus_handle,
+                        SurfaceKind::trapping(trap_focus),
+                    ))
                     .flex()
                     .flex_col()
                     .min_w(MIN_WIDTH)

@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key::{self, SurfaceKind};
 use crate::paint::border_on;
 use crate::raster::{paint_svg, svg_fill};
 use crate::{FluentSize, Sizable};
@@ -861,6 +862,10 @@ impl RenderOnce for Popover {
                         this.role(Role::Group).aria_label(label)
                     })
                     .test_support()
+                    .child(access_key::surface(
+                        &focus_handle,
+                        SurfaceKind::trapping(trap_focus),
+                    ))
                     .p(style.padding)
                     .rounded(style.shape.radius)
                     .border(style.shape.stroke_width)

@@ -16,8 +16,8 @@ use common::{SMALL_WINDOW, announced, announced_node, bounds_of, mount, on, pain
 use fluent_components::menu::part as menu_part;
 use fluent_components::menubar::part;
 use fluent_components::{
-    Button, FluentSize, MenuBar, MenuBarMenu, MenuItem, MenuList, Sizable as _, TitleBar,
-    change_control_size,
+    Button, Drawer, DrawerModalType, FluentSize, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList,
+    Popover, Sizable as _, TitleBar, change_control_size,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::TestSupportExt as _;
@@ -465,6 +465,62 @@ fn alt_and_an_access_key_open_that_menu_from_anywhere(cx: &mut TestAppContext) {
         assert_eq!(open_menu(window), None);
         assert!(is_focused(window, "document"));
     });
+}
+
+// The bar cannot be entered while something modal covers it, nor from a menu
+// or a popover that has the keyboard to itself.
+#[gpui_kit::test]
+fn the_windows_keys_do_not_reach_a_bar_that_is_covered(cx: &mut TestAppContext) {
+    for case in ["drawer", "alert drawer", "popover", "context menu"] {
+        set_os(cx, OperatingSystem::Linux);
+        let log: Log = Rc::default();
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            let over = match case {
+                "popover" => Popover::new("over")
+                    .trigger(Button::new("open").label("Open"))
+                    .trap_focus(true)
+                    .child(Button::new("inside").label("Inside"))
+                    .into_any_element(),
+                "context menu" => Menu::new("over")
+                    .trigger(Button::new("open").label("Open"))
+                    .item(MenuItem::new("inside", "Inside"))
+                    .into_any_element(),
+                drawer => Drawer::new("over")
+                    .with_modal_type(match drawer {
+                        "drawer" => DrawerModalType::Modal,
+                        _ => DrawerModalType::Alert,
+                    })
+                    .open(true)
+                    .title("Settings")
+                    .child(Button::new("inside").label("Inside"))
+                    .into_any_element(),
+            };
+            vec![
+                MenuBar::new("bar").menus(menus(&log)).into_any_element(),
+                over,
+            ]
+        });
+        cx.update(|cx| cx.set_reduce_motion(true));
+        common::activate(cx, window);
+        on(cx, window, |window, cx| {
+            if window.try_find("inside").is_none() {
+                window.click("open", cx);
+            }
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            assert!(window.try_find("inside").is_some(), "{case}");
+            key(window, "alt-f", cx);
+            assert!(window.try_find("new").is_none(), "{case}");
+            assert!(window.try_find("inside").is_some(), "{case}");
+            if case.contains("drawer") {
+                key(window, "f10", cx);
+                assert!(!is_focused(window, "file"), "{case}");
+                tap_alt(window, cx);
+                assert!(!is_focused(window, "file"), "{case}");
+            }
+        });
+    }
 }
 
 #[gpui_kit::test]

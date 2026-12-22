@@ -3527,6 +3527,22 @@ pub(crate) fn collect_unmount_fallbacks(
     PopupFocusStack::collect_unmount_fallbacks(window, entry_id, cx)
 }
 
+/// Whether focus is in an open menu, or another popup that keeps the
+/// keyboard to itself.
+pub(crate) fn is_focus_in_popup(window: &Window, cx: &App) -> bool {
+    let window_id = window.window_handle().window_id();
+    let entries = cx
+        .try_global::<PopupFocusStack>()
+        .and_then(|stack| stack.windows.get(&window_id));
+    entries
+        .zip(window.focused(cx))
+        .is_some_and(|(entries, focus)| {
+            entries
+                .iter()
+                .any(|entry| entry.is_open_live(cx) && (entry.owns)(&focus, window, cx))
+        })
+}
+
 type PopupHitTest = Box<dyn Fn(Point<Pixels>, &Window, &App) -> bool>;
 type PopupOpenCheck = Box<dyn Fn(&App) -> bool>;
 type PopupDismiss = Rc<dyn Fn(&mut Window, &mut App)>;

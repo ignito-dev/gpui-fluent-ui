@@ -30,8 +30,8 @@ use gpui_kit::base::{
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, Hitbox, HitboxBehavior, InputPreference,
     InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, Keystroke, MouseButton,
-    OperatingSystem, ParentElement as _, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window, canvas, div,
+    ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Subscription, WeakEntity, Window, canvas, div,
     prelude::FluentBuilder as _, transparent_black,
 };
 
@@ -178,7 +178,8 @@ impl MenuBarMenu {
 /// The bar is not a tab stop. Alt pressed and released alone, or F10, puts
 /// the keyboard in it: the first menu's name takes focus and every access
 /// key is underlined. Alt and a menu's access key open that menu from
-/// anywhere in the window, unless the application binds the keystroke.
+/// anywhere in the window, unless the application binds the keystroke or a
+/// control on the page has the same access key, which comes first.
 /// With a name focused, Left and Right move between the menus round the
 /// ends, Home and End go to the first and the last, Down, Enter and Space
 /// open the menu, its access key opens it, and Escape, Alt or F10 leave the
@@ -349,8 +350,10 @@ struct BarState {
     /// closes the open menu without stopping the press from reaching the bar
     /// or its parent.
     bar_hitbox: HitboxSlot,
-    /// The window's keystrokes, watched for Alt, F10 and Alt+letter.
+    /// The window's keystrokes, watched for Alt and F10.
     _keys: Subscription,
+    /// The bar's place among the window's access keys.
+    _letters: Rc<dyn crate::access_key::Bar>,
 }
 
 impl BarState {
@@ -380,6 +383,15 @@ impl BarState {
         self.slots
             .iter()
             .any(|slot| slot.scope.contains_focused(window, cx))
+    }
+
+    /// A focus of the bar's that is always in the tree, to tell where the bar
+    /// is drawn.
+    fn scope(&self) -> Option<&FocusHandle> {
+        if self.collapsed {
+            return Some(&self.collapsed_handles.1);
+        }
+        self.slots.first().map(|slot| &slot.scope)
     }
 
     /// The focus the keyboard is given for the menu at `index`.
@@ -552,9 +564,19 @@ impl Bar {
         self.enter(next, true, keyboard, window, cx);
     }
 
+    /// Whether the window's keys are the bar's: nothing modal covers it.
+    fn has_window_keys(&self, window: &Window, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        state.window_keys
+            && !crate::dialog::is_layer_blocked_by_modal(state.owner_layer, window, cx)
+            && !state.scope().is_some_and(|scope| {
+                crate::focus_validation::is_behind_modal_drawer(scope, window, cx)
+            })
+    }
+
     /// Answers a keystroke anywhere in the window that no binding took: Alt
-    /// alone or F10 enter or leave the bar, Alt and an access key open that
-    /// menu.
+    /// alone or F10 enter or leave the bar. Alt and an access key open that
+    /// menu, which the window's Fluent surface sees to where there is one.
     fn window_key(
         &self,
         keystroke: &Keystroke,
@@ -562,15 +584,13 @@ impl Bar {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let state = self.state.read(cx);
-        if !state.window_keys
-            || crate::dialog::is_layer_blocked_by_modal(state.owner_layer, window, cx)
-        {
-            return;
-        }
         let modifiers = keystroke.modifiers;
         let lone = !modifiers.modified() && !modifiers.function;
         if lone && (keystroke.key == "alt" || keystroke.key == "f10") {
+            if !self.has_window_keys(window, cx) {
+                return;
+            }
+            let state = self.state.read(cx);
             if state.is_active() {
                 self.leave(window, cx);
             } else if state.collapsed {
@@ -579,26 +599,22 @@ impl Bar {
             } else if let Some(first) = state.first(true) {
                 self.enter(first, false, true, window, cx);
             }
-            return;
-        }
-        // Alt and a character, but not Ctrl+Alt, which is AltGr on European
-        // layouts, nor a keystroke a text field takes as a character. On
-        // macOS, Option is a typing key.
-        if cx.platform_info().os == OperatingSystem::Mac
-            || !modifiers.alt
-            || modifiers.control
-            || modifiers.platform
-            || modifiers.function
-            || preference == InputPreference::CharacterInput
+        } else if !crate::access_key::is_answered(window, cx)
+            && let Some(typed) = crate::access_key::typed(keystroke, preference, cx)
         {
-            return;
+            self.open_by_key(typed, window, cx);
         }
-        let mut chars = keystroke.key.chars();
-        let (Some(typed), None) = (chars.next(), chars.next()) else {
-            return;
-        };
+    }
+
+    /// Opens the menu with the access key `typed` from anywhere in the
+    /// window. Returns whether there is one.
+    fn open_by_key(&self, typed: char, window: &mut Window, cx: &mut App) -> bool {
+        if !self.has_window_keys(window, cx) {
+            return false;
+        }
+        let state = self.state.read(cx);
         let Some(index) = state.by_access_key(typed) else {
-            return;
+            return false;
         };
         if state.collapsed {
             if state.open.is_some() {
@@ -626,6 +642,31 @@ impl Bar {
         } else {
             self.enter(index, true, true, window, cx);
         }
+        true
+    }
+}
+
+/// A bar as the window's access keys see it.
+struct Letters(WeakEntity<BarState>);
+
+impl Letters {
+    fn bar(&self) -> Option<Bar> {
+        self.0.upgrade().map(|state| Bar { state })
+    }
+}
+
+impl crate::access_key::Bar for Letters {
+    fn menu_with_focus(&self, window: &Window, cx: &App) -> Option<bool> {
+        let bar = self.bar()?;
+        let state = bar.state.read(cx);
+        state
+            .holds_focus(window, cx)
+            .then_some(state.open.is_some())
+    }
+
+    fn open(&self, typed: char, window: &mut Window, cx: &mut App) -> bool {
+        self.bar()
+            .is_some_and(|bar| bar.open_by_key(typed, window, cx))
     }
 }
 
@@ -637,6 +678,8 @@ impl RenderOnce for MenuBar {
             // The application's: the bar's own `Context` would hold the state
             // while the keystroke is answered, and answering updates it.
             let app: &mut App = cx;
+            let letters: Rc<dyn crate::access_key::Bar> = Rc::new(Letters(this.clone()));
+            crate::access_key::add_bar(&letters, window, app);
             let keys = app.observe_keystrokes(move |event, window, cx| {
                 if window.window_handle().window_id() != window_id || event.action.is_some() {
                     return;
@@ -659,6 +702,7 @@ impl RenderOnce for MenuBar {
                 title_hitboxes: Rc::default(),
                 bar_hitbox: Rc::default(),
                 _keys: keys,
+                _letters: letters,
             }
         });
         let bar = Bar {
@@ -970,7 +1014,10 @@ fn top_level(
         }
     };
     let focus_visible = !disabled && is_focus_visible(&slot.name, window);
-    let underline = keyboard && !disabled;
+    // Also while the window's controls show their keys: Alt with a name's key
+    // opens its menu then.
+    let shown = bar.state.read(cx).window_keys && crate::access_key::is_shown(window, cx);
+    let underline = (keyboard || shown) && !disabled;
     let pointer = Hover::of_part(ElementId::View(bar.state.entity_id()), id.clone(), window);
     // An open menu stays selected under the pointer instead of dropping back
     // to the lighter hover fill.

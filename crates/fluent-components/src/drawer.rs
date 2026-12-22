@@ -39,6 +39,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key;
 use crate::focus::{in_layer, layer_priority};
 use crate::focus_validation::{self, SurfaceGuard, SurfaceKind};
 use crate::pointer::GroupPressStyle as _;
@@ -825,7 +826,17 @@ fn drawer_paint_tracker(
             };
             let focus = paint.read(cx);
             let opener = focus.restore.as_ref().map(|saved| saved.opener.downgrade());
-            SurfaceGuard::paint(&focus.handle.clone(), kind, opener, window, cx);
+            let root = focus.handle.clone();
+            SurfaceGuard::paint(&root, kind, opener, window, cx);
+            // An inline drawer is part of the page.
+            if overlay {
+                let kind = if modal && takes_focus {
+                    access_key::SurfaceKind::Modal
+                } else {
+                    access_key::SurfaceKind::Open
+                };
+                access_key::paint_surface(&root, kind, window, cx);
+            }
             if !crate::menu::has_fluent_root(window, cx) {
                 focus_validation::on_focus_validation_paint(window, cx);
             }

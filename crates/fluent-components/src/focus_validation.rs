@@ -193,6 +193,12 @@ fn modal_drawer(window: &Window, cx: &App) -> Option<Rc<SurfaceGuard>> {
     })
 }
 
+/// Whether an open modal drawer covers `handle`.
+pub(crate) fn is_behind_modal_drawer(handle: &FocusHandle, window: &Window, cx: &App) -> bool {
+    modal_drawer(window, cx)
+        .is_some_and(|drawer| drawer.root != *handle && !drawer.root.contains(handle, window))
+}
+
 /// Observe only unhandled navigation in this window, after GPUI has
 /// offered the event to the focused control and its ancestors.
 pub(crate) fn observe_navigation(window: &Window, cx: &mut App) -> gpui_kit::Subscription {

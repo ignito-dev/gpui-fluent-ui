@@ -45,6 +45,7 @@ pub(crate) struct FluentSurface {
     #[cfg(feature = "dialog")]
     _keys: Subscription,
     tab_focus: crate::layout::TabFocus,
+    access_keys: crate::access_key::AccessKeyListeners,
 }
 
 /// Where a new window is in making room for its own shadow.
@@ -93,6 +94,8 @@ impl FluentSurface {
         });
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
             this.tab_focus.clear(window, cx);
+            // Also when the window stops being the active one.
+            this.access_keys.clear(window, cx);
             #[cfg(feature = "dialog")]
             crate::focus_validation::on_window_focus_lost(window, cx);
         });
@@ -100,6 +103,7 @@ impl FluentSurface {
             #[cfg(feature = "dialog")]
             _keys: crate::focus_validation::observe_navigation(window, cx),
             tab_focus: crate::layout::TabFocus::new(window, cx),
+            access_keys: crate::access_key::AccessKeyListeners::new(window, cx),
             shadow_room: ShadowRoom::default(),
             _activation: activation,
             _focus_lost: focus_lost,
@@ -207,6 +211,7 @@ impl RootPlugin for FluentSurface {
         // helpers lands on the scale rather than beside it.
         let rem = cx.fluent().font_size.base_400;
         window.set_rem_size(rem);
+        self.access_keys.prepare(window, cx);
         self.grow_for_shadow(window, cx);
         #[cfg(feature = "dialog")]
         crate::focus_validation::on_focus_validation_prepare(window, cx);
@@ -252,7 +257,10 @@ impl RootPlugin for FluentSurface {
         window: &mut Window,
         cx: &mut App,
     ) -> impl IntoElement {
-        self.tab_focus.wrap(window_frame(surface, window, cx))
+        self.tab_focus.wrap(
+            window_frame(surface, window, cx),
+            self.access_keys.keys().clone(),
+        )
     }
 }
 

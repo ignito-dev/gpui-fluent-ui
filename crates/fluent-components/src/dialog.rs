@@ -31,6 +31,7 @@ use smallvec::SmallVec;
 /// is a closed dialog; `open` and `close` change it.
 pub use gpui_kit::base::DialogHandle;
 
+use crate::access_key;
 use crate::button::ClickHandler;
 use crate::focus::{in_layer, layer_priority};
 use crate::focus_validation::{SurfaceGuard, SurfaceKind};
@@ -1772,6 +1773,12 @@ fn dialog_paint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyElement 
             {
                 entry.paint_token =
                     SurfaceGuard::paint(&entry.focus.root, SurfaceKind::Dialog, None, window, cx);
+                let kind = if entry.modal {
+                    access_key::SurfaceKind::Modal
+                } else {
+                    access_key::SurfaceKind::Open
+                };
+                access_key::paint_surface(&entry.focus.root, kind, window, cx);
             }
             if !crate::menu::has_fluent_root(window, cx) {
                 crate::focus_validation::on_focus_validation_paint(window, cx);

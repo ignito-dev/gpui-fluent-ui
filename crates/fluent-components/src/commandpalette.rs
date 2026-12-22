@@ -16,6 +16,7 @@ use gpui_kit::{
     anchored, div, point, prelude::FluentBuilder as _, px, uniform_list,
 };
 
+use crate::access_key::{self, SurfaceKind};
 use crate::dropdown::format_option_announcement;
 use crate::input::{Input, InputAppearance, InputEvent, InputState};
 use crate::keycap::chord_label;
@@ -591,7 +592,7 @@ impl RenderOnce for CommandPalette {
                 key: self.state.entity_id(),
                 element_id: ElementId::Name("command-palette-result-count".into()),
                 owner_layer,
-                focus: Some(focus_handle),
+                focus: Some(focus_handle.clone()),
                 is_open: Rc::new({
                     let weak = self.state.downgrade();
                     move |cx| weak.upgrade().is_some_and(|s| s.read(cx).open)
@@ -765,6 +766,7 @@ impl RenderOnce for CommandPalette {
                 move |_, window, cx| state.update(cx, |state, cx| state.close(window, cx))
             })
             .child(modal_dismiss)
+            .child(access_key::surface(&focus_handle, SurfaceKind::Trapping))
             .child(input)
             .child(
                 div()
