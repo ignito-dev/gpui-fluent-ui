@@ -17,7 +17,7 @@
   access keys. GPUI does not pass them on.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
-- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
+- `Keycap`, the shortcut labels and the access keys of a `MenuBar` keep `ß`
   as typed instead of writing `SS`.
 - The resize handle of a left or right dock is on its inner edge in
   right-to-left layouts. It was at the edge of the window.
