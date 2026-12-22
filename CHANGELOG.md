@@ -7,6 +7,9 @@
   scaled.
 - `FindBar` makes room for translated **Replace** and **Replace all** captions.
   One that still does not fit shows its full text in a tooltip.
+- `MenuList::with_max_width` lets a menu grow past Fluent's 300px, so long
+  commands can stay on one line. The menu stays inside the window, and its
+  submenus have the same maximum unless they set their own.
 
 ## 0.2.0-alpha (2026-12-20)
 
