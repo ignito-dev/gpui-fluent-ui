@@ -17,7 +17,7 @@ for its tab strip. The strip stays in the panel group.
 | Tab bar surface and divider | `colorNeutralBackground2`, `colorNeutralStroke2`, `strokeWidthThin` | 1px divider |
 | Panel surface | `colorNeutralBackground1` | Fills the group |
 | Maximize / Restore | Small subtle Button, small icon | 24px button, 16px icon |
-| Drag preview | `colorNeutralBackground1`, `colorNeutralStroke1`, `borderRadiusMedium`, `shadow16`; Medium: `spacingHorizontalSNudge` gap, `body_1`; Small: `spacingHorizontalXS` gap, `caption_1` | 32px tall at Medium, 24px tall at Small, max 240px wide, 4px radius (follows app-wide `control_size` with the tab strip) |
+| Drag preview | `colorNeutralBackground1`, `colorNeutralStroke1`, `borderRadiusMedium`, `shadow16`; Medium: `spacingHorizontalSNudge` gap, `body_1`; Small: `spacingHorizontalXS` gap, `caption_1` | 32px tall at Medium, 24px tall at Small, max 240px wide, 4px radius (follows app-wide `control_size` and the text scale with the tab strip) |
 
 ## Usage
 
