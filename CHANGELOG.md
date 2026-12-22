@@ -30,6 +30,8 @@
   as typed instead of writing `SS`.
 - The resize handle of a left or right dock is on its inner edge in
   right-to-left layouts. It was at the edge of the window.
+- Dock dividers are as wide as other thin borders at display scales such as
+  110%, 115%, 130% and 135%. There they could be a pixel too wide, or missing.
 
 ## 0.2.0-alpha (2026-12-20)
 

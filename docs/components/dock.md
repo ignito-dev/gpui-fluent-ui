@@ -15,6 +15,7 @@ for its tab strip. The strip stays in the panel group.
 | Dock part | Fluent token | Size |
 | --- | --- | --- |
 | Tab bar surface and divider | `colorNeutralBackground2`, `colorNeutralStroke2`, `strokeWidthThin` | 1px divider |
+| Split divider and dock edge | `colorNeutralStroke2`; `colorNeutralStroke1Hover` under the pointer, `colorCompoundBrandStroke` while held | `strokeWidthThin` |
 | Panel surface | `colorNeutralBackground1` | Fills the group |
 | Maximize / Restore | Small subtle Button, small icon | 24px button, 16px icon |
 | Drag preview | `colorNeutralBackground1`, `colorNeutralStroke1`, `borderRadiusMedium`, `shadow16`; Medium: `spacingHorizontalSNudge` gap, `body_1`; Small: `spacingHorizontalXS` gap, `caption_1` | 32px tall at Medium, 24px tall at Small, max 240px wide, 4px radius (follows app-wide `control_size` and the text scale with the tab strip) |
@@ -181,7 +182,7 @@ layout tree, the tab groups, dragging a tab onto another group or an edge,
 resizing splits and docks, zoom, and saving and loading a layout are
 upstream's. Base paints none of it; it asks a renderer for each frame, tab
 bar, divider and drop indicator. This library's `DockSkin` draws the workspace chrome from the Fluent
-theme and delegates the tab strip to DocumentTabs. A divider's 1px line, the 100px least size of a split's slot and the
+theme and delegates the tab strip to DocumentTabs. The 1px box of a divider, the 100px least size of a split's slot and the
 drop outline's box are Base's.
 
 Unlike upstream's skin, a closed bottom dock keeps no tab bar, the drop

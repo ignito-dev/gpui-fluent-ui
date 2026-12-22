@@ -388,25 +388,41 @@ impl DockAreaRenderer for DockSkin {
     }
 }
 
-/// The painted line of a divider, filling the one-pixel box Base gives it.
+/// The painted line of a divider, on the seam side of the one-pixel box Base
+/// gives it.
+///
+/// The line is a border and not a fill of that box. The box is what is left
+/// of the handle once GPUI has rounded the handle's size and its padding to
+/// device pixels, so at 1.1x a split's is two pixels wide and a dock's one.
+/// A border is rounded by itself, like every other hairline.
 ///
 /// It is a hairline at rest, darker under the pointer, and the brand stroke
 /// while it is held, which is how a Fluent control marks the thing being
 /// manipulated.
 fn divider_line(handle: &ResizeHandleContext, cx: &App) -> AnyElement {
-    let colors = &cx.fluent().colors;
+    let theme = cx.fluent();
+    let colors = &theme.colors;
     let color = match handle.state() {
         ResizeHandleState::Idle => colors.neutral_stroke_2,
         ResizeHandleState::Hovered => colors.neutral_stroke_1_hover,
         ResizeHandleState::Pressed | ResizeHandleState::Dragging => colors.compound_brand_stroke,
     };
-    div()
+    let width = theme.stroke.thin;
+    let line = div()
         .id(part::DIVIDER)
         .test_support()
         .flex_none()
         .size_full()
-        .bg(color)
-        .into_any_element()
+        .border_color(color);
+    // The edges are physical. A split's handle names none: its line starts
+    // where the second slot does.
+    match (handle.axis(), handle.edge()) {
+        (Axis::Horizontal, Some(HandleEdge::Trailing)) => line.border_r(width),
+        (Axis::Horizontal, _) => line.border_l(width),
+        (Axis::Vertical, Some(HandleEdge::Trailing)) => line.border_b(width),
+        (Axis::Vertical, _) => line.border_t(width),
+    }
+    .into_any_element()
 }
 
 /// What a dock's edge drags. It draws nothing: the edge is the affordance.

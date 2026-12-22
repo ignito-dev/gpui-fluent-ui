@@ -2366,3 +2366,238 @@ fn a_side_docks_edge_is_the_seam_and_follows_the_pointer_in_both_directions(
         assert_eq!(stage.bounds(cx, content("Left")).right(), to.x);
     }
 }
+
+/// One divider of [`stage_with_every_divider`], by its place among them.
+struct Divider {
+    name: &'static str,
+    index: usize,
+    /// Between columns, not rows.
+    vertical: bool,
+    /// The seam is on the line's right, not on its left or top.
+    far: bool,
+}
+
+/// An area with a divider of each kind, at `scale`: the edges of three docks
+/// and a split along each axis. The left dock's line starts `start` into the
+/// area, and the others move with it.
+fn stage_with_every_divider(
+    cx: &mut TestAppContext,
+    direction: LayoutDirection,
+    start: Pixels,
+    scale: f32,
+) -> (Stage, [Divider; 5]) {
+    let stage = Stage::open(cx);
+    cx.update(|cx| direction.set_global(cx));
+    let [left, right, bottom, first, second, third] =
+        stage.pages(cx, ["Left", "Right", "Bottom", "First", "Second", "Third"]);
+    let left_width = start + px(1.);
+    let across = px(220.) - start;
+    stage.area(cx, |area, window, cx| {
+        let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+            DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+        };
+        let rows = DockLayout::v_split()
+            .child(tabs(&second, cx), Some(start + px(20.)))
+            .child(tabs(&third, cx), None);
+        let columns = DockLayout::h_split()
+            .child(tabs(&first, cx), Some(px(199.)))
+            .child(rows, None);
+        area.set_center(columns, window, cx);
+        for (placement, page, size) in [
+            (DockPlacement::Left, &left, left_width),
+            (DockPlacement::Right, &right, across),
+            (DockPlacement::Bottom, &bottom, across),
+        ] {
+            area.set_dock(placement, tabs(page, cx), window, cx);
+            area.set_dock_size(placement, size, window, cx);
+        }
+    });
+    on(cx, stage.window, |window, _| window.set_scale_factor(scale));
+    stage.settle(cx);
+
+    let rtl = direction.is_rtl();
+    let (left_line, right_line, columns) = if rtl {
+        (AREA.width - left_width, across - px(1.), across)
+    } else {
+        (start, AREA.width - across, left_width)
+    };
+    let origin = stage.bounds(cx, "stage").origin;
+    let dividers = on(cx, stage.window, |window, _| {
+        let found = window.find_all(part::DIVIDER);
+        assert_eq!(found.len(), 5);
+        [
+            ("left dock", left_line, true, !rtl),
+            ("right dock", right_line, true, rtl),
+            ("bottom dock", AREA.height - across, false, false),
+            ("columns", columns + px(199.), true, false),
+            ("rows", start + px(20.), false, false),
+        ]
+        .map(|(name, at, vertical, far)| Divider {
+            name,
+            index: found
+                .iter()
+                .position(|divider| {
+                    let bounds = divider.bounds();
+                    let is_vertical = bounds.size.width < bounds.size.height;
+                    let from = if vertical {
+                        bounds.left() - origin.x
+                    } else {
+                        bounds.top() - origin.y
+                    };
+                    is_vertical == vertical && (from - at).abs() < px(2.)
+                })
+                .unwrap_or_else(|| panic!("{direction:?} {scale}x: no {name} line at {at:?}")),
+            vertical,
+            far,
+        })
+    });
+    (stage, dividers)
+}
+
+/// What is wrong with the line `divider` is painted as in `color`: it should
+/// be as wide in device pixels as any thin border, and on the seam.
+fn divider_fault(window: &Window, divider: &Divider, color: gpui_kit::Hsla) -> Option<String> {
+    let scale = window.scale_factor();
+    // GPUI rounds a stroke down at a half, and never to nothing.
+    let device = |length: Pixels| (length.as_f32() * scale - 0.5).ceil();
+    let expected = device(px(1.)).max(1.);
+    let within = window.find_all(part::DIVIDER)[divider.index].bounds();
+    let lines: Vec<_> = window
+        .painted_quads()
+        .into_iter()
+        .filter(|quad| quad.background == color.into())
+        // A border is painted as its whole box, masked to the border.
+        .map(|quad| quad.bounds.intersect(&quad.content_mask.bounds))
+        .filter(|painted| {
+            painted.size.width.as_f32() > 0.
+                && painted.size.height.as_f32() > 0.
+                && painted.left().as_f32() >= device(within.left())
+                && painted.right().as_f32() <= device(within.right())
+                && painted.top().as_f32() >= device(within.top())
+                && painted.bottom().as_f32() <= device(within.bottom())
+        })
+        .collect();
+    let [line] = lines.as_slice() else {
+        return Some(format!("{} lines painted", lines.len()));
+    };
+    let (from, to, near, far, length, seam) = if divider.vertical {
+        (
+            line.left(),
+            line.right(),
+            within.left(),
+            within.right(),
+            line.size.height,
+            within.size.height,
+        )
+    } else {
+        (
+            line.top(),
+            line.bottom(),
+            within.top(),
+            within.bottom(),
+            line.size.width,
+            within.size.width,
+        )
+    };
+    let (from, to) = (from.as_f32(), to.as_f32());
+    if to - from != expected {
+        return Some(format!("{} device pixels, not {expected}", to - from));
+    }
+    let on_seam = if divider.far {
+        to == device(far)
+    } else {
+        from == device(near)
+    };
+    if !on_seam {
+        return Some(format!("{from}..{to} is off the seam"));
+    }
+    (length.as_f32() != device(seam)).then(|| "shorter than the seam".to_owned())
+}
+
+#[gpui_kit::test]
+fn dividers_are_as_wide_as_a_thin_border_at_every_scale(cx: &mut TestAppContext) {
+    let mut faults = Vec::new();
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for scale in [1., 1.1, 1.15, 1.25, 1.3, 1.35, 1.5, 1.75, 2., 2.25] {
+            // At 1.5x the first starts on a device pixel and the second
+            // halfway into one.
+            for start in [px(100.), px(101.)] {
+                let (stage, dividers) = stage_with_every_divider(cx, direction, start, scale);
+                let color = cx.update(|cx| cx.fluent().colors.neutral_stroke_2);
+                on(cx, stage.window, |window, _| {
+                    for divider in &dividers {
+                        if let Some(fault) = divider_fault(window, divider, color) {
+                            let name = divider.name;
+                            faults
+                                .push(format!("{direction:?} {scale}x {start:?} {name}: {fault}"));
+                        }
+                    }
+                });
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[gpui_kit::test]
+fn a_divider_keeps_its_width_under_the_pointer_and_while_dragged(cx: &mut TestAppContext) {
+    let mut faults = Vec::new();
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let (stage, dividers) = stage_with_every_divider(cx, direction, px(110.), 1.35);
+        for appearance in THEMES {
+            cx.update(|cx| FluentTheme::change(appearance, cx));
+            stage.settle(cx);
+            let [rest, hover, held] = cx.update(|cx| {
+                let colors = &cx.fluent().colors;
+                [
+                    colors.neutral_stroke_2,
+                    colors.neutral_stroke_1_hover,
+                    colors.compound_brand_stroke,
+                ]
+            });
+            for divider in &dividers {
+                on(cx, stage.window, |window, cx| {
+                    let mut check = |window: &Window, state: &str, color| {
+                        if let Some(fault) = divider_fault(window, divider, color) {
+                            let name = divider.name;
+                            faults.push(format!(
+                                "{direction:?} {appearance:?} {name}, {state}: {fault}"
+                            ));
+                        }
+                    };
+                    let draw = |window: &mut Window, cx: &mut App| {
+                        window.render_frame(cx);
+                        window.render_frame(cx);
+                    };
+                    check(window, "at rest", rest);
+
+                    let mut at = window.find_all(part::DIVIDER)[divider.index]
+                        .bounds()
+                        .center();
+                    window.pointer_move(at, None, cx);
+                    draw(window, cx);
+                    check(window, "under the pointer", hover);
+
+                    window.pointer_down(at, MouseButton::Left, cx);
+                    draw(window, cx);
+                    check(window, "pressed", held);
+
+                    for by in [px(5.), px(1.), px(-6.)] {
+                        at = if divider.vertical {
+                            point(at.x + by, at.y)
+                        } else {
+                            point(at.x, at.y + by)
+                        };
+                        window.pointer_move(at, Some(MouseButton::Left), cx);
+                        draw(window, cx);
+                        check(window, "dragged", held);
+                    }
+                    window.pointer_up(at, MouseButton::Left, cx);
+                    window.pointer_move(point(px(1.), px(1.)), None, cx);
+                });
+                stage.settle(cx);
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
