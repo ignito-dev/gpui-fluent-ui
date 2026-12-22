@@ -416,6 +416,22 @@ fn keyboard_and_pointer_reorder_a_group_without_changing_selection(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn reordering_back_to_the_start_in_rtl_keeps_the_tab_visible(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    cx.update(|cx| LayoutDirection::Rtl.set_global(cx));
+    let pages = stage.pages(cx, ["A", "B", "C", "D", "E", "F", "G", "H"]);
+    one_group(&stage, cx, &pages.iter().collect::<Vec<_>>());
+    stage.press(cx, "tab");
+    stage.press(cx, "ctrl-shift-pageup");
+    assert!(stage.bounds(cx, tab(&pages[0])).left() < stage.bounds(cx, tab(&pages[1])).left());
+    stage.press(cx, "ctrl-shift-pagedown");
+    assert_eq!(
+        stage.bounds(cx, tab(&pages[0])).right(),
+        stage.bounds(cx, documenttabs::part::LIST).right()
+    );
+}
+
+#[gpui_kit::test]
 fn a_modified_panel_supplies_its_unsaved_mark_and_context_menu(cx: &mut TestAppContext) {
     let stage = Stage::open(cx);
     let [budget, photos] = stage.pages(cx, ["Q3 budget", "Holiday photos"]);
@@ -1456,13 +1472,25 @@ fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppCo
     let [alpha, beta, gamma] = stage.pages(cx, ["Alpha", "Beta", "Gamma"]);
     two_groups(&stage, cx, &[&alpha, &beta], &[&gamma], px(360.));
 
-    for (tier, expected_height, expected_line_height) in [
-        (FluentSize::Medium, px(32.), px(20.)),
-        (FluentSize::Small, px(24.), px(16.)),
-        (FluentSize::Large, px(32.), px(20.)),
+    for (tier, scale, expected_height, expected_line_height) in [
+        (FluentSize::Medium, 1., px(32.), px(20.)),
+        (FluentSize::Small, 1., px(24.), px(16.)),
+        (FluentSize::Large, 1., px(32.), px(20.)),
+        (FluentSize::Medium, 2., px(52.), px(40.)),
+        (FluentSize::Small, 2., px(40.), px(32.)),
     ] {
-        cx.update(|cx| change_control_size(tier, cx));
+        cx.update(|cx| {
+            change_control_size(tier, cx);
+            FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+        });
         stage.settle(cx);
+        // The panel starts under the taller tabs and the band's own stroke.
+        let shown = stage.bounds(cx, tab(&alpha));
+        assert_eq!(
+            stage.bounds(cx, content("Alpha")).top(),
+            shown.top() + expected_height + px(1.),
+            "{tier:?} at {scale}x: the tab band should be as tall as its tabs"
+        );
 
         let beta_bounds = stage.bounds(cx, tab(&beta));
         assert_eq!(
@@ -1470,7 +1498,8 @@ fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppCo
             "{tier:?}: dock tab height should match resolved control_size"
         );
 
-        let from = beta_bounds.center();
+        // At 2x the second tab is partly scrolled out of the group.
+        let from = shown.center();
         let target = stage.bounds(cx, content("Gamma"));
         let to = point(target.right() - px(20.), target.center().y);
 
@@ -1492,7 +1521,7 @@ fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppCo
 
             assert!(
                 cx.has_active_drag(),
-                "{tier:?}: dragging Beta tab should start a panel drag"
+                "{tier:?}: dragging Alpha tab should start a panel drag"
             );
             let preview = window.find("dock-drag-preview").bounds();
             let preview_title = window.find("dock-drag-preview-title").bounds();

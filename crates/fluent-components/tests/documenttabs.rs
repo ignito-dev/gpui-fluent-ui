@@ -1223,7 +1223,7 @@ fn overflow_schedules_next_frame_to_reveal_scroll_buttons(cx: &mut TestAppContex
 
     on(cx, window, |window, cx| {
         // First-frame prepaint discovered overflow and must have scheduled a
-        // next-frame callback via `request_animation_frame()`.
+        // next-frame callback to notify the view.
         let ran = window.simulate_next_frame(cx);
         assert!(
             ran > 0,
@@ -2978,4 +2978,731 @@ fn in_title_bar_connected_strip_inherits_title_bar_backdrop(cx: &mut TestAppCont
         });
     }
     cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+}
+
+// --- Text scale --------------------------------------------------------------
+
+fn scale_text(cx: &mut TestAppContext, scale: f32) {
+    cx.update(|cx| {
+        fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+    });
+}
+
+#[gpui_kit::test]
+fn tabs_grow_with_the_text_and_keep_their_glyphs(cx: &mut TestAppContext) {
+    let mut docs = default_docs();
+    docs[0].pinned = true;
+    docs[0].compact = true;
+    docs[2].modified = true;
+    docs[2].closable = false;
+    for (tier, heights, trailing) in [
+        (FluentSize::Small, [24., 32., 40., 44.], 20.),
+        (FluentSize::Medium, [32., 42., 52., 57.], 24.),
+        (FluentSize::Large, [32., 42., 52., 57.], 24.),
+    ] {
+        for appearance in [
+            DocumentTabsAppearance::Connected,
+            DocumentTabsAppearance::Underline,
+        ] {
+            let h = mount_strip(cx, SMALL_WINDOW, docs.clone(), "budget", move |s| {
+                s.with_size(tier).with_appearance(appearance)
+            });
+            let inset = match (appearance, tier) {
+                (DocumentTabsAppearance::Underline, _) => 0.,
+                (_, FluentSize::Small) => 4.,
+                _ => 8.,
+            };
+            for rtl in [false, true] {
+                set_rtl(cx, rtl);
+                for (scale, height) in [1., 1.5, 2., 2.25].into_iter().zip(heights) {
+                    scale_text(cx, scale);
+                    settle(cx, h.window);
+                    let case = format!("{tier:?} {appearance:?} rtl {rtl} at {scale}x");
+                    on(cx, h.window, |window, cx| {
+                        let strip = bounds_of(window, "strip");
+                        let tab = bounds_of(window, part::tab("budget"));
+                        assert_eq!(tab.size.height, px(height), "{case}");
+                        assert_eq!(strip.size.height, px(height + inset), "{case}");
+                        assert_eq!(tab.bottom(), strip.bottom(), "{case}");
+                        assert_eq!(bounds_of(window, part::LIST).size.height, tab.size.height);
+                        assert_eq!(
+                            bounds_of(window, part::tab("roadmap")).size,
+                            size(tab.size.height, tab.size.height),
+                            "{case}: a compact tab stays square"
+                        );
+
+                        // The title's line has room for the indicator under it.
+                        let typography = &cx.fluent().typography;
+                        let line = if tier == FluentSize::Small {
+                            typography.caption_1.line_height
+                        } else {
+                            typography.body_1.line_height
+                        };
+                        let title = window.within(part::tab("budget")).find(part::TITLE);
+                        let title = title.bounds();
+                        assert!((title.size.height - line).abs() <= px(1.), "{case}");
+                        assert!(title.top() >= tab.top() + px(3.5), "{case}: {title:?}");
+                        assert!(
+                            title.bottom() + px(2.) <= tab.bottom() - px(2.),
+                            "{case}: {title:?} touches the indicator of {tab:?}"
+                        );
+                        if appearance == DocumentTabsAppearance::Underline {
+                            let ink = bounds_of(window, part::INDICATOR);
+                            assert_eq!(ink.size.height, px(2.), "{case}");
+                            assert_eq!(ink.bottom(), tab.bottom(), "{case}");
+                        }
+
+                        // Glyphs and buttons keep their size, centred.
+                        let icon = window.within(part::tab("budget")).find(part::ICON);
+                        for (bounds, edge) in [
+                            (icon.bounds(), 16.),
+                            (bounds_of(window, part::close("budget")), trailing),
+                            (bounds_of(window, part::unsaved("photos")), trailing),
+                            (bounds_of(window, part::ALL_TABS), 24.),
+                            (
+                                bounds_of(window, part::NEW_TAB),
+                                if tier == FluentSize::Small { 24. } else { 32. },
+                            ),
+                        ] {
+                            assert_eq!(bounds.size, size(px(edge), px(edge)), "{case}");
+                            assert!(
+                                (bounds.center().y - tab.center().y).abs() <= px(1.),
+                                "{case}: {bounds:?} is not centred in {tab:?}"
+                            );
+                        }
+                    });
+                }
+            }
+            scale_text(cx, 1.);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_drag_preview_is_as_tall_as_the_tab(cx: &mut TestAppContext) {
+    for (tier, height) in [(FluentSize::Small, 40.), (FluentSize::Medium, 52.)] {
+        let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+            s.with_size(tier)
+        });
+        scale_text(cx, 2.);
+        settle(cx, h.window);
+        on(cx, h.window, |window, cx| {
+            let from = bounds_of(window, part::tab("roadmap")).center();
+            window.pointer_move(from, None, cx);
+            window.pointer_down(from, MouseButton::Left, cx);
+            window.pointer_move(from + point(px(30.), px(60.)), Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+            let border = cx.fluent().colors.neutral_stroke_1;
+            let radius = cx.fluent().radius.medium;
+            assert!(
+                painted_boxes(window).iter().any(|b| {
+                    b.border_color == border
+                        && b.has_uniform_border(px(1.))
+                        && b.has_uniform_radius(radius)
+                        && b.bounds.size.height == px(height)
+                }),
+                "{tier:?}: the lifted tab is not {height}px tall"
+            );
+            window.pointer_up(from, MouseButton::Left, cx);
+        });
+        scale_text(cx, 1.);
+    }
+}
+
+#[gpui_kit::test]
+fn a_title_bar_grows_with_the_tabs_in_it(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for (tier, tall, heights) in [
+            // At 1x the bar's own height leaves room above the tabs.
+            (FluentSize::Small, false, [32., 44.]),
+            (FluentSize::Small, true, [48., 48.]),
+            (FluentSize::Medium, true, [48., 60.]),
+        ] {
+            let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+            let win = mount(cx, SMALL_WINDOW, move |_, _| {
+                let bar = if tall {
+                    TitleBar::new().tall()
+                } else {
+                    TitleBar::new()
+                };
+                vec![
+                    div()
+                        .w_full()
+                        .child(
+                            bar.child(
+                                DocumentTabs::new("tb-tabs", &state)
+                                    .with_size(tier)
+                                    .in_title_bar()
+                                    .tab(DocumentTab::new("a", "Doc A").icon(IconName::Document))
+                                    .tab(DocumentTab::new("b", "Doc B").icon(IconName::Document))
+                                    .selected_value("a")
+                                    .on_new_tab(|_, _, _| {}),
+                            ),
+                        )
+                        .into_any_element(),
+                    Button::new("below").label("Below").into_any_element(),
+                ]
+            });
+            set_rtl(cx, rtl);
+            // Back to 1x as well: the bar must not stay grown.
+            for (scale, height) in [(1., heights[0]), (2., heights[1]), (1., heights[0])] {
+                scale_text(cx, scale);
+                settle(cx, win);
+                let case = format!("{tier:?} tall {tall} rtl {rtl} at {scale}x");
+                on(cx, win, |window, cx| {
+                    let strip = bounds_of(window, "tb-tabs");
+                    let tab = bounds_of(window, part::tab("a"));
+                    let drag = bounds_of(window, part::DRAG_AREA);
+                    assert_eq!(strip.size.height, px(height), "{case}");
+                    assert_eq!(strip.top(), common::MARGIN, "{case}");
+                    assert_eq!(tab.bottom(), strip.bottom(), "{case}");
+                    let inset = if tier == FluentSize::Small { 4. } else { 8. };
+                    assert!(tab.top() - strip.top() >= px(inset), "{case}");
+                    assert_eq!(drag.top() - strip.top(), px(inset), "{case}");
+                    assert_eq!(drag.bottom(), strip.bottom(), "{case}");
+                    assert!(drag.size.width >= px(40.), "{case}");
+                    assert_eq!(
+                        bounds_of(window, "below").top(),
+                        strip.bottom() + px(12.),
+                        "{case}: what is under the bar must move with it"
+                    );
+                    assert_eq!(TitleBar::content_bounds(window).top(), px(height), "{case}");
+                    assert!(!press_goes_on(window, MouseButton::Left, tab.center(), cx));
+                    assert!(press_goes_on(
+                        window,
+                        MouseButton::Left,
+                        point(drag.center().x, drag.bottom() - px(2.)),
+                        cx
+                    ));
+                    // Nothing left to draw once the bar has its height.
+                    window.render_frame(cx);
+                    window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx);
+                    assert_eq!(window.simulate_next_frame(cx), 0, "{case}");
+                });
+            }
+        }
+    }
+}
+
+// --- Keeping the selected tab in view ----------------------------------------
+
+/// A strip in a box whose width, tabs and selection a test can change.
+struct Boxed {
+    window: AnyWindowHandle,
+    width: Rc<Cell<Pixels>>,
+    docs: Rc<RefCell<Vec<Doc>>>,
+    active: Rc<RefCell<SharedString>>,
+    state: Entity<DocumentTabsState>,
+}
+
+fn mount_boxed(
+    cx: &mut TestAppContext,
+    width: Pixels,
+    docs: Vec<Doc>,
+    active: &str,
+    configure: impl Fn(DocumentTabs) -> DocumentTabs + 'static,
+) -> Boxed {
+    let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+    let width = Rc::new(Cell::new(width));
+    let docs = Rc::new(RefCell::new(docs));
+    let active = Rc::new(RefCell::new(SharedString::from(active.to_owned())));
+    let window = mount(cx, size(px(1200.), px(300.)), {
+        let (width, docs, active) = (width.clone(), docs.clone(), active.clone());
+        let state = state.clone();
+        move |_, _| {
+            let strip = DocumentTabs::new("strip", &state)
+                .tabs(docs.borrow().iter().map(Doc::to_tab))
+                .selected_value(active.borrow().clone());
+            vec![
+                div()
+                    .w(width.get())
+                    .child(configure(strip))
+                    .into_any_element(),
+            ]
+        }
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let boxed = Boxed {
+        window,
+        width,
+        docs,
+        active,
+        state,
+    };
+    boxed.settle(cx);
+    boxed
+}
+
+impl Boxed {
+    /// Draws the frames the strip asks for, and no other, until it asks for
+    /// none.
+    fn settle(&self, cx: &mut TestAppContext) {
+        on(cx, self.window, |window, cx| {
+            window.render_frame(cx);
+            for _ in 0..8 {
+                if window.simulate_next_frame(cx) == 0 {
+                    return;
+                }
+                window.draw(cx).clear(cx);
+            }
+            panic!("the strip keeps asking for frames");
+        });
+    }
+
+    fn resize(&self, cx: &mut TestAppContext, width: f32) {
+        self.width.set(px(width));
+        self.settle(cx);
+    }
+
+    /// What a strip looks like: its scroll buttons and how wide each tab is.
+    fn look(&self, cx: &mut TestAppContext) -> (bool, Vec<Pixels>) {
+        let docs = self.docs.borrow();
+        on(cx, self.window, |window, _| {
+            (
+                window.try_find(part::SCROLL_END).is_some(),
+                docs.iter()
+                    .map(|doc| bounds_of(window, part::tab(&doc.id)).size.width)
+                    .collect(),
+            )
+        })
+    }
+}
+
+fn set_rtl(cx: &mut TestAppContext, rtl: bool) {
+    use gpui_kit::base::LayoutDirection;
+    cx.update(|cx| {
+        LayoutDirection::set_global(
+            if rtl {
+                LayoutDirection::Rtl
+            } else {
+                LayoutDirection::Ltr
+            },
+            cx,
+        )
+    });
+}
+
+const LONG: &str = "Quarterly household budget and travel expense summary for every region";
+
+/// A change to a strip that is not a new selection.
+type Change = (&'static str, fn(&Boxed, &mut TestAppContext));
+
+/// Each makes room short around the third of six tabs, or moves it.
+const CHANGES: [Change; 11] = [
+    ("the strip narrows", |strip, _| strip.width.set(px(330.))),
+    ("titles before it grow", |strip, _| {
+        for doc in &mut strip.docs.borrow_mut()[..2] {
+            doc.title = LONG.into();
+        }
+    }),
+    ("its own title grows", |strip, _| {
+        strip.docs.borrow_mut()[2].title = LONG.into();
+    }),
+    ("tabs open before it", |strip, _| {
+        for id in ["x", "y", "z"] {
+            strip
+                .docs
+                .borrow_mut()
+                .insert(0, Doc::new(id, "Invoice 1042"));
+        }
+    }),
+    ("it moves to the end", |strip, _| {
+        let doc = strip.docs.borrow_mut().remove(2);
+        strip.docs.borrow_mut().push(doc);
+    }),
+    ("it is pinned", |strip, _| {
+        strip.docs.borrow_mut()[2].pinned = true;
+    }),
+    ("icons come", |strip, _| {
+        for doc in &mut *strip.docs.borrow_mut() {
+            doc.icon = Some(IconName::Document);
+        }
+    }),
+    ("close buttons go", |strip, _| {
+        for doc in &mut *strip.docs.borrow_mut() {
+            doc.closable = false;
+        }
+    }),
+    ("a tab closes", |strip, _| {
+        strip.docs.borrow_mut().remove(1);
+    }),
+    ("density changes", |_, cx| {
+        cx.update(|cx| change_control_size(FluentSize::Small, cx))
+    }),
+    ("the text grows", |_, cx| scale_text(cx, 2.)),
+];
+
+fn six_docs() -> Vec<Doc> {
+    ["a", "b", "c", "d", "e", "f"]
+        .map(|id| Doc {
+            icon: None,
+            ..Doc::new(id, "Holiday photos")
+        })
+        .to_vec()
+}
+
+fn wheel(cx: &mut TestAppContext, window: AnyWindowHandle, delta: f32) {
+    on(cx, window, |window, cx| {
+        window.scroll(
+            part::LIST,
+            ScrollDelta::Pixels(point(px(delta), px(0.))),
+            cx,
+        );
+    });
+}
+
+fn offset(cx: &mut TestAppContext, strip: &Boxed) -> Pixels {
+    cx.update(|cx| strip.state.read(cx).scroll_handle().offset().x)
+}
+
+fn is_in_view(cx: &mut TestAppContext, strip: &Boxed, id: &str) -> bool {
+    on(cx, strip.window, |window, _| {
+        let list = bounds_of(window, part::LIST);
+        let tab = bounds_of(window, part::tab(id));
+        tab.left() >= list.left() - px(0.5) && tab.right() <= list.right() + px(0.5)
+    })
+}
+
+#[gpui_kit::test]
+fn any_change_keeps_a_visible_selection_in_view(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for appearance in [
+            DocumentTabsAppearance::Connected,
+            DocumentTabsAppearance::Underline,
+        ] {
+            // The strip starts with and without room for all its tabs.
+            for width in [470., 900.] {
+                for (name, change) in CHANGES {
+                    set_rtl(cx, rtl);
+                    let strip = mount_boxed(cx, px(width), six_docs(), "c", move |s| {
+                        s.with_appearance(appearance).on_new_tab(|_, _, _| {})
+                    });
+                    let case = format!("{appearance:?} rtl {rtl}, {width}px: {name}");
+                    assert!(is_in_view(cx, &strip, "c"), "{case}: before");
+                    change(&strip, cx);
+                    strip.settle(cx);
+                    assert!(is_in_view(cx, &strip, "c"), "{case}");
+                    // And back, which hides nothing either.
+                    scale_text(cx, 1.);
+                    cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+                    strip.settle(cx);
+                    assert!(is_in_view(cx, &strip, "c"), "{case}: after");
+                    on(cx, strip.window, |window, _| window.remove_window());
+                }
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_change_leaves_a_strip_the_user_scrolled(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        // GPUI Kit draws a frame after a wheel event. Use the handle to
+        // exercise a scroll and a layout change in the same frame too.
+        for at_once in [false, true] {
+            for (name, change) in CHANGES {
+                set_rtl(cx, rtl);
+                let strip = mount_boxed(cx, px(470.), six_docs(), "c", |s| s);
+                // Scroll "c" off the start of the list.
+                let handle = cx.update(|cx| strip.state.read(cx).scroll_handle().clone());
+                let scrolled = if rtl { px(0.) } else { -handle.max_offset().x };
+                if at_once {
+                    handle.set_offset(point(scrolled, px(0.)));
+                } else {
+                    wheel(cx, strip.window, if rtl { 1000. } else { -1000. });
+                    assert!(!is_in_view(cx, &strip, "c"));
+                }
+                change(&strip, cx);
+                strip.settle(cx);
+                let case = format!("rtl {rtl}, at once {at_once}: {name}");
+                assert_eq!(
+                    handle.offset().x,
+                    scrolled.max(-handle.max_offset().x),
+                    "{case}"
+                );
+
+                // A new selection is always shown, this one again as well.
+                for id in ["a", "c"] {
+                    *strip.active.borrow_mut() = id.into();
+                    strip.settle(cx);
+                    assert!(is_in_view(cx, &strip, id), "{case}: selecting {id}");
+                }
+                on(cx, strip.window, |window, _| window.remove_window());
+                scale_text(cx, 1.);
+                cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn scrolling_while_the_strip_settles_wins(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strip = mount_boxed(cx, px(900.), six_docs(), "a", |s| s);
+        strip.width.set(px(470.));
+        // The scroll buttons are not drawn yet in this frame.
+        on(cx, strip.window, |window, cx| window.render_frame(cx));
+        wheel(cx, strip.window, if rtl { 1000. } else { -1000. });
+        strip.settle(cx);
+        assert!(!is_in_view(cx, &strip, "a"), "rtl {rtl}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_scroll_buttons_and_the_scroll_handle_count_as_scrolling(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for by_handle in [false, true] {
+            set_rtl(cx, rtl);
+            let strip = mount_boxed(cx, px(470.), six_docs(), "a", |s| s);
+            on(cx, strip.window, |window, cx| {
+                if by_handle {
+                    let handle = strip.state.read(cx).scroll_handle().clone();
+                    if rtl {
+                        handle.set_offset(point(px(0.), px(0.)));
+                    } else {
+                        handle.scroll_to_item(5);
+                    }
+                } else {
+                    window.click(part::SCROLL_END, cx);
+                }
+            });
+            strip.settle(cx);
+            let scrolled = offset(cx, &strip);
+            assert!(!is_in_view(cx, &strip, "a"));
+            strip.docs.borrow_mut()[5].title = "Holiday photos 2".into();
+            strip.resize(cx, 460.);
+            assert_eq!(
+                offset(cx, &strip),
+                scrolled,
+                "rtl {rtl} by handle {by_handle}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn turning_the_layout_around_keeps_the_place(cx: &mut TestAppContext) {
+    set_rtl(cx, false);
+    let strip = mount_boxed(cx, px(470.), six_docs(), "c", |s| s);
+    for rtl in [true, false] {
+        set_rtl(cx, rtl);
+        strip.settle(cx);
+        assert!(is_in_view(cx, &strip, "c"), "to rtl {rtl}");
+    }
+    wheel(cx, strip.window, -1000.);
+    strip.settle(cx);
+    for rtl in [true, false] {
+        set_rtl(cx, rtl);
+        strip.settle(cx);
+        assert!(!is_in_view(cx, &strip, "c"), "to rtl {rtl}");
+        assert!(is_in_view(cx, &strip, "f"), "to rtl {rtl}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_strip_without_a_selection_stays_at_its_start(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strip = mount_boxed(cx, px(900.), six_docs(), "none", |s| s);
+        for width in [600., 470., 330.] {
+            strip.resize(cx, width);
+            assert!(is_in_view(cx, &strip, "a"), "rtl {rtl} at {width}px");
+        }
+    }
+}
+
+// --- Narrow strips -----------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_tab_fits_the_room_a_narrow_strip_has(cx: &mut TestAppContext) {
+    use DocumentTabsAppearance::{Connected, Underline};
+    let docs = vec![
+        Doc::new("first", LONG),
+        Doc::new("middle", LONG),
+        Doc::new("last", LONG),
+    ];
+    for (appearance, tier, beside, separator, least) in [
+        // Beside the list: two 24px scroll buttons with 4px each, and the
+        // strip's own 4px at both ends. The least is the padding, the icon,
+        // the close button and a gap at both sides of the title.
+        (Connected, FluentSize::Medium, 64., 1., 64.),
+        (Connected, FluentSize::Small, 64., 1., 52.),
+        (Underline, FluentSize::Medium, 60., 0., 66.),
+        (Underline, FluentSize::Small, 60., 0., 54.),
+    ] {
+        for rtl in [false, true] {
+            set_rtl(cx, rtl);
+            let strip = mount_boxed(cx, px(900.), docs.clone(), "last", move |s| {
+                s.with_size(tier).with_appearance(appearance)
+            });
+            assert_eq!(strip.look(cx), (false, vec![px(240.); 3]));
+            for room in [320., 241., 240., 239., 100., 99., 66., 65., 52., 40.] {
+                strip.resize(cx, room + beside);
+                let case = format!("{appearance:?} {tier:?} rtl {rtl}, {room}px of room");
+                on(cx, strip.window, |window, cx| {
+                    let list = bounds_of(window, part::LIST);
+                    assert_eq!(list.size.width, px(room), "{case}");
+                    for id in ["first", "middle", "last"] {
+                        *strip.active.borrow_mut() = id.into();
+                        for _ in 0..4 {
+                            window.render_frame(cx);
+                        }
+                        // A selected Medium Connected tab has a 1px border.
+                        let border = if (appearance, tier) == (Connected, FluentSize::Medium) {
+                            2.
+                        } else {
+                            0.
+                        };
+                        let expected = f32::max(least + border, f32::min(240., room - separator));
+                        let tab = bounds_of(window, part::tab(id));
+                        assert_eq!(tab.size.width, px(expected), "{case}: {id}");
+                        let icon = window.within(part::tab(id)).find(part::ICON).bounds();
+                        for part in [icon, bounds_of(window, part::close(id))] {
+                            assert!(
+                                part.left() >= tab.left() && part.right() <= tab.right(),
+                                "{case}: {part:?} leaves {tab:?}"
+                            );
+                        }
+                        if expected <= room {
+                            assert_tab_in_view(window, id);
+                        }
+                        assert_eq!(
+                            window.find(part::tab(id)).label(),
+                            Some(LONG),
+                            "{case}: a shortened title is still announced in full"
+                        );
+                    }
+                });
+                *strip.active.borrow_mut() = "last".into();
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_strip_that_was_narrow_widens_again(cx: &mut TestAppContext) {
+    let compact = Doc {
+        pinned: true,
+        compact: true,
+        ..Doc::new("pin", "Pinned")
+    };
+    for docs in [
+        vec![Doc::new("a", LONG), Doc::new("b", LONG)],
+        vec![Doc::new("a", "A"), Doc::new("b", "B"), Doc::new("c", "C")],
+        vec![compact.clone(), Doc::new("b", "B")],
+        vec![compact, Doc::new("b", LONG)],
+    ] {
+        for (appearance, rtl) in [
+            (DocumentTabsAppearance::Connected, false),
+            (DocumentTabsAppearance::Underline, true),
+        ] {
+            set_rtl(cx, rtl);
+            let configure = move |s: DocumentTabs| s.with_appearance(appearance);
+            let used = mount_boxed(cx, px(90.), docs.clone(), "b", configure);
+            // At 285px a compact tab and a wide one fit only without the
+            // scroll buttons.
+            for width in [150., 180., 285., 320., 520.] {
+                used.resize(cx, 70.);
+                used.resize(cx, width);
+                let fresh = mount_boxed(cx, px(width), docs.clone(), "b", configure);
+                assert_eq!(
+                    used.look(cx),
+                    fresh.look(cx),
+                    "{appearance:?} rtl {rtl}: {width}px after being narrow"
+                );
+                on(cx, fresh.window, |window, _| window.remove_window());
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_strip_with_no_room_settles_and_recovers(cx: &mut TestAppContext) {
+    for in_title_bar in [false, true] {
+        for rtl in [false, true] {
+            set_rtl(cx, rtl);
+            let strip = mount_boxed(cx, px(700.), default_docs(), "photos", move |s| {
+                let s = s.on_new_tab(|_, _, _| {}).all_tabs_menu(true);
+                if in_title_bar { s.in_title_bar() } else { s }
+            });
+            let before = strip.look(cx);
+            for width in [0., 1., 8., 30., 90., 0., 60.] {
+                strip.resize(cx, width);
+                for tab in strip.look(cx).1 {
+                    assert!(tab >= px(64.), "{width}px strip: a tab is {tab:?} wide");
+                }
+            }
+            strip.resize(cx, 700.);
+            assert_eq!(
+                strip.look(cx),
+                before,
+                "in_title_bar {in_title_bar} rtl {rtl}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_title_bars_drag_area_is_not_room_for_tabs(cx: &mut TestAppContext) {
+    let docs = vec![Doc::new("a", LONG), Doc::new("b", LONG)];
+    let strip = mount_boxed(cx, px(260.), docs, "a", |s| {
+        s.in_title_bar()
+            .on_new_tab(|_, _, _| {})
+            .all_tabs_menu(true)
+    });
+    on(cx, strip.window, |window, _| {
+        // 260 less the scroll buttons (56), new-tab (36), all-tabs (28) and
+        // the 40px drag area.
+        assert_eq!(bounds_of(window, part::LIST).size.width, px(100.));
+        assert_eq!(bounds_of(window, part::tab("a")).size.width, px(99.));
+        assert_eq!(bounds_of(window, part::DRAG_AREA).size.width, px(40.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_lone_tab_left_in_a_narrow_strip_is_not_held_to_an_old_limit(cx: &mut TestAppContext) {
+    let docs = vec![Doc::new("a", LONG), Doc::new("b", LONG)];
+    let strip = mount_boxed(cx, px(160.), docs, "a", |s| s);
+    let gone = strip.docs.borrow_mut().pop().unwrap();
+    strip.resize(cx, 500.);
+    assert_eq!(strip.look(cx), (false, vec![px(240.)]));
+    // It keeps its icon and close button whole when there is no room.
+    strip.resize(cx, 40.);
+    assert_eq!(strip.look(cx).1, vec![px(66.)]);
+    strip.docs.borrow_mut().push(gone);
+    strip.resize(cx, 600.);
+    assert_eq!(strip.look(cx), (false, vec![px(240.); 2]));
+}
+
+#[gpui_kit::test]
+fn a_selection_squeezed_out_is_back_when_there_is_room(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strip = mount_boxed(cx, px(900.), six_docs(), "d", |s| s);
+        for width in [70., 0., 90., 120., 300., 420.] {
+            strip.resize(cx, width);
+        }
+        assert!(is_in_view(cx, &strip, "d"), "rtl {rtl}");
+    }
+}
+
+#[gpui_kit::test]
+fn widening_does_not_clamp_a_manual_scroll_to_temporary_widths(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let mut docs = six_docs();
+        for doc in &mut docs {
+            doc.title = LONG.into();
+        }
+        let selected = if rtl { "f" } else { "a" };
+        let strip = mount_boxed(cx, px(160.), docs, selected, |s| s);
+        wheel(cx, strip.window, -1000.);
+        strip.settle(cx);
+        let scrolled = offset(cx, &strip);
+        assert!(!is_in_view(cx, &strip, selected));
+        strip.resize(cx, 300.);
+        assert_eq!(offset(cx, &strip), scrolled);
+    }
 }
