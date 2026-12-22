@@ -409,6 +409,22 @@ fn keyboard_and_pointer_reorder_a_group_without_changing_selection(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn reordering_back_to_the_start_in_rtl_keeps_the_tab_visible(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    cx.update(|cx| LayoutDirection::Rtl.set_global(cx));
+    let pages = stage.pages(cx, ["A", "B", "C", "D", "E", "F", "G", "H"]);
+    one_group(&stage, cx, &pages.iter().collect::<Vec<_>>());
+    stage.press(cx, "tab");
+    stage.press(cx, "ctrl-shift-pageup");
+    assert!(stage.bounds(cx, tab(&pages[0])).left() < stage.bounds(cx, tab(&pages[1])).left());
+    stage.press(cx, "ctrl-shift-pagedown");
+    assert_eq!(
+        stage.bounds(cx, tab(&pages[0])).right(),
+        stage.bounds(cx, documenttabs::part::LIST).right()
+    );
+}
+
+#[gpui_kit::test]
 fn a_modified_panel_supplies_its_unsaved_mark_and_context_menu(cx: &mut TestAppContext) {
     let stage = Stage::open(cx);
     let [budget, photos] = stage.pages(cx, ["Q3 budget", "Holiday photos"]);

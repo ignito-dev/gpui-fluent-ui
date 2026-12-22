@@ -691,7 +691,7 @@ impl DocumentTabsState {
     /// order inside a `flex_row_reverse` wrapper, which is the handle's one
     /// item, so the offset is computed from where the last layout put the tab
     /// and again after the next one.
-    fn scroll_to_tab(&mut self, ix: usize) {
+    pub(crate) fn scroll_to_tab(&mut self, ix: usize) {
         if !self.rtl {
             self.scroll.scroll_to_item(ix);
             return;
