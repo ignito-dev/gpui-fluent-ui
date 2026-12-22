@@ -3,7 +3,7 @@
 //! A control that is drawn with an access key registers a [`Target`] as it
 //! paints. The window's [`AccessKeys`], which the Fluent window surface owns,
 //! answers Alt and a letter once, from one keystroke observer, and decides
-//! while the key's underlines show. A window without that surface has no
+//! when the underlines show. A window without that surface has no
 //! access keys but the menu bar's own.
 
 use std::cell::{Cell, RefCell};
@@ -68,7 +68,7 @@ pub(crate) fn underlined(label: SharedString, at: Range<usize>, thickness: Pixel
     )])
 }
 
-/// The key combination assistive technology is given for `key`, as `Alt+F`.
+/// The shortcut stored in GPUI's accessibility tree for `key`, as `Alt+F`.
 /// None on macOS, where Option and a letter types a character.
 pub(crate) fn shortcut(key: char, cx: &App) -> Option<SharedString> {
     (cx.platform_info().os != OperatingSystem::Mac)
@@ -225,7 +225,7 @@ pub fn always_show_access_keys(cx: &App) -> bool {
 ///
 /// It covers every control with an access key, the names of a `MenuBar` and
 /// the items of an open menu. It does nothing on macOS, which has no access
-/// keys.
+/// keys on controls. Menu navigation there is unchanged.
 pub fn change_always_show_access_keys(show: bool, cx: &mut App) {
     if cx.platform_info().os == OperatingSystem::Mac {
         return;

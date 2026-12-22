@@ -64,16 +64,17 @@ What is nearest to the keyboard comes first:
 
 The application's own binding of the keystroke wins over all of these.
 Ctrl+Alt, which is AltGr on many keyboards, and a keystroke that types a
-character are left alone. There are no access keys on macOS, where Option and
-a letter types a character.
+character are left alone. On macOS, Option and a letter type a character.
+Controls ignore `access_key` there. A menu still accepts a letter on its own
+after you enter the menu bar with F10 or Option alone.
 
 Call `change_always_show_access_keys(true, cx)` to underline the keys all the
 time, menus included. Windows has a setting for this, which GPUI does not
 report. `always_show_access_keys(cx)` reads the choice.
 
 Access keys need GPUI Kit's `Root` as the window's root. While nothing in the
-window has focus the keys work but holding Alt does not underline them. No
-screen reader is told the keys: see
+window has focus the keys work but holding Alt does not underline them. GPUI
+0.3.0 does not pass the keys to screen readers. See
 [accessibility](../accessibility.md#what-gpui-cannot-express).
 
 ## Actions

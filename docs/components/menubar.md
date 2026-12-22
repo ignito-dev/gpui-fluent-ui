@@ -143,8 +143,9 @@ An [explicitly sized list or submenu](menu.md#sizes) keeps its own size.
 ## Keyboard and accessibility
 
 The bar is not a tab stop, as on Windows: the keyboard enters it with Alt or
-F10. While an open modal `Dialog` blocks the bar's layer, F10 and Alt
-(including Alt+letter) do nothing and leave focus inside the modal.
+F10. A modal dialog or drawer blocks the bar behind it. On macOS, F10 and
+Option alone still enter the bar. A letter then opens its menu. Option
+and a letter together are left to text input.
 
 | Where | Key | Does |
 | --- | --- | --- |

@@ -13,8 +13,8 @@
 - Alt and F10 no longer enter a `MenuBar` behind a modal `Drawer`, and Alt with
   a letter no longer opens its menus from an open context menu or a popover
   that traps focus.
-- The documentation no longer says that screen readers announce a `MenuBar`'s
-  access keys. GPUI does not pass them on.
+- GPUI 0.3.0 does not pass access keys or menu shortcuts to screen readers.
+  The menu documentation now says so.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
 - `Keycap`, the shortcut labels and the access keys of a `MenuBar` keep `ß`

@@ -299,8 +299,9 @@ impl MenuItem {
         self
     }
 
-    /// The text at the item's trailing edge: its keyboard shortcut. It is
-    /// shown, and announced as the item's shortcut; it binds no key.
+    /// Shows the keyboard shortcut at the item's trailing edge. It binds no
+    /// key. GPUI 0.3.0 keeps the shortcut in its accessibility tree but does
+    /// not pass it to screen readers.
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
         self.secondary = Some(shortcut.into());
         self

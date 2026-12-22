@@ -106,8 +106,7 @@ macOS `Control+Option+Shift+Command+K`, the symbols spelled out.
 
 - `accessibility_label(impl Into<SharedString>)` replaces those words.
 - `presentational(true)` leaves the caps out of the tree, for caps inside a
-  control that announces its shortcut itself (a menu item announces its
-  `shortcut` as its key shortcuts).
+  control that already names its shortcut in its accessible description.
 
 ## Design decisions
 
