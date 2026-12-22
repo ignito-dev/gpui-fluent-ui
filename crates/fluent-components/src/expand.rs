@@ -85,6 +85,15 @@ pub(crate) fn popover<E: StatefulInteractiveElement>(
     })
 }
 
+/// What a press of the popover's focused trigger does: see [`popover`].
+#[cfg(all(feature = "button", feature = "popover"))]
+pub(crate) fn toggle_popover(focus: &FocusHandle) -> ClickHandler {
+    let focus = focus.clone();
+    std::rc::Rc::new(move |_, window, cx| {
+        focus.dispatch_action(&Confirm { secondary: false }, window, cx);
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

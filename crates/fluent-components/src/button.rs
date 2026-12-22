@@ -1,5 +1,6 @@
 //! Button: an action a person takes with a click, Enter or Space.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use fluent_assets::IconName;
@@ -9,8 +10,8 @@ use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Element, ElementId, FocusHandle, FontWeight,
     GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
     ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, TextAlign, Toggled, Window, accesskit, canvas, div,
-    prelude::FluentBuilder as _, px,
+    StyleRefinement, Styled, TextAlign, TextRun, Toggled, UnderlineStyle, Window, accesskit,
+    canvas, div, prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
@@ -136,6 +137,7 @@ pub struct Button {
     menu_button: bool,
     /// `None` for a button that opens nothing.
     expanded: Option<bool>,
+    access_key: Option<char>,
     /// Set on the two halves of a `SplitButton`.
     #[cfg(feature = "splitbutton")]
     split_half: Option<Half>,
@@ -184,6 +186,7 @@ impl Button {
             selected_accessible: false,
             menu_button: false,
             expanded: None,
+            access_key: None,
             #[cfg(feature = "splitbutton")]
             split_half: None,
             #[cfg(feature = "splitbutton")]
@@ -569,6 +572,27 @@ impl Button {
     #[cfg(feature = "dialog")]
     pub(crate) fn is_inert(&self) -> bool {
         self.disabled || self.disabled_focusable || self.loading
+    }
+
+    /// The access key: Alt and the key press the button from anywhere in the
+    /// window, as a click does. It is underlined in the label while Alt is
+    /// held.
+    ///
+    /// Choose a character of the label, one no other control nearby has:
+    /// where several have it, the key moves between them and presses none.
+    /// The first occurrence in any case is underlined; a capital prefers
+    /// itself, so `'A'` is the second word's in "Replace All". An open
+    /// dialog, drawer or popover with focus has its keys to itself or before
+    /// the page's, and a `MenuBar`'s come last. The
+    /// application's own binding of the keystroke wins over all of them.
+    ///
+    /// It needs GPUI Kit's `Root` as the window's root, and does nothing on
+    /// macOS, where Option and a letter types a character. Nothing is
+    /// underlined while nothing in the window has focus, though the key
+    /// works.
+    pub fn access_key(mut self, key: char) -> Self {
+        self.access_key = Some(key);
+        self
     }
 
     fn is_icon_only(&self) -> bool {
@@ -1211,6 +1235,23 @@ impl RenderOnce for Button {
         let accessibility_label = self.accessibility_label.or_else(|| label.clone());
         let named = accessibility_label.is_some();
         let interactive = !inert;
+        let shortcut = self
+            .access_key
+            .and_then(|key| crate::access_key::shortcut(key, cx));
+        let access_key = self.access_key.filter(|_| interactive);
+        let access_target = access_key.map(|key| {
+            #[cfg(feature = "popover")]
+            if self.expanded.is_some() && crate::popover::in_trigger(window) {
+                let toggle = crate::expand::toggle_popover(&focus_handle);
+                return crate::access_key::target(key, &focus_handle, true, Some(toggle));
+            }
+            crate::access_key::target(
+                key,
+                &focus_handle,
+                self.focus_on_press,
+                self.on_click.clone(),
+            )
+        });
         // Everything the pointer changes is drawn from this one answer: the
         // fill, the stroke, the label and the glyphs.
         let hover = Hover::of(self.id.clone(), window);
@@ -1548,6 +1589,7 @@ impl RenderOnce for Button {
             .when_some(self.accessibility_description, |this, description| {
                 this.aria_description(description)
             })
+            .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
             // Base draws `selected` and announces nothing for it, because only
             // the caller knows which of these it means.
             .when_some(self.selected, |this, selected| {
@@ -1584,9 +1626,12 @@ impl RenderOnce for Button {
             // through hover, press and disabled.
             .when_some(label, |this, label| {
                 if wrap_label {
-                    return this.child(wrapped_label(label, role, weight));
+                    let underline = crate::access_key::shown(&label, access_key, window, cx)
+                        .map(|at| (at, theme.stroke.thin));
+                    return this.child(wrapped_label(label, role, weight, underline));
                 }
                 let label = Text::new(label)
+                    .access_key(access_key)
                     .presentational(true)
                     .with_id(part::LABEL)
                     .with_role(role)
@@ -1602,7 +1647,8 @@ impl RenderOnce for Button {
             .when_some(inner_stroke, |this, stroke| this.child(stroke))
             .when_some(divider, |this, divider| this.child(divider))
             .when_some(half_focus_ring, |this, ring| this.child(ring))
-            .when_some(focus_outline, |this, outline| this.child(outline));
+            .when_some(focus_outline, |this, outline| this.child(outline))
+            .children(access_target);
         // A named button's children are part of the button: a text among
         // them is not read a second time. With no name of its own the button
         // is named by the text it holds, which is then left in the tree
@@ -1643,7 +1689,14 @@ impl RenderOnce for Button {
     }
 }
 
-fn wrapped_label(label: SharedString, role: TextRole, weight: FontWeight) -> impl IntoElement {
+/// A label that may take several lines, each centred. `underline` is the
+/// character to underline and how thickly.
+fn wrapped_label(
+    label: SharedString,
+    role: TextRole,
+    weight: FontWeight,
+    underline: Option<(Range<usize>, Pixels)>,
+) -> impl IntoElement {
     div()
         .id(part::LABEL)
         .test_support()
@@ -1668,18 +1721,47 @@ fn wrapped_label(label: SharedString, role: TextRole, weight: FontWeight) -> imp
                             .to_pixels(font_size.into(), window.rem_size()),
                     );
                     let text_system = window.text_system().clone();
-                    let runs = [style.to_run(label.len())];
+                    // The runs of the label's bytes `line`.
+                    let runs = |line: Range<usize>| -> SmallVec<[TextRun; 3]> {
+                        let mut runs = SmallVec::new();
+                        let mut from = line.start;
+                        if let Some((at, thickness)) = &underline
+                            && line.start <= at.start
+                            && at.end <= line.end
+                        {
+                            if at.start > from {
+                                runs.push(style.to_run(at.start - from));
+                            }
+                            let mut key = style.to_run(at.len());
+                            key.underline = Some(UnderlineStyle {
+                                thickness: *thickness,
+                                color: None,
+                                wavy: false,
+                            });
+                            runs.push(key);
+                            from = at.end;
+                        }
+                        if runs.is_empty() || line.end > from {
+                            runs.push(style.to_run(line.end - from));
+                        }
+                        runs
+                    };
+                    let all = runs(0..label.len());
                     let Ok(lines) = text_system.shape_text(
                         label,
                         font_size,
-                        &runs,
+                        &all,
                         Some(bounds.size.width),
                         None,
                     ) else {
                         return;
                     };
                     let mut origin = bounds.origin;
+                    let mut next_line = 0;
                     for line in lines {
+                        let line_start = next_line;
+                        // A line break is one byte and in no line.
+                        next_line += line.text.len() + 1;
                         let breaks = line
                             .wrap_boundaries()
                             .iter()
@@ -1709,7 +1791,7 @@ fn wrapped_label(label: SharedString, role: TextRole, weight: FontWeight) -> imp
                             let shaped = text_system.shape_line(
                                 text.to_owned().into(),
                                 font_size,
-                                &[style.to_run(text.len())],
+                                &runs(line_start + start..line_start + start + text.len()),
                                 None,
                             );
                             let _ = shaped.paint(

@@ -35,7 +35,6 @@ pub(crate) fn first(label: &str, key: char) -> Option<Range<usize>> {
 /// Where a control's `label` shows its access key: at the first character
 /// that is `key` exactly when `key` is a capital, so `A` is the second word
 /// of "Replace All", and otherwise at the [`first`] in any case.
-#[cfg_attr(not(test), expect(dead_code, reason = "the buttons use it next"))]
 fn position(label: &str, key: char) -> Option<Range<usize>> {
     key.is_uppercase()
         .then(|| find(label, |c| c == key))
@@ -184,6 +183,17 @@ pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
     of(window, cx).is_some_and(|keys| keys.shown.get())
 }
 
+/// Where to underline the access key `key` in `label`, while they show.
+pub(crate) fn shown(
+    label: &str,
+    key: Option<char>,
+    window: &Window,
+    cx: &App,
+) -> Option<Range<usize>> {
+    let key = key.filter(|_| is_shown(window, cx))?;
+    position(label, key)
+}
+
 fn live<T: ?Sized>(all: &RefCell<Vec<Weak<T>>>) -> Vec<Rc<T>> {
     all.borrow().iter().filter_map(Weak::upgrade).collect()
 }
@@ -214,7 +224,6 @@ fn hold<T: 'static>(value: Rc<T>, window: &mut Window) {
 
 /// Makes the element this is a child of the target of `key`. The key focuses
 /// `focus`, unless `takes_focus` is false, and does `activate`.
-#[expect(dead_code, reason = "the buttons use it next")]
 pub(crate) fn target(
     key: char,
     focus: &FocusHandle,

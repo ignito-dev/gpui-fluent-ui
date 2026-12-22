@@ -327,6 +327,7 @@ pub struct Text {
     wrap: bool,
     tone: TextTone,
     color: Option<Hsla>,
+    access_key: Option<char>,
     style: StyleRefinement,
     children: SmallVec<[AnyElement; 1]>,
 }
@@ -353,6 +354,7 @@ impl Text {
             wrap: true,
             tone: TextTone::default(),
             color: None,
+            access_key: None,
             style: StyleRefinement::default(),
             children: SmallVec::from_iter([text.into_any_element()]),
         }
@@ -377,6 +379,7 @@ impl Text {
             wrap: true,
             tone: TextTone::default(),
             color: None,
+            access_key: None,
             style: StyleRefinement::default(),
             children: SmallVec::new(),
         }
@@ -391,6 +394,12 @@ impl Text {
     /// made, so it must be the only element with this id under its parent.
     pub fn with_id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
+        self
+    }
+
+    /// Underlines `key` in the text while the window shows its access keys.
+    pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
+        self.access_key = key;
         self
     }
 
@@ -541,8 +550,17 @@ impl ParentElement for Text {
 }
 
 impl RenderOnce for Text {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _};
+
+        if let Some(content) = &self.content
+            && let Some(at) = crate::access_key::shown(content, self.access_key, window, cx)
+            && let Some(plain) = self.children.first_mut()
+        {
+            let thickness = cx.fluent().stroke.thin;
+            *plain =
+                crate::access_key::underlined(content.clone(), at, thickness).into_any_element();
+        }
 
         let rtl = LayoutDirection::global(cx).is_rtl();
         let theme = cx.fluent();
