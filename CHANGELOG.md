@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.1-alpha (2026-12-22)
 
+- `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,
+  `Radio`, `Switch` and `Field` a letter that works them with Alt, underlined
+  while Alt is held. A dialog's keys come before the page's, and the page's
+  before the menu bar's. See [access keys](docs/components/README.md#access-keys).
+- `change_always_show_access_keys` underlines access keys all the time, menus
+  included.
+- A dock can have its own size tier. `DockSkin` is `Sizable`, and
+  `DockSkin::size` and `DockSkin::set_size` read and change it on a dock that is
+  on screen. Without one the tab strips and the drag preview follow
+  `control_size`, as before.
+- `MenuList::with_max_width` lets a menu grow past Fluent's 300px, so long
+  commands can stay on one line. The menu stays inside the window, and its
+  submenus have the same maximum unless they set their own.
+- A click on a `Field`'s label focuses a `Dropdown`, `Combobox`, `Select`,
+  `TagPicker`, `DatePicker` or `FontPicker` too.
 - `Link` wraps where its text does not fit, with an underline under each line,
   instead of running off the edge. In a crowded row it now shrinks to its
   longest word, up to 8 ems. Use `whitespace_nowrap()` to keep one line.
@@ -11,14 +26,6 @@
 - `Spinner` wraps a long label in the space left in its row.
 - `Radio` wraps a long label beside its circle. Planner's theme choices fit
   a narrow window at twice the text size.
-- `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,
-  `Radio`, `Switch` and `Field` a letter that works them with Alt, underlined
-  while Alt is held. A dialog's keys come before the page's, and the page's
-  before the menu bar's. See [access keys](docs/components/README.md#access-keys).
-- `change_always_show_access_keys` underlines access keys all the time, menus
-  included.
-- A click on a `Field`'s label focuses a `Dropdown`, `Combobox`, `Select`,
-  `TagPicker`, `DatePicker` or `FontPicker` too.
 - Alt and F10 no longer enter a `MenuBar` behind a modal `Drawer`, and Alt with
   a letter no longer opens its menus from an open context menu or a popover
   that traps focus.
@@ -49,15 +56,8 @@
 - `FindBar` makes room for translated **Replace** and **Replace all** captions.
   It reserves room for a short match count and shows truncated captions in
   tooltips.
-- `MenuList::with_max_width` lets a menu grow past Fluent's 300px, so long
-  commands can stay on one line. The menu stays inside the window, and its
-  submenus have the same maximum unless they set their own.
 - Dock dividers are as wide as other thin borders at display scales such as
   110%, 115%, 130% and 135%. There they could be a pixel too wide, or missing.
-- A dock can have its own size tier. `DockSkin` is `Sizable`, and
-  `DockSkin::size` and `DockSkin::set_size` read and change it on a dock that is
-  on screen. Without one the tab strips and the drag preview follow
-  `control_size`, as before.
 
 ## 0.2.0-alpha (2026-12-20)
 

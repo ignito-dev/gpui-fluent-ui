@@ -107,7 +107,7 @@ Charts are the one thing here that compiles the styled layer, so they are
 behind a feature:
 
 ```toml
-gpui-fluent-ui = { version = "=0.2.0-alpha", features = ["charts"] }
+gpui-fluent-ui = { version = "=0.2.1-alpha", features = ["charts"] }
 ```
 
 ```rust
