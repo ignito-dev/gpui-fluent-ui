@@ -333,7 +333,9 @@ impl DockSkin {
     /// Changes the size tier of a dock that is already on screen and redraws
     /// it. `None` follows [`control_size`](crate::control_size) again.
     pub fn set_size(&self, size: Option<FluentSize>, cx: &mut App) {
-        self.shared.size.set(size);
+        if self.shared.size.replace(size) == size {
+            return;
+        }
         // By id, so that this also works while the area is being updated.
         if self.area.upgrade().is_some() {
             cx.notify(self.area.entity_id());

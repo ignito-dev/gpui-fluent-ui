@@ -2929,3 +2929,302 @@ fn a_size_set_after_the_dock_is_gone_does_nothing(cx: &mut TestAppContext) {
     stage.settle(cx);
     assert_eq!(skin.size(), Some(FluentSize::Small));
 }
+
+#[gpui_kit::test]
+fn setting_the_same_size_does_not_notify_and_setting_during_render_works(cx: &mut TestAppContext) {
+    struct SyncPanel {
+        focus: FocusHandle,
+        skin: Rc<DockSkin>,
+        target: Rc<Cell<Option<Option<FluentSize>>>>,
+    }
+    impl Panel for SyncPanel {
+        fn panel_name(&self) -> &'static str {
+            "sync"
+        }
+    }
+    impl DockPanel for SyncPanel {
+        fn title(&self, _: &App) -> SharedString {
+            "Sync".into()
+        }
+    }
+    impl EventEmitter<PanelEvent> for SyncPanel {}
+    impl Focusable for SyncPanel {
+        fn focus_handle(&self, _: &App) -> FocusHandle {
+            self.focus.clone()
+        }
+    }
+    impl Render for SyncPanel {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            if let Some(size) = self.target.take() {
+                self.skin.set_size(size, cx);
+            }
+            div()
+                .id(content("Sync"))
+                .test_support()
+                .track_focus(&self.focus)
+                .size_full()
+        }
+    }
+
+    let desired_in_parent: Rc<Cell<Option<Option<FluentSize>>>> = Rc::default();
+    let area_slot: Rc<RefCell<Option<Entity<DockArea>>>> = Rc::default();
+    let skin_slot: Rc<RefCell<Option<Rc<DockSkin>>>> = Rc::default();
+    let window = mount(cx, WINDOW, {
+        let desired_in_parent = desired_in_parent.clone();
+        let area_slot = area_slot.clone();
+        let skin_slot = skin_slot.clone();
+        move |_, cx| {
+            if let (Some(size), Some(skin)) = (
+                desired_in_parent.get(),
+                skin_slot.borrow().as_ref().cloned(),
+            ) {
+                skin.set_size(size, cx);
+            }
+            area_slot
+                .borrow()
+                .iter()
+                .map(|area| {
+                    div()
+                        .w(AREA.width)
+                        .h(AREA.height)
+                        .child(area.clone())
+                        .into_any_element()
+                })
+                .collect()
+        }
+    });
+    let stage = Stage {
+        window,
+        slot: Rc::default(),
+    };
+    let panel_target: Rc<Cell<Option<Option<FluentSize>>>> = Rc::default();
+    let (area, skin, sync_panel) = on(cx, window, |window, cx| {
+        let mut kept = None;
+        let area = cx.new(|cx| {
+            let skin = Rc::new(DockSkin::new(cx.weak_entity()));
+            kept = Some(skin.clone());
+            DockArea::new("sync-area", Some(1), window, cx).with_renderer(skin)
+        });
+        let skin = kept.expect("the area was built");
+        let sync_panel = cx.new(|cx| SyncPanel {
+            focus: cx.focus_handle(),
+            skin: skin.clone(),
+            target: panel_target.clone(),
+        });
+        area.update(cx, |area, cx| {
+            area.set_center(
+                DockLayout::tabs().panel_view(dock::panel(sync_panel.clone()), cx),
+                window,
+                cx,
+            );
+        });
+        (area, skin, sync_panel)
+    });
+    *area_slot.borrow_mut() = Some(area.clone());
+    *skin_slot.borrow_mut() = Some(skin.clone());
+    stage.settle(cx);
+
+    let notifications = Rc::new(Cell::new(0usize));
+    let _observer = cx.update(|cx| {
+        let notifications = notifications.clone();
+        cx.observe(&area, move |_, _| {
+            notifications.set(notifications.get() + 1);
+        })
+    });
+
+    // Setting the same value (`None` -> `None`) does not notify.
+    cx.update(|cx| skin.set_size(None, cx));
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 0);
+
+    // Changing to `Small` notifies once; repeating `Small` does not.
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 1);
+    let sync_tab = (part::TAB, sync_panel.entity_id().as_u64());
+    assert_eq!(stage.bounds(cx, sync_tab).size.height, px(24.));
+
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 1);
+
+    // Setting during the parent's render takes effect on the same frame and
+    // repeating on later renders does not keep notifying.
+    desired_in_parent.set(Some(Some(FluentSize::Medium)));
+    stage.settle(cx);
+    assert_eq!(stage.bounds(cx, sync_tab).size.height, px(32.));
+    let after_parent_sync = notifications.get();
+    stage.settle(cx);
+    assert_eq!(notifications.get(), after_parent_sync);
+    desired_in_parent.set(None);
+
+    // Setting from inside a panel's render does not panic and applies cleanly.
+    panel_target.set(Some(Some(FluentSize::Small)));
+    cx.update(|cx| sync_panel.update(cx, |_, cx| cx.notify()));
+    stage.settle(cx);
+    assert_eq!(skin.size(), Some(FluentSize::Small));
+    assert_eq!(stage.bounds(cx, sync_tab).size.height, px(24.));
+}
+
+#[gpui_kit::test]
+fn a_docks_size_reaches_nested_splits_overflow_menus_and_moved_panels(cx: &mut TestAppContext) {
+    type Areas = Rc<RefCell<Vec<Entity<DockArea>>>>;
+    let areas = Areas::default();
+    let area_size = size(AREA.width, px(320.));
+    let window = mount(cx, size(AREA.width + px(40.), px(680.)), {
+        let areas = areas.clone();
+        move |_, _| {
+            areas
+                .borrow()
+                .iter()
+                .map(|area| {
+                    div()
+                        .w(area_size.width)
+                        .h(area_size.height)
+                        .child(area.clone())
+                        .into_any_element()
+                })
+                .collect()
+        }
+    });
+    let stage = Stage {
+        window,
+        slot: Rc::default(),
+    };
+    cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+
+    let [
+        left,
+        right,
+        bottom,
+        nested_top,
+        nested_bottom,
+        target_a,
+        target_b,
+    ] = stage.pages(
+        cx,
+        [
+            "Left", "Right", "Bottom", "Top", "Lower", "TargetA", "TargetB",
+        ],
+    );
+    let overflow = stage.pages(
+        cx,
+        [
+            "Budget",
+            "Photos",
+            "Trips",
+            "Collections",
+            "Spending",
+            "Reservations",
+            "Activity",
+        ],
+    );
+    let (small_area, medium_area) = on(cx, window, |window, cx| {
+        let small_area = cx.new(|cx| {
+            let skin = Rc::new(DockSkin::new(cx.weak_entity()).small());
+            DockArea::new("small-nested", Some(1), window, cx).with_renderer(skin)
+        });
+        small_area.update(cx, |area, cx| {
+            let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+                DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+            };
+            let mut crowded = DockLayout::tabs();
+            for page in &overflow {
+                crowded = crowded.panel_view(dock::panel(page.clone()), cx);
+            }
+            let nested = DockLayout::v_split()
+                .child(tabs(&nested_top, cx), Some(px(120.)))
+                .child(tabs(&nested_bottom, cx), None);
+            let center = DockLayout::h_split()
+                .child(crowded, Some(px(260.)))
+                .child(nested, None);
+            area.set_center(center, window, cx);
+            area.set_dock(DockPlacement::Left, tabs(&left, cx), window, cx);
+            area.set_dock(DockPlacement::Right, tabs(&right, cx), window, cx);
+            area.set_dock(DockPlacement::Bottom, tabs(&bottom, cx), window, cx);
+            area.set_dock_size(DockPlacement::Left, px(120.), window, cx);
+            area.set_dock_size(DockPlacement::Right, px(120.), window, cx);
+            area.set_dock_size(DockPlacement::Bottom, px(80.), window, cx);
+        });
+
+        let (medium_area, _) =
+            sized_dock(window, cx, &[&target_a, &target_b], |skin| skin.medium());
+        areas
+            .borrow_mut()
+            .extend([small_area.clone(), medium_area.clone()]);
+        (small_area, medium_area)
+    });
+    stage.settle(cx);
+
+    // Every tab strip across side docks, bottom dock, nested splits and
+    // overflowing group follows the dock's Small size (24px).
+    for page in [
+        &left,
+        &right,
+        &bottom,
+        &nested_top,
+        &nested_bottom,
+        &overflow[0],
+    ] {
+        assert_eq!(stage.bounds(cx, tab(page)).size.height, px(24.));
+    }
+    // The Maximize button stays 24px across every group.
+    let zoom_heights: Vec<_> = on(cx, window, |window, _| {
+        window
+            .find_all_by_label("Maximize")
+            .into_iter()
+            .map(|el| el.bounds().size.height)
+            .collect()
+    });
+    assert!(!zoom_heights.is_empty());
+    assert!(zoom_heights.iter().all(|&h| h == px(24.)));
+
+    // Overflow scroll buttons appear and the All tabs menu follows Small (24px rows).
+    let crowded_tab = stage.bounds(cx, tab(&overflow[0]));
+    let nested_tab = stage.bounds(cx, tab(&nested_top));
+    let all_tabs_at = on(cx, window, |window, _| {
+        assert!(window.try_find(documenttabs::part::SCROLL_END).is_some());
+        window
+            .find_all(documenttabs::part::ALL_TABS)
+            .into_iter()
+            .map(|el| el.bounds())
+            .find(|bounds| {
+                (bounds.center().y - crowded_tab.center().y).abs() < px(4.)
+                    && bounds.left() >= crowded_tab.left()
+                    && bounds.right() <= nested_tab.left()
+            })
+            .expect("crowded group's All tabs button")
+            .center()
+    });
+    on(cx, window, |window, cx| {
+        window.pointer_move(all_tabs_at, None, cx);
+        window.pointer_down(all_tabs_at, MouseButton::Left, cx);
+        window.pointer_up(all_tabs_at, MouseButton::Left, cx);
+    });
+    stage.settle(cx);
+    let menu_item_id = documenttabs::part::all_tabs_item(&key(&overflow[0]).to_string());
+    assert_eq!(stage.bounds(cx, menu_item_id.clone()).size.height, px(24.));
+    // Dismiss the All tabs menu by selecting the first tab.
+    stage.click(cx, menu_item_id);
+
+    // Moving a panel from the Small dock to the Medium dock makes it adopt the
+    // Medium dock's tab, band and drag preview heights.
+    assert_eq!(tab_heights(&stage, cx, &overflow[0]), [px(24.); 3]);
+    on(cx, window, |window, cx| {
+        small_area.update(cx, |area, cx| {
+            area.remove_panel(nested_bottom.clone(), window, cx);
+        });
+        medium_area.update(cx, |area, cx| {
+            area.add_panel_view(
+                dock::panel(nested_bottom.clone()),
+                DockPlacement::Center,
+                None,
+                window,
+                cx,
+            );
+        });
+    });
+    stage.settle(cx);
+    assert_eq!(tab_heights(&stage, cx, &nested_bottom), [px(32.); 3]);
+    assert_eq!(tab_heights(&stage, cx, &overflow[0]), [px(24.); 3]);
+}
