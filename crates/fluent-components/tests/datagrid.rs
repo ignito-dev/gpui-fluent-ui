@@ -4898,3 +4898,52 @@ mod tab_order {
         }
     }
 }
+
+#[gpui_kit::test]
+fn overflowing_datagrid_draws_fluent_scrollbar_thumb_in_light_and_high_contrast(
+    cx: &mut TestAppContext,
+) {
+    use common::painted_boxes_within;
+
+    let mounted = mount_grid(
+        cx,
+        Config {
+            rows: 40,
+            height: Some(px(200.)),
+            ..Config::default()
+        },
+    );
+    on(cx, mounted.window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    });
+
+    for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
+        cx.update(|cx| FluentTheme::change(appearance, cx));
+        on(cx, mounted.window, |window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let theme = cx.fluent();
+            let body = bounds_of(window, part::BODY);
+            let width = theme.spacing.horizontal.s_nudge;
+            let thumb = painted_boxes_within(window, body)
+                .into_iter()
+                .find(|painted| {
+                    painted.has_background(theme.colors.scrollbar_overlay)
+                        && painted.bounds.size.width == width
+                        && painted.bounds.size.height > width
+                        && painted.has_uniform_radius(width / 2.)
+                })
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{appearance:?}: expected a rounded Fluent scrollbar thumb in scrollbar_overlay"
+                    )
+                });
+            assert_eq!(
+                body.right() - thumb.bounds.right(),
+                theme.spacing.horizontal.xs,
+                "{appearance:?}: thumb inset from body edge"
+            );
+        });
+    }
+}

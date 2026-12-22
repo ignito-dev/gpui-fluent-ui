@@ -2021,3 +2021,48 @@ fn rtl_mirrors_page_header_margins_reading_column_section_and_grid(cx: &mut Test
 
     cx.update(|cx| LayoutDirection::set_global(LayoutDirection::Ltr, cx));
 }
+
+#[gpui_kit::test]
+fn overflowing_page_draws_fluent_scrollbar_thumb_in_light_and_high_contrast(
+    cx: &mut TestAppContext,
+) {
+    let window = mount(cx, size(px(800.), px(300.)), |_, _| {
+        Page::new("scrolling-page")
+            .title("Long page")
+            .child(div().h(px(1200.)).w_full())
+            .into_any_element()
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    });
+
+    for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
+        cx.update(|cx| FluentTheme::change(appearance, cx));
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let theme = cx.fluent();
+            let page = window.find("scrolling-page").bounds();
+            let width = theme.spacing.horizontal.s_nudge;
+            let thumb = common::painted_boxes_within(window, page)
+                .into_iter()
+                .find(|painted| {
+                    painted.has_background(theme.colors.scrollbar_overlay)
+                        && painted.bounds.size.width == width
+                        && painted.bounds.size.height > width
+                        && painted.has_uniform_radius(width / 2.)
+                })
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{appearance:?}: expected a rounded Fluent scrollbar thumb in scrollbar_overlay"
+                    )
+                });
+            assert_eq!(
+                page.right() - thumb.bounds.right(),
+                theme.spacing.horizontal.xs,
+                "{appearance:?}: thumb inset from page edge"
+            );
+        });
+    }
+}

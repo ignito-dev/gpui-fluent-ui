@@ -2,7 +2,27 @@
 
 use web_time::{Duration, Instant};
 
+use fluent_theme::ActiveFluentTheme as _;
+use gpui_kit::base::ScrollbarStyles;
 use gpui_kit::{App, Bounds, Hsla, Pixels, Window};
+
+/// The Fluent scrollbar: a round-ended thumb in `colorScrollbarOverlay` over
+/// no track, 6px wide at rest and 8px under the pointer, 4px from the edge.
+pub(crate) fn scrollbar_styles(
+    cx: &App,
+) -> impl FnOnce(ScrollbarStyles) -> ScrollbarStyles + use<> {
+    let theme = cx.fluent();
+    let color = theme.colors.scrollbar_overlay;
+    let radius = theme.radius.circular;
+    let spacing = theme.spacing.horizontal;
+    let (rest, active, inset) = (spacing.s_nudge, spacing.s, spacing.xs);
+    move |styles| {
+        styles
+            .thumb(|thumb| thumb.bg(color).width(rest).inset(inset).radius(radius))
+            .thumb_hover(|thumb| thumb.bg(color).width(active).inset(inset).radius(radius))
+            .thumb_active(|thumb| thumb.bg(color).width(active).inset(inset).radius(radius))
+    }
+}
 
 /// The colour to paint a border in, given the fill it is on.
 ///
