@@ -127,8 +127,7 @@ fields, placeholders, search options, buttons and counts follow language
 changes without replacing the query or replacement draft. The search
 landmark uses the find field name unless you set `FindBar::accessibility_label`.
 To show full button labels on hover and focus, enable `FindBar::tooltips(true)`.
-A **Replace** or **Replace all** caption that is cut short has its tooltip
-without it.
+Truncated **Replace** and **Replace all** captions always have tooltips.
 
 For a single bar, set only the messages that differ from the application
 catalogue. Pass `FindBarLabels::default()` to clear the overrides.
@@ -161,9 +160,11 @@ and `clear_matches` removes the count.
 captions fit in half of it, as the English ones do at the default text size.
 A longer caption takes the width it needs from the other button. If the
 two need more than the column has, the column widens on both rows and the
-two fields narrow together, down to 72px for editing each. Past that the
-captions are truncated, with the full caption in a tooltip. The bar itself
-keeps its width.
+two fields narrow together. When space allows, the fields keep 72px for
+editing plus five em at the count's text size for a short count such as
+“3 of 12”. That space is available for editing until the count appears.
+The bar keeps its width and truncates captions that still do not fit.
+Line breaks in the button captions appear as spaces.
 
 ## Events
 

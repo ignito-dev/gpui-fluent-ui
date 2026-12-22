@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- Planner's Settings page wraps a long workspace file path inside its card
+  instead of growing wider than the window.
 - `CommandPalette` ends its results on a whole row and shows a scrollbar when
-  they do not all fit. Group headings and results keep one height when text is
-  scaled.
+  they do not all fit. Group headings and results scale together and the
+  list keeps its scroll position when row heights change.
 - `FindBar` makes room for translated **Replace** and **Replace all** captions.
-  One that still does not fit shows its full text in a tooltip.
+  It reserves room for a short match count and shows truncated captions in
+  tooltips.
 - `MenuList::with_max_width` lets a menu grow past Fluent's 300px, so long
   commands can stay on one line. The menu stays inside the window, and its
   submenus have the same maximum unless they set their own.
