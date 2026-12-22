@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `Link` wraps where its text does not fit, with an underline under each line,
+  instead of running off the edge. In a crowded row it now shrinks to its
+  longest word, up to 8 ems. Use `whitespace_nowrap()` to keep one line.
+- `Toast` puts footer links that do not fit side by side under one another.
+- `CardHeader` wraps a long title or description clear of the action. A title
+  with `truncate()` is cut short inside the card.
+- `Spinner` wraps a long label in the space left in its row.
+- `Radio` wraps a long label beside its circle. Planner's theme choices fit
+  a narrow window at twice the text size.
 - `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
   scrollbar. Theirs was a dim grey in High Contrast.
 - `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`

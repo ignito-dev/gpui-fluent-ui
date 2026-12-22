@@ -670,6 +670,9 @@ impl RenderOnce for Toast {
                         .text_size(link_type.size)
                         .font_weight(link_type.weight)
                         .line_height(glyph_line)
+                        // It is beside the title, which wraps in what room
+                        // the action leaves.
+                        .whitespace_nowrap()
                         .child(
                             Link::new(
                                 "link",
@@ -787,6 +790,9 @@ impl RenderOnce for Toast {
                 .row_start(next_row())
                 .col_start(text_column)
                 .flex_row_dir(cx)
+                // A link that does not fit beside the others goes under them,
+                // and wraps only where it is wider than the toast.
+                .flex_wrap()
                 .items_center()
                 .pt(theme.spacing.vertical.l)
                 .gap(FOOTER_GAP)

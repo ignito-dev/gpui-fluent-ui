@@ -4,9 +4,14 @@ mod common;
 
 use common::{SMALL_WINDOW, bounds_of, mount, on, reference};
 use fluent_components::{Spinner, SpinnerLabelPosition, SpinnerSize, spinner::part};
-use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+use gpui_kit::base::{
+    LayoutDirection, ReduceMotionPreference, TestSupportExt as _, set_reduce_motion_preference,
+};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, IntoElement as _, Pixels, Role, TestAppContext, px};
+use gpui_kit::{
+    AnyWindowHandle, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Role,
+    Styled as _, TestAppContext, div, px,
+};
 
 /// The sizes, with the reference's name for each.
 const SIZES: [(SpinnerSize, &str); 8] = [
@@ -255,4 +260,80 @@ fn only_a_visible_moving_ring_requests_another_frame(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert_eq!(window.simulate_next_frame(cx), 0);
     });
+}
+
+/// Eighty characters without a place to break, and eighty with.
+fn long_names() -> [String; 2] {
+    let spaced: String = "Quarterly planning ".chars().cycle().take(80).collect();
+    ["w".repeat(80), spaced]
+}
+
+// A label too long for its line wraps beside the ring, or above or below it,
+// inside the room the spinner is given.
+#[gpui_kit::test]
+fn a_long_label_wraps_inside_its_container(cx: &mut TestAppContext) {
+    for name in long_names() {
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for scale in [1., 2.] {
+                for position in [
+                    SpinnerLabelPosition::After,
+                    SpinnerLabelPosition::Before,
+                    SpinnerLabelPosition::Above,
+                    SpinnerLabelPosition::Below,
+                ] {
+                    for sibling in [None, Some(0.), Some(64.)] {
+                        let at = format!(
+                            "{:.9} {direction:?} {scale}x {position:?} sibling: {sibling:?}",
+                            name
+                        );
+                        let window = mount(cx, gpui_kit::size(px(320.), px(568.)), {
+                            let name = name.clone();
+                            move |_, _| {
+                                let row = div().id("row").test_support().w_full();
+                                let spinner = Spinner::new("busy")
+                                    .with_spinner_size(SpinnerSize::Small)
+                                    .label(name.clone())
+                                    .with_label_position(position);
+                                vec![
+                                    if let Some(width) = sibling {
+                                        row.flex()
+                                            .justify_center()
+                                            .child(div().flex_none().w(px(width)))
+                                            .child(spinner)
+                                    } else {
+                                        row.child(spinner)
+                                    }
+                                    .into_any_element(),
+                                ]
+                            }
+                        });
+                        cx.update(|cx| {
+                            set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
+                            direction.set_global(cx);
+                            fluent_theme::FluentTheme::update(
+                                |theme| theme.set_text_scale(scale),
+                                cx,
+                            );
+                        });
+                        on(cx, window, |window, cx| {
+                            window.render_frame(cx);
+                            let row = bounds_of(window, "row");
+                            for part in ["busy", part::SPINNER, part::LABEL] {
+                                let bounds = bounds_of(window, part);
+                                assert!(
+                                    bounds.left() >= row.left() && bounds.right() <= row.right(),
+                                    "{at}: {part} {bounds:?} in {row:?}"
+                                );
+                            }
+                            assert_eq!(
+                                bounds_of(window, part::SPINNER).size,
+                                gpui_kit::size(px(28.), px(28.)),
+                                "{at}: the ring keeps its size"
+                            );
+                        });
+                    }
+                }
+            }
+        }
+    }
 }

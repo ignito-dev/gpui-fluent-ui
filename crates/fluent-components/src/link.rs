@@ -9,18 +9,20 @@
 //! The underline is drawn here rather than by the text system. Fluent's
 //! keyboard focus is a double underline, which GPUI's text decorations cannot
 //! draw, and GPUI places its single underline a row lower than the browser
-//! (`underline_y_offset`, gpui-pre 0.3.16 `src/text_system.rs:62`). A link is
-//! therefore one line of text: it does not wrap.
+//! (`underline_y_offset`, gpui 0.3.0 `src/text_system.rs:62`) and starts it at
+//! the left edge on every line after the first, however the lines are aligned
+//! (`src/text_system/line.rs:592`). The lines the text was set on are read
+//! from its layout, and each is given an underline of its own.
 
 use std::rc::Rc;
 
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
-use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
+use gpui_kit::base::{LayoutDirection, StyledExt as _, TestSupportExt as _};
 use gpui_kit::{
-    App, ClickEvent, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
+    App, Bounds, ClickEvent, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Refineable as _, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledText, TextAlign, TextLayout,
+    WhiteSpace, Window, canvas, div, point, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::focus::is_focus_visible;
@@ -44,15 +46,23 @@ const UNDERLINE_GAP: f32 = 1.;
 /// reference draws `text-decoration-style: double` at 1px as rows 15 and 17.
 const DOUBLE_UNDERLINE_STEP: f32 = 2.;
 
+/// The longest word a crowded row leaves whole, in ems. A link shrinks no
+/// further than its longest word, as in a browser, but a longer run without a
+/// space, such as an address, breaks between its characters instead of running
+/// off the edge.
+const WHOLE_WORD_EMS: f32 = 8.;
+
 /// The element ids of a link's parts, below the link's own id.
 ///
 /// With `test-support` each part is observed under its id, so a UI test can
-/// find the box the part was laid out at.
+/// find the box the part was laid out at. A link on several lines has each
+/// part once a line: the first line's under the names here, and those after it
+/// under the name and the line's index, `(UNDERLINE, 1)` being the second's.
 pub mod part {
-    /// The underline, or the first line of the focus underline. It is laid
+    /// The underline, or the upper line of the focus underline. It is laid
     /// out in every state, and painted only where Fluent underlines.
     pub const UNDERLINE: &str = "underline";
-    /// The second line of the focus underline.
+    /// The lower line of the focus underline.
     pub const SECOND_UNDERLINE: &str = "second-underline";
 }
 
@@ -88,7 +98,8 @@ pub enum LinkBackgroundAppearance {
 /// A Fluent 2 link.
 ///
 /// The link inherits its font size and line height from the text it sits
-/// in, as Fluent's does.
+/// in, as Fluent's does, and wraps where that text wraps. Under
+/// `whitespace_nowrap()`, its own or inherited, it stays on one line.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Link {
@@ -300,6 +311,73 @@ impl Colors {
     }
 }
 
+/// The boxes of the lines `layout`'s text is set on, first to last: each as
+/// wide as its words, without the space it was broken at, and as high as the
+/// line. The text must have been laid out in this frame.
+fn lines(layout: &TextLayout, align: TextAlign) -> Vec<Bounds<Pixels>> {
+    let bounds = layout.bounds();
+    let line_height = layout.line_height();
+    let layouts = layout.line_layouts();
+    // Most links fit on one line. Its width is already known, without
+    // copying the text or looking up the glyphs at the breaks.
+    if align == TextAlign::Left
+        && let [line] = layouts.as_slice()
+        && line.wrap_boundaries().is_empty()
+    {
+        return vec![Bounds::new(
+            bounds.origin,
+            size(line.unwrapped_layout.width.ceil(), line_height),
+        )];
+    }
+    let text = layout.text();
+    let mut lines = Vec::new();
+    for (text, shaped) in text.split('\n').zip(layouts) {
+        let glyphs: Vec<_> = shaped.runs().iter().flat_map(|run| &run.glyphs).collect();
+        let x_of = |glyph: usize| {
+            glyphs
+                .get(glyph)
+                .map_or(shaped.unwrapped_layout.width, |glyph| glyph.position.x)
+        };
+        let is_space = |glyph: usize| {
+            text.get(glyphs[glyph].index..)
+                .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+        };
+        let breaks = shaped.wrap_boundaries().iter().map(|boundary| {
+            let before = &shaped.runs()[..boundary.run_ix];
+            before.iter().map(|run| run.glyphs.len()).sum::<usize>() + boundary.glyph_ix
+        });
+        let mut start = 0;
+        for end in breaks.chain([glyphs.len()]) {
+            // The space at a break is not underlined.
+            let (mut first, mut last) = (start, end);
+            while end < glyphs.len() && last > first && is_space(last - 1) {
+                last -= 1;
+            }
+            while start > 0 && first < last && is_space(first) {
+                first += 1;
+            }
+            // GPUI aligns the line with its spaces. Widths are rounded up as
+            // it rounds the text's own.
+            let room = bounds.size.width - (x_of(end) - x_of(start));
+            let left = match align {
+                TextAlign::Left => px(0.),
+                TextAlign::Center => room / 2.,
+                TextAlign::Right => room,
+            };
+            lines.push(Bounds::new(
+                bounds.origin
+                    + point(
+                        left + x_of(first) - x_of(start),
+                        line_height * lines.len() as f32,
+                    ),
+                size((x_of(last) - x_of(first)).ceil(), line_height),
+            ));
+            start = end;
+        }
+    }
+    lines
+}
+
 impl RenderOnce for Link {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Base keeps its link's focus handle to itself: it is keyed state
@@ -340,6 +418,7 @@ impl RenderOnce for Link {
         let hover = Hover::of(self.id.clone(), window);
         let hovered = !self.disabled && !focus_visible && hover.is_on();
 
+        let rtl = LayoutDirection::global(cx).is_rtl();
         let theme = cx.fluent();
         let ink = crate::row::ink();
         let colors = match ink {
@@ -354,13 +433,15 @@ impl RenderOnce for Link {
         let focus_color = ink.unwrap_or(theme.colors.stroke_focus_2);
         let disabled_color = ink.unwrap_or(theme.colors.neutral_foreground_disabled);
 
-        // Where the underline goes: under the baseline of the line the text
-        // is set on, which is the surrounding text's, or the caller's.
+        // The text is set as the surrounding text is, or as the caller says.
+        let mut text_style = window.text_style();
+        text_style.refine(&self.style.text);
+        let rem_size = window.rem_size();
+        let font_size = text_style.font_size.to_pixels(rem_size);
+
+        // How far the underline is below the top of its line: under the
+        // baseline.
         let underline_top = {
-            let mut text_style = window.text_style();
-            text_style.refine(&self.style.text);
-            let rem_size = window.rem_size();
-            let font_size = text_style.font_size.to_pixels(rem_size);
             let line_height = text_style.line_height_in_pixels(rem_size);
             let text_system = window.text_system();
             let font_id = text_system.resolve_font(&text_style.font());
@@ -373,42 +454,95 @@ impl RenderOnce for Link {
             let baseline = ((line_height - ascent - descent) / 2. + ascent).round();
             baseline + Pixels::from(UNDERLINE_GAP)
         };
-        let line = |id: &'static str, top: Pixels| {
-            div()
-                .id(id)
-                .test_support()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top(top)
-                .h(thickness)
+
+        // A link given a width, or one the caller wants shortened, may
+        // take less than a word. Otherwise GPUI's minimum is the entire
+        // unbroken line. Leave room for the longest word instead.
+        let sized = self.style.size.width.is_some()
+            || self.style.max_size.width.is_some()
+            || self.style.min_size.width.is_some();
+        let least_width =
+            if sized || text_style.text_overflow.is_some() || text_style.line_clamp.is_some() {
+                Some(px(0.))
+            } else if text_style.white_space == WhiteSpace::Normal {
+                // layout_line looks up the borrowed word in GPUI's font and
+                // size specific cache before allocating or shaping it.
+                let limit = font_size * WHOLE_WORD_EMS;
+                let mut width = px(0.);
+                for word in self.text.split_whitespace() {
+                    let line = window.text_system().layout_line(
+                        word,
+                        font_size,
+                        &[text_style.to_run(word.len())],
+                        None,
+                    );
+                    width = width.max(line.width);
+                    if width >= limit {
+                        break;
+                    }
+                }
+                Some(width.min(limit))
+            } else {
+                None
+            };
+
+        // The underline is laid out in every state, so the link's parts are
+        // the same whatever is painted.
+        let (inline, disabled) = (self.inline, self.disabled);
+        let underline = move |name: &'static str, line: usize, width: Pixels| {
+            let id = match line {
+                0 => ElementId::from(name),
+                _ => ElementId::from((name, line)),
+            };
+            let underline = div().id(id).test_support().w(width).h(thickness);
+            if disabled {
+                // A disabled link is never underlined.
+                underline
+            } else if focus_visible {
+                // Keyboard focus: two lines in the focus colour, the text at
+                // rest.
+                underline.bg(focus_color)
+            } else {
+                // A standalone link is underlined under the pointer only; an
+                // inline one always. Either way the line is the text's colour.
+                underline
+                    .when(inline, |this| this.bg(colors.rest))
+                    .hover_on(hovered, |style| style.bg(colors.hover))
+                    .group_pressed(LINK_GROUP, |style| style.bg(colors.pressed))
+            }
         };
 
-        // The line is laid out in every state, so the link's box and parts
-        // are the same whatever is painted.
-        let underline = if self.disabled {
-            // A disabled link is never underlined.
-            vec![line(part::UNDERLINE, underline_top)]
-        } else if focus_visible {
-            // Keyboard focus: two lines in the focus colour, the text at rest.
-            vec![
-                line(part::UNDERLINE, underline_top).bg(focus_color),
-                line(
-                    part::SECOND_UNDERLINE,
-                    underline_top + thickness * DOUBLE_UNDERLINE_STEP,
-                )
-                .bg(focus_color),
-            ]
-        } else {
-            // A standalone link is underlined under the pointer only; an
-            // inline one always. Either way the line is the text's colour.
-            vec![
-                line(part::UNDERLINE, underline_top)
-                    .when(self.inline, |this| this.bg(colors.rest))
-                    .hover_on(hovered, |style| style.bg(colors.hover))
-                    .group_pressed(LINK_GROUP, |style| style.bg(colors.pressed)),
-            ]
-        };
+        // Where the text broke is known once it is laid out: in the same
+        // frame, before anything is painted.
+        let text = StyledText::new(self.text.clone());
+        let layout = text.layout().clone();
+        let underlines = canvas(
+            move |_, window, cx| {
+                let mut underlines = Vec::new();
+                let align = window.text_style().text_align;
+                for (ix, line) in lines(&layout, align).into_iter().enumerate() {
+                    let second = underline_top + thickness * DOUBLE_UNDERLINE_STEP;
+                    let parts = [
+                        Some((part::UNDERLINE, underline_top)),
+                        focus_visible.then_some((part::SECOND_UNDERLINE, second)),
+                    ];
+                    for (name, top) in parts.into_iter().flatten() {
+                        let mut underline = underline(name, ix, line.size.width).into_any_element();
+                        let origin = line.origin + point(px(0.), top);
+                        underline.prepaint_as_root(origin, line.size.into(), window, cx);
+                        underlines.push(underline);
+                    }
+                }
+                underlines
+            },
+            |_, mut underlines, window, cx| {
+                for underline in &mut underlines {
+                    underline.paint(window, cx);
+                }
+            },
+        )
+        .absolute()
+        .inset_0();
 
         let open: Option<OpenHandler> = self.href.as_ref().map(|_| {
             self.open_with.clone().unwrap_or_else(|| {
@@ -452,8 +586,15 @@ impl RenderOnce for Link {
             .tab_stop(self.tab_stop)
             .group(LINK_GROUP)
             .relative()
-            .flex_none()
-            .whitespace_nowrap()
+            .map(|this| match least_width {
+                Some(width) => this.min_w(width),
+                None => this.flex_none(),
+            })
+            // Lines start where reading does, unless what the link is in
+            // aligns its text.
+            .when(rtl && text_style.text_align == TextAlign::Left, |this| {
+                this.text_right()
+            })
             .map(|this| match self.disabled {
                 true => this.text_color(disabled_color).cursor_not_allowed(),
                 false => this
@@ -464,8 +605,8 @@ impl RenderOnce for Link {
                         this.active(|style| style.text_color(colors.pressed))
                     }),
             })
-            .child(self.text)
-            .children(underline)
+            .child(text)
+            .child(underlines)
             .refine_style(&self.style)
             // After the caller's style, which GPUI's hover style would win
             // over.

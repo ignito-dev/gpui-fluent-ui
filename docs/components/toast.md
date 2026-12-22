@@ -72,7 +72,7 @@ On `Toast::new(title)`:
 | Media | `media(impl Fn(&mut Window, &mut App) -> impl IntoElement + 'static)` | Fluent's title `media`: what comes before the title instead of the intent's glyph, such as a tiny `Spinner` or a 16px `Avatar`. The title, body and footer start after it, however wide it is |
 | Body | `body(impl Into<SharedString>)`, `subtitle(impl Into<SharedString>)` | The message under the title, and a smaller line under it |
 | Body elements | `body_child(impl Fn(&mut Window, &mut App) -> impl IntoElement + 'static)` | An element in the body, under its text, such as a `ProgressBar`. Each call adds one |
-| Links | `link(label, impl Fn(&ClickEvent, &mut Window, &mut App) + 'static)` | A link in the footer |
+| Links | `link(label, impl Fn(&ClickEvent, &mut Window, &mut App) + 'static)` | A link in the footer. Links that do not fit side by side go under one another |
 | Dismiss | `dismissible(bool)`, `on_dismiss(impl Fn(&ClickEvent, &mut Window, &mut App) + 'static)` | A link at the end of the title, Fluent's title action, which in a toaster dismisses the toast; `on_dismiss` shows it and runs the handler too |
 | Dismiss text | `dismiss_text(impl Into<SharedString>)` | The link uses the [application translation](../localization.md) of "Dismiss" unless set. A toast about something that can be taken back says "Undo", with `on_dismiss` taking it back |
 | Dismiss disabled | `dismiss_disabled(bool)` | Shows the dismiss link without letting it be activated |

@@ -14,6 +14,7 @@ use fluent_components::{
     Text,
 };
 use fluent_theme::ActiveFluentTheme as _;
+use gpui_kit::base::LayoutDirection;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
@@ -751,5 +752,81 @@ fn highlighted_card_colours_the_header_and_action(cx: &mut TestAppContext) {
                 );
             }
         });
+    }
+}
+
+/// Eighty characters without a place to break, and eighty with.
+fn long_names() -> [String; 2] {
+    let spaced: String = "Quarterly planning ".chars().cycle().take(80).collect();
+    ["w".repeat(80), spaced]
+}
+
+// A title that is cut short or wraps does so inside the card, which keeps its
+// action: in a phone's window, at twice the text size, in a card laid out
+// either way.
+#[gpui_kit::test]
+fn a_long_title_stays_inside_the_card(cx: &mut TestAppContext) {
+    for (name, wraps) in long_names()
+        .into_iter()
+        .flat_map(|name| [(name.clone(), false), (name, true)])
+    {
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for (scale, size, horizontal) in [
+                (1., FluentSize::Medium, false),
+                (2., FluentSize::Medium, false),
+                (2., FluentSize::Small, false),
+                (1., FluentSize::Medium, true),
+                (2., FluentSize::Medium, true),
+            ] {
+                let at = format!(
+                    "{:.9} {direction:?} {scale}x {size:?} {horizontal} {wraps}",
+                    name
+                );
+                let window = mount(cx, gpui_kit::size(px(320.), px(568.)), {
+                    let name = name.clone();
+                    move |_, _| {
+                        let header = CardHeader::new()
+                            .image(div().size(px(36.)))
+                            .header(match wraps {
+                                true => Text::new(name.clone()).with_id("title"),
+                                false => Text::new(name.clone()).with_id("title").truncate(),
+                            })
+                            .description(Text::new("Due 4 May"))
+                            .action(Button::new("more").label("More"));
+                        let card = Card::new("card").w_full().with_size(size).header(header);
+                        vec![if horizontal { card.horizontal() } else { card }.into_any_element()]
+                    }
+                });
+                cx.update(|cx| {
+                    direction.set_global(cx);
+                    fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+                });
+                on(cx, window, |window, cx| {
+                    window.render_frame(cx);
+                    let card = bounds_of(window, "card");
+                    let line_height = cx.fluent().typography.body_1.line_height;
+                    let title = bounds_of(window, "title");
+                    let slot = bounds_of(window, part::HEADER_TEXT);
+                    assert!(
+                        title.left() >= slot.left() && title.right() <= slot.right(),
+                        "{at}: {title:?} in {slot:?}"
+                    );
+                    assert_eq!(title.size.height > line_height, wraps, "{at}: {title:?}");
+                    for part in [
+                        part::HEADER,
+                        part::HEADER_IMAGE,
+                        part::HEADER_TEXT,
+                        part::HEADER_DESCRIPTION,
+                        part::HEADER_ACTION,
+                    ] {
+                        let bounds = bounds_of(window, part);
+                        assert!(
+                            bounds.left() >= card.left() && bounds.right() <= card.right(),
+                            "{at}: {part} {bounds:?} in {card:?}"
+                        );
+                    }
+                });
+            }
+        }
     }
 }

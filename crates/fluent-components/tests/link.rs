@@ -14,16 +14,17 @@ use std::{
     rc::Rc,
 };
 
-use common::{MARGIN, SMALL_WINDOW, mount, on, painted_boxes_within};
+use common::{MARGIN, SMALL_WINDOW, bounds_of, mount, on, painted_boxes_within};
 use fluent_components::link::part;
 use fluent_components::{Link, LinkAppearance, LinkBackgroundAppearance};
-use fluent_theme::ActiveFluentTheme as _;
-use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::test::TestWindowExt as _;
+use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
+use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, App, ClickEvent, FocusHandle, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestAppContext,
-    VisualTestContext, Window, div, px,
+    AnyWindowHandle, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement as _, MouseButton, ParentElement as _, Pixels, Size,
+    StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window, div,
+    px, size,
 };
 use serde_json::Value;
 
@@ -455,4 +456,433 @@ fn a_link_on_a_coloured_ground_takes_that_ground_s_colour(cx: &mut TestAppContex
             });
         }
     }
+}
+
+// Wrapping.
+
+/// A phone's window, the narrowest a page is laid out for.
+const PHONE: Size<Pixels> = size(px(320.), px(568.));
+
+/// The box the wrapping tests put their links in, as wide as the room there
+/// is.
+const COLUMN: &str = "column";
+
+const SENTENCE: &str = "Read about the design system this application was made with";
+
+/// The underlines of the link `id`, or the second ones, a line each.
+fn underlines(window: &mut Window, id: &'static str, name: &'static str) -> Vec<Bounds<Pixels>> {
+    let link = window.within(id);
+    let first = link.try_find(name).map(|found| found.bounds());
+    let rest = (1..).map_while(|line: usize| {
+        link.try_find(ElementId::from((name, line)))
+            .map(|found| found.bounds())
+    });
+    first.into_iter().chain(rest).collect()
+}
+
+/// Mounts what `build` puts in a box as wide as the window less its margins,
+/// in body text at `text_scale`.
+fn mount_in_column(
+    cx: &mut TestAppContext,
+    viewport: Size<Pixels>,
+    text_scale: f32,
+    direction: LayoutDirection,
+    build: impl Fn(Div) -> Div + 'static,
+) -> AnyWindowHandle {
+    let window = mount(cx, viewport, move |_, cx| {
+        let body = cx.fluent().typography.body_1;
+        vec![
+            build(
+                div()
+                    .w_full()
+                    .text_size(body.size)
+                    .line_height(body.line_height),
+            )
+            .id(COLUMN)
+            .test_support()
+            .into_any_element(),
+        ]
+    });
+    cx.update(|cx| {
+        direction.set_global(cx);
+        FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    window
+}
+
+type Place = fn(Div, Link) -> Div;
+
+/// A link on its own in a block, a column, and a row beside an icon.
+const PLACES: [(&str, Place); 3] = [
+    ("block", |column, link| column.child(link)),
+    ("column", |column, link| {
+        column.flex().flex_col().items_start().child(link)
+    }),
+    ("row", |column, link| {
+        column
+            .flex()
+            .child(div().flex_none().size(px(20.)))
+            .child(link)
+    }),
+];
+
+// A link too long for its line wraps inside the room there is, and each line
+// has an underline under its own words, from where reading starts.
+#[gpui_kit::test]
+fn a_long_link_wraps_and_each_line_is_underlined(cx: &mut TestAppContext) {
+    let unbroken = "w".repeat(80);
+    let spaced = "Quarterly planning ".repeat(5).trim().to_string();
+    assert!(spaced.len() > 80);
+    for text in [SENTENCE.to_string(), unbroken, spaced] {
+        for (place, build) in PLACES {
+            for scale in [1., 2.] {
+                for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+                    let at = format!("{:?} in a {place}, {scale}x, {direction:?}", &text[..9]);
+                    let link = {
+                        let text = text.clone();
+                        move || Link::new("link", text.clone()).inline(true)
+                    };
+                    let window = mount_in_column(cx, PHONE, scale, direction, move |column| {
+                        build(column, link())
+                    });
+                    on(cx, window, |window, cx| {
+                        let line_height = cx.fluent().typography.body_1.line_height;
+                        let column = bounds_of(window, COLUMN);
+                        let lines = underlines(window, "link", part::UNDERLINE);
+                        assert!(lines.len() > 1, "{at}: {lines:?}");
+                        assert_eq!(
+                            column.size.height,
+                            line_height * lines.len() as f32,
+                            "{at}: an underline for each line"
+                        );
+                        // Where reading starts, after the icon in the row.
+                        // GPUI keeps the space a right-aligned line was broken
+                        // at, so such a line ends a space short of the edge.
+                        let space = px(10.) * scale;
+                        for (ix, line) in lines.iter().enumerate() {
+                            assert_eq!(
+                                line.top(),
+                                lines[0].top() + line_height * ix as f32,
+                                "{at}"
+                            );
+                            assert_eq!(line.size.height, px(1.), "{at}");
+                            assert!(line.size.width > px(0.), "{at}: {line:?}");
+                            assert!(line.left() >= column.left() - px(1.), "{at}: {line:?}");
+                            assert!(line.right() <= column.right() + px(1.), "{at}: {line:?}");
+                            match direction {
+                                LayoutDirection::Ltr => {
+                                    assert_eq!(line.left(), lines[0].left(), "{at}")
+                                }
+                                LayoutDirection::Rtl => assert!(
+                                    line.right() >= column.right() - space,
+                                    "{at}: {line:?} in {column:?}"
+                                ),
+                            }
+                        }
+                        // The words differ in length, so the lines do.
+                        assert!(
+                            !text.contains(' ')
+                                || lines.iter().any(|line| line.size != lines[0].size),
+                            "{at}: {lines:?}"
+                        );
+
+                        window.render_frame(cx);
+                        assert_eq!(underlines(window, "link", part::UNDERLINE), lines, "{at}");
+                    });
+                }
+            }
+        }
+    }
+}
+
+// The lines together are the text on one line, less the spaces it broke at.
+#[gpui_kit::test]
+fn an_underline_leaves_out_the_space_its_line_broke_at(cx: &mut TestAppContext) {
+    let build = |column: Div| column.child(Link::new("link", "Quarterly planning"));
+    let wide = mount_in_column(cx, SMALL_WINDOW, 1., LayoutDirection::Ltr, build);
+    let narrow = mount_in_column(cx, SMALL_WINDOW, 1., LayoutDirection::Ltr, move |column| {
+        build(column.w(px(80.)))
+    });
+    let words = mount_in_column(cx, SMALL_WINDOW, 1., LayoutDirection::Ltr, |column| {
+        column
+            .child(Link::new("first", "Quarterly"))
+            .child(Link::new("second", "planning"))
+    });
+
+    let one = on(cx, wide, |window, _| {
+        underlines(window, "link", part::UNDERLINE)
+    });
+    let two = on(cx, narrow, |window, _| {
+        underlines(window, "link", part::UNDERLINE)
+    });
+    let words = on(cx, words, |window, _| {
+        ["first", "second"].map(|id| underlines(window, id, part::UNDERLINE)[0].size)
+    });
+    assert_eq!(one.len(), 1, "it has the room");
+    assert_eq!(two.iter().map(|line| line.size).collect::<Vec<_>>(), words);
+}
+
+// A link with room is as wide as its text, whatever is beside it.
+#[gpui_kit::test]
+fn a_link_with_room_stays_on_one_line(cx: &mut TestAppContext) {
+    let window = mount_in_column(cx, SMALL_WINDOW, 1., LayoutDirection::Ltr, |column| {
+        column
+            .flex()
+            .child(
+                div()
+                    .id("box")
+                    .test_support()
+                    .child(Link::new("link", SENTENCE)),
+            )
+            .child(div().flex_1().child("The rest of the row"))
+    });
+    on(cx, window, |window, _| {
+        let lines = underlines(window, "link", part::UNDERLINE);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].size.width, bounds_of(window, "box").size.width);
+    });
+}
+
+// A row with no room to spare takes a link down to its longest word, not to
+// a letter a line.
+#[gpui_kit::test]
+fn a_crowded_row_leaves_a_link_s_words_whole(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let window = mount_in_column(cx, PHONE, 1., direction, |column| {
+            column
+                .flex()
+                .child(div().flex_none().w(px(270.)).child("Taken"))
+                .child(Link::new("link", "View the details"))
+        });
+        let words = mount_in_column(cx, PHONE, 1., direction, |column| {
+            column.child(Link::new("word", "details"))
+        });
+        let word = on(cx, words, |window, _| {
+            underlines(window, "word", part::UNDERLINE)[0].size
+        });
+        on(cx, window, |window, _| {
+            let lines = underlines(window, "link", part::UNDERLINE);
+            assert!(lines.len() <= 3, "{lines:?}");
+            assert_eq!(lines.last().map(|line| line.size), Some(word));
+        });
+    }
+}
+
+// In text that does not wrap, a link does not either, and keeps its width.
+#[gpui_kit::test]
+fn a_link_in_text_on_one_line_stays_on_one(cx: &mut TestAppContext) {
+    for inherited in [true, false] {
+        let window = mount_in_column(cx, PHONE, 1., LayoutDirection::Ltr, move |column| {
+            let link = Link::new("link", SENTENCE);
+            match inherited {
+                true => column.flex().whitespace_nowrap().child(link),
+                false => column.flex().child(link.whitespace_nowrap()),
+            }
+        });
+        on(cx, window, |window, _| {
+            let lines = underlines(window, "link", part::UNDERLINE);
+            assert_eq!(lines.len(), 1);
+            assert!(lines[0].size.width > bounds_of(window, COLUMN).size.width);
+        });
+    }
+}
+
+// Every line of a link takes the link's state: the pointer's colours, the
+// press, the doubled underline of keyboard focus, or no underline when it is
+// disabled. And every line of it is the link to the pointer.
+#[gpui_kit::test]
+fn every_line_shows_the_link_s_state(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let window = mount_in_column(cx, PHONE, 1., LayoutDirection::Ltr, {
+        let log = log.clone();
+        move |column| {
+            column
+                .child(Link::new("link", SENTENCE).on_click(logging_click(log.clone())))
+                .child(Link::new("off", SENTENCE).inline(true).disabled(true))
+        }
+    });
+    on(cx, window, |window, cx| {
+        let colors = cx.fluent().colors;
+        let painted = |window: &Window, line: Bounds<Pixels>| {
+            let mut painted = painted_boxes_within(window, line);
+            painted.dedup_by_key(|painted| painted.background);
+            painted
+                .into_iter()
+                .map(|painted| painted.background)
+                .collect::<Vec<_>>()
+        };
+        let lines = underlines(window, "link", part::UNDERLINE);
+        assert!(lines.len() > 1);
+        for line in &lines {
+            assert_eq!(painted(window, *line), [], "at rest");
+        }
+        for line in underlines(window, "off", part::UNDERLINE) {
+            assert_eq!(painted(window, line), [], "disabled");
+        }
+
+        let second_line = lines[1].center();
+        window.pointer_move(second_line, None, cx);
+        window.render_frame(cx);
+        for line in &lines {
+            assert_eq!(
+                painted(window, *line),
+                [colors.brand_foreground_link_hover.into()],
+                "under the pointer"
+            );
+        }
+        window.pointer_down(second_line, MouseButton::Left, cx);
+        window.render_frame(cx);
+        for line in &lines {
+            assert_eq!(
+                painted(window, *line),
+                [colors.brand_foreground_link_pressed.into()],
+                "pressed"
+            );
+        }
+        window.pointer_up(second_line, MouseButton::Left, cx);
+        assert_eq!(*log.borrow(), [Event::Clicked { keyboard: false }]);
+
+        window.press("tab", cx);
+        window.press("shift-tab", cx);
+        window.press("tab", cx);
+        let seconds = underlines(window, "link", part::SECOND_UNDERLINE);
+        assert_eq!(underlines(window, "link", part::UNDERLINE), lines);
+        assert_eq!(seconds.len(), lines.len());
+        for (first, second) in lines.iter().zip(&seconds) {
+            assert_eq!(second.top() - first.top(), px(2.));
+            assert_eq!((second.left(), second.size), (first.left(), first.size));
+            for line in [first, second] {
+                assert_eq!(
+                    painted(window, *line),
+                    [colors.stroke_focus_2.into()],
+                    "focused"
+                );
+            }
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn shortening_a_link_in_a_row_keeps_its_full_name(cx: &mut TestAppContext) {
+    for clamp in [false, true] {
+        let window = mount_in_column(cx, PHONE, 1., LayoutDirection::Ltr, move |column| {
+            let link = Link::new("link", SENTENCE).inline(true);
+            column
+                .flex()
+                .child(div().flex_none().w(px(160.)))
+                .child(if clamp {
+                    link.line_clamp(2).text_ellipsis()
+                } else {
+                    link.truncate()
+                })
+        });
+        assert_eq!(accessibility_node(cx, window, "link")["label"], SENTENCE);
+        on(cx, window, |window, _| {
+            let lines = underlines(window, "link", part::UNDERLINE);
+            assert_eq!(lines.len(), if clamp { 2 } else { 1 });
+            let column = bounds_of(window, COLUMN);
+            for line in lines {
+                assert!(
+                    line.right() <= column.right() + px(1.),
+                    "{line:?} in {column:?}"
+                );
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_link_wraps_even_where_eight_ems_would_leave_its_box(cx: &mut TestAppContext) {
+    let window = mount_in_column(cx, PHONE, 2., LayoutDirection::Ltr, |column| {
+        column
+            .w(px(120.))
+            .child(Link::new("link", "example.com/quarterly-reports").w_full())
+    });
+    on(cx, window, |window, _| {
+        let column = bounds_of(window, COLUMN);
+        let lines = underlines(window, "link", part::UNDERLINE);
+        assert!(lines.len() > 1);
+        for line in lines {
+            assert!(
+                line.right() <= column.right() + px(1.),
+                "{line:?} in {column:?}"
+            );
+        }
+    });
+}
+
+// A single line has the same ink as a rule laid across the bottom of the
+// text box, including when snapping its two edges to device pixels.
+#[gpui_kit::test]
+fn the_one_line_underline_keeps_its_position_and_thickness(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Link::new("link", "Link text")
+                .inline(true)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        for scale in [1., 1.25, 1.5, 2.] {
+            window.set_scale_factor(scale);
+            window.render_frame(cx);
+            let rule = underlines(window, "link", part::UNDERLINE)[0];
+            let paint = common::painted_boxes(window)
+                .into_iter()
+                .find(|item| item.has_background(cx.fluent().colors.brand_foreground_link))
+                .expect("an inline link is underlined");
+            // GPUI rounds ties towards zero.
+            let snap = |value: Pixels| (value * scale - px(0.5)).ceil();
+            for (actual, expected) in [
+                (paint.bounds.left(), MARGIN),
+                (paint.bounds.right(), MARGIN + rule.size.width),
+                (paint.bounds.top(), MARGIN + px(16.)),
+                (paint.bounds.bottom(), MARGIN + px(17.)),
+            ] {
+                assert_eq!((actual * scale).round(), snap(expected), "{scale}x");
+            }
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn underlines_follow_changed_text_and_alignment(cx: &mut TestAppContext) {
+    let caption = Rc::new(Cell::new("Read more"));
+    let window = mount_in_column(cx, PHONE, 1., LayoutDirection::Rtl, {
+        let caption = caption.clone();
+        move |column| {
+            column
+                .line_height(px(32.))
+                .child(Link::new("center", caption.get()).w_full().text_center())
+                .child(Link::new("right", caption.get()).w_full().text_right())
+        }
+    });
+    cx.update(|cx| FluentTheme::change(fluent_theme::FluentAppearance::HighContrast, cx));
+    on(cx, window, |window, cx| {
+        for text in ["مرحبا Fluent 2\nעזרה", SENTENCE, "Read more"] {
+            caption.set(text);
+            window.render_frame(cx);
+            let column = bounds_of(window, COLUMN);
+            let center = underlines(window, "center", part::UNDERLINE);
+            let right = underlines(window, "right", part::UNDERLINE);
+            assert_eq!(center.len(), right.len());
+            assert_eq!(center.len() > 1, text != "Read more");
+            assert_eq!(column.size.height, px(64.) * center.len() as f32);
+            for (center, right) in center.iter().zip(right) {
+                assert_eq!(center.size, right.size);
+                assert!(center.size.width > px(0.));
+                // GPUI aligns the space at a soft break along with the words.
+                // The centred line starts halfway to the right-aligned one.
+                assert!(
+                    (center.left() - (column.left() + right.left()) / 2.).abs() <= px(1.),
+                    "{center:?} and {right:?} in {column:?}"
+                );
+                assert!(
+                    (right.right() - column.right()).abs() <= px(10.),
+                    "{right:?} in {column:?}"
+                );
+            }
+        }
+    });
 }

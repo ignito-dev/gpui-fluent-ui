@@ -10,8 +10,9 @@ use common::{SMALL_WINDOW, bounds_of, mount, on, painted_boxes};
 use fluent_components::messagebar::part;
 use fluent_components::{
     Button, Link, MessageBar, MessageBarGroup, MessageBarGroupAnimation, MessageBarGroupState,
-    MessageBarIntent, MessageBarLayout, Sizable as _,
+    MessageBarIntent, MessageBarLayout, Sizable as _, link,
 };
+use gpui_kit::base::LayoutDirection;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement as _, Pixels, Role,
@@ -226,6 +227,30 @@ fn the_link_is_laid_over_its_words_where_they_wrap(cx: &mut TestAppContext) {
     // "changes. ".
     assert_eq!(link.top(), body.top() + px(20.));
     assert!(link.left() > body.left());
+}
+
+// The paragraph keeps one run of words clear for the link, so the link is on
+// one line where it is wider than the bar's text, too.
+#[gpui_kit::test]
+fn the_link_is_on_one_line_where_it_is_wider_than_the_text(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        cx.update(|cx| direction.set_global(cx));
+        let window = mount(cx, SMALL_WINDOW, |_, _| {
+            vec![
+                MessageBar::new("bar", "Saved.")
+                    .with_layout(MessageBarLayout::Multiline)
+                    .link(Link::new(LINK, "Read what changed in this version"))
+                    .w(px(160.))
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, _| {
+            let link = window.within(LINK);
+            assert!(link.try_find(link::part::UNDERLINE).is_some());
+            assert!(link.try_find((link::part::UNDERLINE, 1usize)).is_none());
+            assert_eq!(bounds_of(window, part::LINK).size.height, px(20.));
+        });
+    }
 }
 
 // The group.

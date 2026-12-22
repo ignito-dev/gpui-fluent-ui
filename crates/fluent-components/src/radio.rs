@@ -267,6 +267,7 @@ struct Resolved {
     radius: Pixels,
     stroke: Pixels,
     indicator_margin: Pixels,
+    indicator_top: Pixels,
     label_role: TextRole,
     subtext_role: TextRole,
     subtext_drop: Pixels,
@@ -281,6 +282,7 @@ impl Resolved {
     fn new(
         checked: bool,
         disabled: bool,
+        has_label: bool,
         size: FluentSize,
         position: RadioLabelPosition,
         fill: Option<RowInk>,
@@ -306,14 +308,32 @@ impl Resolved {
             ),
         };
         let line_height = label_role.token(theme).line_height;
-        let label_padding = match position {
-            // The label's line is centred on the circle, which the reference
-            // does with 8px of padding and a -2px margin above and below.
+        let (indicator_top, label_padding) = match position {
+            // The label's first line is centred on the circle, which the
+            // reference does with 8px of padding and a -2px margin above and
+            // below. At large text scales the line is taller than the circle
+            // and its margins, so the circle drops instead of giving the label
+            // negative padding.
             RadioLabelPosition::After => {
                 let y = indicator_margin + (edge - line_height) / 2.;
-                [y, side, y, theme.spacing.horizontal.xs]
+                if has_label && y < Pixels::ZERO {
+                    (
+                        (line_height - edge) / 2.,
+                        [
+                            Pixels::ZERO,
+                            side,
+                            Pixels::ZERO,
+                            theme.spacing.horizontal.xs,
+                        ],
+                    )
+                } else {
+                    (indicator_margin, [y, side, y, theme.spacing.horizontal.xs])
+                }
             }
-            RadioLabelPosition::Below => [theme.spacing.vertical.xs, side, indicator_margin, side],
+            RadioLabelPosition::Below => (
+                indicator_margin,
+                [theme.spacing.vertical.xs, side, indicator_margin, side],
+            ),
         };
         Self {
             edge,
@@ -321,6 +341,7 @@ impl Resolved {
             radius: theme.radius.circular,
             stroke: theme.stroke.thin,
             indicator_margin,
+            indicator_top,
             label_role,
             subtext_role,
             subtext_drop,
@@ -353,6 +374,7 @@ impl RenderOnce for Radio {
         let style = Resolved::new(
             self.checked,
             self.disabled,
+            self.label.is_some(),
             crate::size::resolve_control_size(self.size, cx),
             self.label_position,
             RowInk::current(),
@@ -391,7 +413,9 @@ impl RenderOnce for Radio {
         let indicator = div()
             .id(part::INDICATOR)
             .test_support()
-            .m(style.indicator_margin)
+            .mt(style.indicator_top)
+            .mb(style.indicator_margin)
+            .mx(style.indicator_margin)
             .size(style.edge)
             .flex()
             .flex_none()
@@ -423,7 +447,7 @@ impl RenderOnce for Radio {
                 .font_family(font_family.clone())
                 .font_features(font_features.clone());
             let Some(subtext) = self.subtext else {
-                return padded.child(first_line.with_id(part::LABEL));
+                return padded.min_w_0().child(first_line.with_id(part::LABEL));
             };
             // Two lines: the label's own, and under it a line of the same
             // height that holds the smaller text, dropped to the baseline
@@ -459,6 +483,7 @@ impl RenderOnce for Radio {
             .tab_index(self.tab_index)
             .tab_stop(self.tab_stop)
             .track_focus(&focus_handle)
+            .when(description.is_none(), |this| this.min_w_0())
             .group(RADIO_GROUP)
             .relative()
             .map(|this| match below {

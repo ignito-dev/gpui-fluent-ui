@@ -13,7 +13,7 @@ use fluent_components::toast::part;
 use fluent_components::{
     Toast, ToastId, ToastIntent, ToastPlacement, Toaster, ToasterState, dispatch_toast,
 };
-use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
@@ -724,4 +724,62 @@ fn rtl_mirrors_toast_grid_columns_footer_and_toaster_placement(cx: &mut TestAppC
         rtl_corner.center().x < rtl_vp.width / 2.,
         "Toaster BottomEnd should anchor to the left side in RTL"
     );
+}
+
+// Links too long for the footer's line go under one another, and one wider
+// than the toast wraps. The dismiss link stays on its line beside the title.
+#[gpui_kit::test]
+fn long_footer_links_stay_inside_the_toast(cx: &mut TestAppContext) {
+    const LONG: &str = "Read what changed in the quarterly planning workspace";
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for scale in [1., 2.] {
+            let window = mount(cx, SMALL_WINDOW, |_, _| {
+                vec![
+                    Toast::new("The workspace was saved")
+                        .dismissible(true)
+                        .link("Undo", |_, _, _| {})
+                        .link(LONG, |_, _, _| {})
+                        .link("Details", |_, _, _| {})
+                        .into_any_element(),
+                ]
+            });
+            cx.update(|cx| {
+                direction.set_global(cx);
+                fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+            });
+            draw(cx, window);
+            on(cx, window, |window, _| {
+                let footer = bounds_of(window, part::FOOTER);
+                let surface = bounds_of(window, part::SURFACE);
+                assert!(footer.right() <= surface.right() && footer.left() >= surface.left());
+                let mut lines = |index: usize| -> Vec<_> {
+                    let link = window.within(("footer-link", index));
+                    let first = link.find("underline").bounds();
+                    let rest = (1..).map_while(|line: usize| {
+                        link.try_find(("underline", line))
+                            .map(|found| found.bounds())
+                    });
+                    std::iter::once(first).chain(rest).collect()
+                };
+                for (index, one_line) in [(0, true), (1, false), (2, true)] {
+                    let lines = lines(index);
+                    assert_eq!(
+                        lines.len() == 1,
+                        one_line,
+                        "{scale}x link {index}: {lines:?}"
+                    );
+                    for line in lines {
+                        assert!(
+                            line.left() >= footer.left() - px(1.)
+                                && line.right() <= footer.right() + px(1.),
+                            "{scale}x {direction:?} link {index}: {line:?} in {footer:?}"
+                        );
+                    }
+                }
+                let mut dismiss = window.within(part::DISMISS);
+                let dismiss = dismiss.within("link");
+                assert!(dismiss.try_find(("underline", 1usize)).is_none());
+            });
+        }
+    }
 }

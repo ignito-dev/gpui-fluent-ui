@@ -85,6 +85,10 @@ The content runs in the order it is added: `header(CardHeader)`,
 card's edges. In a horizontal card the last item, when it is a header or a
 footer, takes the room left in the row.
 
+A header's image and action keep their size. The title and description wrap
+in the space between them. Use `truncate()` on the text to keep a title on one line
+and show an ellipsis where it is cut short.
+
 The parts:
 
 | Part | Builders |

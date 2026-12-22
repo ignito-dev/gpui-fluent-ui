@@ -413,6 +413,7 @@ impl SettingsScreen {
             .description("Switch between Light, Dark and High contrast.")
             .control(
                 RadioGroup::new(id::THEME)
+                    .min_w_0()
                     .with_layout(RadioGroupLayout::Horizontal)
                     .flex_wrap()
                     .radios(

@@ -45,6 +45,8 @@ impl Render for Settings {
 The other way is to leave `selected_index` off, give each radio its own
 `checked(bool)` and listen to each radio's `on_change`.
 
+A long label can wrap beside the circle when the radio has no subtext.
+
 Where a label alone does not say what a choice means, give the radio a
 second line. It is drawn under the label in smaller text, and a screen
 reader hears it after the radio's name:
@@ -127,8 +129,8 @@ On `Radio`:
 A radio inherits the group's size, then the application size, unless it
 has its own explicit size. `Radio::size(&radio)` and `RadioGroup::size(&group)`
 return the explicit choice or `None` when unset. The label is part of
-the control, second line included, so a click on it checks the radio. Each
-of the two lines is one line: neither wraps.
+the control, second line included, so a click on it checks the radio. When a
+radio has a second line, neither line wraps.
 
 Both are `Styled`. The readers are `is_checked()`, `is_disabled()` and
 `subtext_text()` on `Radio`, and `layout()`, `is_disabled()`,
