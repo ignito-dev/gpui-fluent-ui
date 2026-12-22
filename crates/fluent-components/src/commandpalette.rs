@@ -718,7 +718,7 @@ impl RenderOnce for CommandPalette {
                     } else {
                         ScrollbarPlacement::BottomRight
                     })
-                    .styles(crate::virtual_list::scrollbar_styles(cx))
+                    .styles(crate::paint::scrollbar_styles(cx))
             });
             div()
                 .relative()
