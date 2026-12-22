@@ -1372,9 +1372,9 @@ impl RenderOnce for Button {
         // not the `icon` slot that Fluent colours apart. A split button's
         // menu half shows it alone, with no margin.
         #[cfg(feature = "splitbutton")]
-        let split_menu_icon = self.split_menu_icon;
+        let custom_chevron = self.split_menu_icon.is_some();
         #[cfg(not(feature = "splitbutton"))]
-        let split_menu_icon: Option<Icon> = None;
+        let custom_chevron = false;
         let menu_icon = (self.menu_button && (!icon_only || menu_half)).then(|| {
             let (edge, drop) = menu_icon_metrics(size);
             let margin = if menu_half {
@@ -1383,7 +1383,7 @@ impl RenderOnce for Button {
                 theme.spacing.horizontal.xs - metrics.gap
             };
             let (hover, pressed) = (palette.hover.foreground, palette.pressed.foreground);
-            let chevron = if self.wrap_label && split_menu_icon.is_none() {
+            let chevron = if self.wrap_label && !custom_chevron {
                 // Paint the small chevron in colour so the mono-sprite shader
                 // does not increase the coverage of its subpixel strokes.
                 let phase = if menu_half {
@@ -1413,8 +1413,10 @@ impl RenderOnce for Button {
                     )
                     .into_any_element()
             } else {
-                split_menu_icon
-                    .unwrap_or_else(|| Icon::new(IconName::ChevronDown))
+                let chevron = Icon::new(IconName::ChevronDown);
+                #[cfg(feature = "splitbutton")]
+                let chevron = self.split_menu_icon.unwrap_or(chevron);
+                chevron
                     .into_svg(edge, state.foreground)
                     .when(hovered, |chevron| chevron.text_color(hover))
                     .id(part::MENU_ICON_GLYPH)
