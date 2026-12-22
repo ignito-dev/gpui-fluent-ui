@@ -13,6 +13,9 @@
   icons, close buttons, the order, the text scale or the layout direction
   change, not only when the strip resizes. A strip the user scrolled away from
   it is left alone.
+- Document tabs in a narrow strip are at most as wide as the room it has for
+  them, so a whole tab with its close button fits. The scroll buttons go again
+  as soon as the tabs fit without them.
 
 ## 0.2.0-alpha (2026-12-20)
 

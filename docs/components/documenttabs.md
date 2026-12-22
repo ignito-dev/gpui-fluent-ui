@@ -36,7 +36,7 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | strip horizontal padding | Connected, standalone | `spacingHorizontalXS` | 4 |
 | strip drag area | `in_title_bar()` | `flex_1` trailing region that moves the window (`WindowControlArea::Drag` on Windows), and is window chrome under an open menu or modal dialog as the title bar's free space is | ≥ 40 wide |
 | tab height | both | `spacingVerticalSNudge` + body1 line height + `spacingVerticalSNudge` (`TabList` small row); grows with the text scale | 32 |
-| tab width | normal (multiple tabs) | WinUI `TabView` range (no Fluent token); a lone tab shrinks below 100px with ellipsis rather than overflowing | 100 to 240 |
+| tab width | normal (multiple tabs) | WinUI `TabView` range (no Fluent token), limited to the room the strip has for its tabs; a lone tab shrinks below 100px with ellipsis rather than overflowing | 100 to 240 |
 | tab width | compact pinned | square of the tab height | 32 |
 | tab padding | Connected, normal | start `spacingHorizontalS`, end `spacingHorizontalXS` before the trailing square (`spacingHorizontalS` without one) | 8, 4 |
 | tab padding | Underline, normal | start `spacingHorizontalSNudge` (plus `spacingHorizontalXXS` on the title), end `spacingHorizontalXS` before the trailing square | 6, 4 |
@@ -325,6 +325,11 @@ all-tabs button mirror right-to-left, and an overflowing strip starts at the
 right edge and scrolls leftward. Each scroll button announces the direction
 its arrow points. In RTL the start button announces right and the end button
 announces left.
+
+In a strip too narrow for that range, a tab is at most as wide as the room the
+strip has beside its own buttons and the space it keeps for dragging a title
+bar, so one whole tab always fits, with an ellipsis. A tab is never narrower
+than its icon, close button and padding. It widens again with the strip.
 
 Hovering a tab or scrolling the strip redraws the view that contains it.
 Other cached views can keep their contents. GPUI still refreshes the

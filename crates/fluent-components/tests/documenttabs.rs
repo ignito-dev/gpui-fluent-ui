@@ -3272,6 +3272,19 @@ impl Boxed {
         self.width.set(px(width));
         self.settle(cx);
     }
+
+    /// What a strip looks like: its scroll buttons and how wide each tab is.
+    fn look(&self, cx: &mut TestAppContext) -> (bool, Vec<Pixels>) {
+        let docs = self.docs.borrow();
+        on(cx, self.window, |window, _| {
+            (
+                window.try_find(part::SCROLL_END).is_some(),
+                docs.iter()
+                    .map(|doc| bounds_of(window, part::tab(&doc.id)).size.width)
+                    .collect(),
+            )
+        })
+    }
 }
 
 fn set_rtl(cx: &mut TestAppContext, rtl: bool) {
@@ -3501,5 +3514,178 @@ fn a_strip_without_a_selection_stays_at_its_start(cx: &mut TestAppContext) {
             strip.resize(cx, width);
             assert!(is_in_view(cx, &strip, "a"), "rtl {rtl} at {width}px");
         }
+    }
+}
+
+// --- Narrow strips -----------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_tab_fits_the_room_a_narrow_strip_has(cx: &mut TestAppContext) {
+    use DocumentTabsAppearance::{Connected, Underline};
+    let docs = vec![
+        Doc::new("first", LONG),
+        Doc::new("middle", LONG),
+        Doc::new("last", LONG),
+    ];
+    for (appearance, tier, beside, separator, least) in [
+        // Beside the list: two 24px scroll buttons with 4px each, and the
+        // strip's own 4px at both ends. The least is the padding, the icon,
+        // the close button and a gap at both sides of the title.
+        (Connected, FluentSize::Medium, 64., 1., 64.),
+        (Connected, FluentSize::Small, 64., 1., 52.),
+        (Underline, FluentSize::Medium, 60., 0., 66.),
+        (Underline, FluentSize::Small, 60., 0., 54.),
+    ] {
+        for rtl in [false, true] {
+            set_rtl(cx, rtl);
+            let strip = mount_boxed(cx, px(900.), docs.clone(), "last", move |s| {
+                s.with_size(tier).with_appearance(appearance)
+            });
+            assert_eq!(strip.look(cx), (false, vec![px(240.); 3]));
+            for room in [320., 241., 240., 239., 100., 99., 65., 40.] {
+                strip.resize(cx, room + beside);
+                let case = format!("{appearance:?} {tier:?} rtl {rtl}, {room}px of room");
+                on(cx, strip.window, |window, cx| {
+                    let list = bounds_of(window, part::LIST);
+                    assert_eq!(list.size.width, px(room), "{case}");
+                    for id in ["first", "middle", "last"] {
+                        *strip.active.borrow_mut() = id.into();
+                        for _ in 0..4 {
+                            window.render_frame(cx);
+                        }
+                        // A selected Medium Connected tab has a 1px border.
+                        let border = if (appearance, tier) == (Connected, FluentSize::Medium) {
+                            2.
+                        } else {
+                            0.
+                        };
+                        let expected = f32::max(least + border, f32::min(240., room - separator));
+                        let tab = bounds_of(window, part::tab(id));
+                        assert_eq!(tab.size.width, px(expected), "{case}: {id}");
+                        let icon = window.within(part::tab(id)).find(part::ICON).bounds();
+                        for part in [icon, bounds_of(window, part::close(id))] {
+                            assert!(
+                                part.left() >= tab.left() && part.right() <= tab.right(),
+                                "{case}: {part:?} leaves {tab:?}"
+                            );
+                        }
+                        if expected <= room {
+                            assert_tab_in_view(window, id);
+                        }
+                        assert_eq!(
+                            window.find(part::tab(id)).label(),
+                            Some(LONG),
+                            "{case}: a shortened title is still announced in full"
+                        );
+                    }
+                });
+                *strip.active.borrow_mut() = "last".into();
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_strip_that_was_narrow_widens_again(cx: &mut TestAppContext) {
+    let compact = Doc {
+        pinned: true,
+        compact: true,
+        ..Doc::new("pin", "Pinned")
+    };
+    for docs in [
+        vec![Doc::new("a", LONG), Doc::new("b", LONG)],
+        vec![Doc::new("a", "A"), Doc::new("b", "B"), Doc::new("c", "C")],
+        vec![compact, Doc::new("b", LONG)],
+    ] {
+        for (appearance, rtl) in [
+            (DocumentTabsAppearance::Connected, false),
+            (DocumentTabsAppearance::Underline, true),
+        ] {
+            set_rtl(cx, rtl);
+            let configure = move |s: DocumentTabs| s.with_appearance(appearance);
+            let used = mount_boxed(cx, px(90.), docs.clone(), "b", configure);
+            // At 285px a compact tab and a wide one fit only without the
+            // scroll buttons.
+            for width in [180., 285., 320., 520.] {
+                used.resize(cx, 70.);
+                used.resize(cx, width);
+                let fresh = mount_boxed(cx, px(width), docs.clone(), "b", configure);
+                assert_eq!(
+                    used.look(cx),
+                    fresh.look(cx),
+                    "{appearance:?} rtl {rtl}: {width}px after being narrow"
+                );
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_strip_with_no_room_settles_and_recovers(cx: &mut TestAppContext) {
+    for in_title_bar in [false, true] {
+        for rtl in [false, true] {
+            set_rtl(cx, rtl);
+            let strip = mount_boxed(cx, px(700.), default_docs(), "photos", move |s| {
+                let s = s.on_new_tab(|_, _, _| {}).all_tabs_menu(true);
+                if in_title_bar { s.in_title_bar() } else { s }
+            });
+            let before = strip.look(cx);
+            for width in [0., 1., 8., 30., 90., 0., 60.] {
+                strip.resize(cx, width);
+                for tab in strip.look(cx).1 {
+                    assert!(tab >= px(64.), "{width}px strip: a tab is {tab:?} wide");
+                }
+            }
+            strip.resize(cx, 700.);
+            assert_eq!(
+                strip.look(cx),
+                before,
+                "in_title_bar {in_title_bar} rtl {rtl}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_title_bars_drag_area_is_not_room_for_tabs(cx: &mut TestAppContext) {
+    let docs = vec![Doc::new("a", LONG), Doc::new("b", LONG)];
+    let strip = mount_boxed(cx, px(260.), docs, "a", |s| {
+        s.in_title_bar()
+            .on_new_tab(|_, _, _| {})
+            .all_tabs_menu(true)
+    });
+    on(cx, strip.window, |window, _| {
+        // 260 less the scroll buttons (56), new-tab (36), all-tabs (28) and
+        // the 40px drag area.
+        assert_eq!(bounds_of(window, part::LIST).size.width, px(100.));
+        assert_eq!(bounds_of(window, part::tab("a")).size.width, px(99.));
+        assert_eq!(bounds_of(window, part::DRAG_AREA).size.width, px(40.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_lone_tab_left_in_a_narrow_strip_is_not_held_to_an_old_limit(cx: &mut TestAppContext) {
+    let docs = vec![Doc::new("a", LONG), Doc::new("b", LONG)];
+    let strip = mount_boxed(cx, px(160.), docs, "a", |s| s);
+    let gone = strip.docs.borrow_mut().pop().unwrap();
+    strip.resize(cx, 500.);
+    assert_eq!(strip.look(cx), (false, vec![px(240.)]));
+    // It keeps its icon and close button whole when there is no room.
+    strip.resize(cx, 40.);
+    assert_eq!(strip.look(cx).1, vec![px(66.)]);
+    strip.docs.borrow_mut().push(gone);
+    strip.resize(cx, 600.);
+    assert_eq!(strip.look(cx), (false, vec![px(240.); 2]));
+}
+
+#[gpui_kit::test]
+fn a_selection_squeezed_out_is_back_when_there_is_room(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strip = mount_boxed(cx, px(900.), six_docs(), "d", |s| s);
+        for width in [70., 0., 90., 120., 300., 420.] {
+            strip.resize(cx, width);
+        }
+        assert!(is_in_view(cx, &strip, "d"), "rtl {rtl}");
     }
 }

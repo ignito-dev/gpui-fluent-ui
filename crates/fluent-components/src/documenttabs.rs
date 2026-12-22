@@ -104,7 +104,8 @@ const KEY_CONTEXT: &str = "FluentDocumentTabs";
 const TAB_GROUP: &str = "fluent-document-tab";
 const CLOSE_GROUP: &str = "fluent-document-tab-close";
 
-/// Normal tab width range (WinUI `TabView`).
+/// Normal tab width range (WinUI `TabView`), less where the strip has less
+/// room (see [`widest_tab`]).
 const TAB_MIN_WIDTH: Pixels = px(100.);
 const TAB_MAX_WIDTH: Pixels = px(240.);
 /// Medium tab height, and the least it takes when text is scaled (matches
@@ -435,6 +436,9 @@ pub struct DocumentTabsState {
     last_offset: Pixels,
     /// The slot of the tab to keep in view as the last layout had it.
     last_slot: Option<Slot>,
+    /// The width the last layout left for the tabs, however many of them
+    /// there were, or `None` before the first.
+    room: Option<Pixels>,
 }
 
 /// The left and right edges of a tab and its separator from the left end of
@@ -449,6 +453,10 @@ struct StripLayout {
     room: Pixels,
     /// How much of the strip the scroll buttons take, if they were drawn.
     scroll_buttons: Pixels,
+    /// The width limit the tabs were drawn with.
+    widest: Pixels,
+    /// The width of a tab's separator.
+    separator: Pixels,
     tab_count: usize,
     /// The logical index of the tab to keep in view.
     kept: usize,
@@ -489,6 +497,14 @@ impl StripLayout {
     }
 }
 
+/// The widest a tab is drawn in a list with `room` for its tabs: one tab with
+/// its separator always fits, however narrow the strip is.
+fn widest_tab(room: Option<Pixels>, separator: Pixels) -> Pixels {
+    room.map_or(TAB_MAX_WIDTH, |room| {
+        TAB_MAX_WIDTH.min((room - separator).max(px(0.)))
+    })
+}
+
 impl DocumentTabsState {
     /// Creates a new state entity for a [`DocumentTabs`] strip.
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -512,17 +528,24 @@ impl DocumentTabsState {
             selecting: false,
             last_offset: px(0.),
             last_slot: None,
+            room: None,
         }
     }
 
-    /// Takes in what this frame's layout gave the strip: whether its tabs need
-    /// the scroll buttons, and whether the selected tab was moved out of view. Returns whether that takes another frame to
+    /// Takes in what this frame's layout gave the strip: how wide its tabs may
+    /// be, whether they need the scroll buttons, and whether the selected tab
+    /// was moved out of view. Returns whether that takes another frame to
     /// draw.
     ///
-    /// The buttons, once drawn, go when the tabs fit without them. Only when
-    /// they are as they stay is the selected tab scrolled to, so it happens
-    /// once and against the list as it stays.
+    /// The first two settle within a few frames of a change. The room does not
+    /// depend on the tabs, and the buttons, once drawn, go only when the tabs
+    /// fit without them at the widths they would then have. Only then is the
+    /// selected tab scrolled to, so it happens once and against the list as
+    /// it stays.
     fn laid_out(&mut self, layout: &StripLayout) -> bool {
+        self.room = Some(layout.room);
+        let widest = widest_tab(self.room, layout.separator);
+        let resized = (widest - layout.widest).abs() > px(0.5);
         let selecting = std::mem::take(&mut self.selecting);
         if layout.tab_count <= 1 {
             // A lone tab shrinks with the strip instead, and is all in view.
@@ -532,14 +555,21 @@ impl DocumentTabsState {
         let was_overflowing = self.overflowing;
         self.overflowing = if was_overflowing {
             let without_buttons = layout.room + layout.scroll_buttons;
+            let growth =
+                (widest_tab(Some(without_buttons), layout.separator) - layout.widest).max(px(0.));
+            // How wide a tab at its limit would like to be is not known, so
+            // each is taken to grow all the way.
             let needed = (0..layout.tab_count)
-                .filter_map(|ix| self.slot(ix))
-                .fold(px(0.), |sum, (left, right)| sum + right - left);
+                .filter_map(|ix| self.slot_width(ix))
+                .fold(px(0.), |sum, width| {
+                    let at_limit = width >= layout.widest - px(0.5);
+                    sum + width + if at_limit { growth } else { px(0.) }
+                });
             needed > without_buttons + px(0.5)
         } else {
             self.scroll.max_offset().x > px(0.5)
         };
-        let settled = self.overflowing == was_overflowing;
+        let settled = !resized && self.overflowing == was_overflowing;
 
         let offset = self.scroll.offset().x;
         let mut next = offset;
@@ -571,6 +601,11 @@ impl DocumentTabsState {
         self.last_slot = slot;
         let ends_changed = self.sync_scroll_ends();
         !settled || next != offset || ends_changed
+    }
+
+    /// The width logical tab `ix` was laid out at, with its separator.
+    fn slot_width(&self, ix: usize) -> Option<Pixels> {
+        self.slot(ix).map(|(left, right)| right - left)
     }
 
     /// Where the last layout put logical tab `ix` in the row of tabs.
@@ -1474,6 +1509,7 @@ impl RenderOnce for DocumentTabs {
             overflowing,
             can_scroll_start,
             can_scroll_end,
+            room,
         ) = self.state.update(cx, |state, cx| {
             state.follow_scroll();
             state.set_direction(rtl);
@@ -1506,6 +1542,7 @@ impl RenderOnce for DocumentTabs {
                 state.overflowing,
                 state.can_scroll_start,
                 state.can_scroll_end,
+                state.room,
             )
         });
         let strip_id = self.id.clone();
@@ -1518,6 +1555,13 @@ impl RenderOnce for DocumentTabs {
         let state_entity = self.state.clone();
         let theme = cx.fluent();
         let colors = &theme.colors;
+        let separator_width = if is_connected && !single_tab {
+            theme.stroke.thin
+        } else {
+            px(0.)
+        };
+        // A lone tab shrinks with the strip and needs no limit of its own.
+        let widest = widest_tab(room.filter(|_| !single_tab), separator_width);
 
         // Build each tab (with its optional leading separator in Connected mode
         // kept inside the same flex-none child so `scroll.scroll_to_item(ix)`
@@ -2001,6 +2045,33 @@ impl RenderOnce for DocumentTabs {
                 };
 
                 let is_small = metrics.effective_size == FluentSize::Small;
+                // What is left of the tab when its title has no room at all:
+                // the icon, the trailing square and the space around them.
+                let title_inset = if !is_connected {
+                    theme.spacing.horizontal.xxs
+                } else if in_title_bar {
+                    theme.spacing.horizontal.xs
+                } else {
+                    px(0.)
+                };
+                let border = if !is_small && palette.selected_border.is_some() {
+                    theme.stroke.thin
+                } else {
+                    px(0.)
+                };
+                let mut narrowest = pad_start + pad_end + (title_inset + border) * 2.;
+                if icon_el.is_some() {
+                    narrowest += TAB_ICON_EDGE + metrics.tab_gap;
+                }
+                if has_trailing {
+                    narrowest += metrics.trailing_size + metrics.tab_gap;
+                }
+                let max_width = widest.max(narrowest);
+                let min_width = if single_tab {
+                    narrowest
+                } else {
+                    TAB_MIN_WIDTH.min(max_width)
+                };
                 // Small uses an overlay. Medium keeps the layout border for
                 // the tab width and focus ring inset, with bottom padding to
                 // balance the top stroke when centring the row.
@@ -2041,8 +2112,8 @@ impl RenderOnce for DocumentTabs {
                         this.w(metrics.tab_height).justify_center()
                     })
                     .when(!is_compact, |this| {
-                        this.when(!single_tab, |this| this.min_w(TAB_MIN_WIDTH))
-                            .max_w(TAB_MAX_WIDTH)
+                        this.min_w(min_width)
+                            .max_w(max_width)
                             .ps(pad_start, cx)
                             .pe(pad_end, cx)
                             .gap(metrics.tab_gap)
@@ -2540,6 +2611,8 @@ impl RenderOnce for DocumentTabs {
                 let layout = StripLayout {
                     room,
                     scroll_buttons,
+                    widest,
+                    separator: separator_width,
                     tab_count,
                     kept: selected_index.unwrap_or(0),
                 };
