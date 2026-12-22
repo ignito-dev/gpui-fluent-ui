@@ -412,7 +412,8 @@ impl RenderOnce for Spinner {
                 .with_color(paint.label)
                 .font_family(theme.font_family.clone())
                 .font_features(theme.font_features.clone())
-                .flex_none()
+                // Beside the ring it wraps in the room the ring leaves.
+                .min_w_0()
         });
         let name = self.accessible_name().cloned();
         let position = self.label_position;
@@ -431,7 +432,9 @@ impl RenderOnce for Spinner {
             .test_support()
             .role(Role::ProgressIndicator)
             .when_some(name, |this, name| this.aria_label(name))
+            // As wide as its label on one line, and no wider than what it is in.
             .flex_none()
+            .max_w_full()
             .when(vertical, |this| this.flex().flex_col())
             .when(!vertical, |this| this.flex_row_dir(cx))
             .items_center()

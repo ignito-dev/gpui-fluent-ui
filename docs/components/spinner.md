@@ -28,7 +28,7 @@ impl Render for Messages {
 ```
 
 The label is shown beside the ring and also names the spinner for assistive
-technology.
+technology. It wraps where the spinner would be wider than what it is in.
 
 ## Variants
 

@@ -8,6 +8,7 @@
 - `Toast` puts footer links that do not fit side by side under one another.
 - `CardHeader` keeps a long truncated title, and the action after it, inside
   the card.
+- `Spinner` wraps a long label instead of growing wider than its container.
 - Planner's Settings page wraps a long workspace file path inside its card
   instead of growing wider than the window.
 
