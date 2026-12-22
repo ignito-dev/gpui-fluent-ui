@@ -2,20 +2,23 @@
 
 ## Unreleased
 
-- Document tabs and dock tabs grow with the text scale, so a title no longer
-  meets the selection indicator. The strip, compact pinned tabs and drag
-  previews follow. Nothing changes at the ordinary text size.
-- `TitleBar` treats its 32px and 48px as the least height and grows when its
-  content needs more, such as document tabs at a large text scale. The window
-  buttons, traffic lights and `TitleBar::content_bounds` follow. A height set
-  with `.h(…)` is kept.
-- The selected document tab stays in view when overflow starts and when titles,
-  icons, close buttons, the order, the text scale or the layout direction
-  change, not only when the strip resizes. A strip the user scrolled away from
-  it is left alone.
-- Document tabs in a narrow strip are at most as wide as the room it has for
-  them, so a whole tab with its close button fits. The scroll buttons go again
-  as soon as the tabs fit without them.
+- `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
+  scrollbar. Theirs was a dim grey in High Contrast.
+- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
+  as typed instead of writing `SS`.
+- The resize handle of a left or right dock is on its inner edge in
+  right-to-left layouts. It was at the edge of the window.
+- Document tabs, dock tabs and drag previews grow with the text scale to
+  keep titles clear of the selection indicator.
+- `TitleBar` grows beyond 32px or 48px when its content needs more room.
+  The window buttons, macOS traffic lights and `TitleBar::content_bounds`
+  follow the caption height. An explicit `.h(…)` still sets a fixed height.
+- A visible selected tab stays in view when the strip or its tabs change.
+  If you scroll away, the strip keeps your scroll position. Keyboard
+  reordering in a right-to-left dock keeps the moved tab in view.
+- Document tabs shrink to fit narrow strips down to the space needed for
+  their icons, buttons and padding. The arrows disappear when the tabs fit
+  without them.
 - Planner's Settings page wraps a long workspace file path inside its card
   instead of growing wider than the window.
 - `CommandPalette` ends its results on a whole row and shows a scrollbar when
@@ -24,12 +27,9 @@
 - `FindBar` makes room for translated **Replace** and **Replace all** captions.
   It reserves room for a short match count and shows truncated captions in
   tooltips.
-- `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
-  scrollbar. Theirs was a dim grey in High Contrast.
-- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
-  as typed instead of writing `SS`.
-- The resize handle of a left or right dock is on its inner edge in
-  right-to-left layouts. It was at the edge of the window.
+- `MenuList::with_max_width` lets a menu grow past Fluent's 300px, so long
+  commands can stay on one line. The menu stays inside the window, and its
+  submenus have the same maximum unless they set their own.
 - Dock dividers are as wide as other thin borders at display scales such as
   110%, 115%, 130% and 135%. There they could be a pixel too wide, or missing.
 - A dock can have its own size tier. `DockSkin` is `Sizable`, and

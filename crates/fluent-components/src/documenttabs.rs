@@ -434,6 +434,9 @@ pub struct DocumentTabsState {
     /// The scroll offset the strip last left or saw, to tell a scroll made
     /// from outside.
     last_offset: Pixels,
+    /// Before a resize, GPUI may clamp a manual scroll to the old tabs in
+    /// the new viewport. Only the final layout determines the new range.
+    manual_offset: Option<Pixels>,
     /// The slot of the tab to keep in view as the last layout had it.
     last_slot: Option<Slot>,
     /// The width the last layout left for the tabs, however many of them
@@ -441,7 +444,7 @@ pub struct DocumentTabsState {
     room: Option<Pixels>,
 }
 
-/// The left and right edges of a tab and its separator from the left end of
+/// The left and right edges of a tab measured from the left end of
 /// the row of tabs. They do not change when the strip scrolls.
 type Slot = (Pixels, Pixels);
 
@@ -458,6 +461,9 @@ struct StripLayout {
     /// The width of a tab's separator.
     separator: Pixels,
     tab_count: usize,
+    /// Minimum width without the cap, including the title when it is
+    /// the only one beside compact tabs.
+    minimum: Pixels,
     /// The logical index of the tab to keep in view.
     kept: usize,
 }
@@ -498,7 +504,7 @@ impl StripLayout {
 }
 
 /// The widest a tab is drawn in a list with `room` for its tabs: one tab with
-/// its separator always fits, however narrow the strip is.
+/// its separator fits unless even the tab's fixed parts need more room.
 fn widest_tab(room: Option<Pixels>, separator: Pixels) -> Pixels {
     room.map_or(TAB_MAX_WIDTH, |room| {
         TAB_MAX_WIDTH.min((room - separator).max(px(0.)))
@@ -527,6 +533,7 @@ impl DocumentTabsState {
             kept_in_view: true,
             selecting: false,
             last_offset: px(0.),
+            manual_offset: None,
             last_slot: None,
             room: None,
         }
@@ -550,47 +557,52 @@ impl DocumentTabsState {
         if layout.tab_count <= 1 {
             // A lone tab shrinks with the strip instead, and is all in view.
             self.kept_in_view = true;
+            self.manual_offset = None;
+            self.pending_rtl_scroll = None;
             return false;
         }
         let was_overflowing = self.overflowing;
-        self.overflowing = if was_overflowing {
-            let without_buttons = layout.room + layout.scroll_buttons;
-            let growth =
-                (widest_tab(Some(without_buttons), layout.separator) - layout.widest).max(px(0.));
-            // How wide a tab at its limit would like to be is not known, so
-            // each is taken to grow all the way.
-            let needed = (0..layout.tab_count)
-                .filter_map(|ix| self.slot_width(ix))
-                .fold(px(0.), |sum, width| {
-                    let at_limit = width >= layout.widest - px(0.5);
-                    sum + width + if at_limit { growth } else { px(0.) }
-                });
-            needed > without_buttons + px(0.5)
-        } else {
-            self.scroll.max_offset().x > px(0.5)
-        };
+        // Compare the whole row against the room without arrows. A tab
+        // capped by the viewport can only fit beside the other tabs after
+        // removing the arrows if its neighbours are all compact: even one
+        // ordinary neighbour needs more than the two arrows together.
+        if !resized || !was_overflowing {
+            let row = self.scroll.bounds().size.width + self.scroll.max_offset().x;
+            let needed = row.max(layout.minimum);
+            self.overflowing = needed > layout.room + layout.scroll_buttons + px(0.5);
+        }
         let settled = !resized && self.overflowing == was_overflowing;
 
         let offset = self.scroll.offset().x;
         let mut next = offset;
-        let slot = self.slot(layout.kept);
+        let slot = self.slot(layout.kept, layout.separator);
         let in_view =
             |s: &Self, offset| slot.is_none_or(|slot| s.offset_showing(slot, offset) == offset);
         // A layout clamps the offset and no more. Anything else is a scroll to
         // some tab that was asked for, and is not to be undone.
         let expected = self.clamp_offset(self.last_offset);
-        if !selecting && (offset - expected).abs() > px(0.5) {
+        let scrolled = (offset - expected).abs() > px(0.5);
+        if selecting || scrolled {
+            self.manual_offset = None;
+        }
+        if !selecting && scrolled {
             self.kept_in_view = in_view(self, offset);
         }
+        if !settled && !self.kept_in_view && !scrolled {
+            self.manual_offset.get_or_insert(self.last_offset);
+        }
         if settled {
+            let manual = self.manual_offset.take();
             if let Some(ix) = self.pending_rtl_scroll.take() {
-                if let Some(slot) = self.slot(ix) {
+                if let Some(slot) = self.slot(ix, layout.separator) {
                     next = self.offset_showing(slot, offset);
                 }
             } else if self.kept_in_view
                 && let Some(slot) = slot
             {
                 next = self.offset_showing(slot, offset);
+            } else if let Some(manual) = manual {
+                next = self.clamp_offset(manual);
             }
             if next != offset {
                 self.scroll.set_offset(point(next, self.scroll.offset().y));
@@ -603,18 +615,15 @@ impl DocumentTabsState {
         !settled || next != offset || ends_changed
     }
 
-    /// The width logical tab `ix` was laid out at, with its separator.
-    fn slot_width(&self, ix: usize) -> Option<Pixels> {
-        self.slot(ix).map(|(left, right)| right - left)
-    }
-
     /// Where the last layout put logical tab `ix` in the row of tabs.
-    fn slot(&self, ix: usize) -> Option<Slot> {
+    /// The leading separator can scroll out of sight when only the tab fits.
+    fn slot(&self, ix: usize, separator: Pixels) -> Option<Slot> {
+        let inset = if ix == 0 { Pixels::ZERO } else { separator };
         if !self.rtl {
             // The handle notes its items before it applies the offset.
             let tab = self.scroll.bounds_for_item(ix)?;
             let left = self.scroll.bounds().left();
-            return Some((tab.left() - left, tab.right() - left));
+            return Some((tab.left() - left + inset, tab.right() - left));
         }
         // The first tab ends where the row does, at the right. Its distance
         // to the others is the same wherever the row is scrolled to.
@@ -622,7 +631,7 @@ impl DocumentTabsState {
         let first = self.rtl_tab_bounds.first()?;
         let row = self.scroll.bounds_for_item(0)?;
         let right = row.size.width - (first.right() - tab.right());
-        Some((right - tab.size.width, right))
+        Some((right - tab.size.width, right - inset))
     }
 
     fn clamp_offset(&self, offset: Pixels) -> Pixels {
@@ -665,6 +674,7 @@ impl DocumentTabsState {
             return;
         }
         self.last_offset = offset;
+        self.manual_offset = None;
         self.pending_rtl_scroll = None;
         if let Some(slot) = self.last_slot {
             self.kept_in_view = self.offset_showing(slot, offset) == offset;
@@ -678,6 +688,7 @@ impl DocumentTabsState {
             return;
         }
         self.rtl = rtl;
+        self.manual_offset = None;
         self.rtl_tab_bounds.clear();
         self.pending_rtl_scroll = None;
         self.last_slot = None;
@@ -691,12 +702,12 @@ impl DocumentTabsState {
     /// order inside a `flex_row_reverse` wrapper, which is the handle's one
     /// item, so the offset is computed from where the last layout put the tab
     /// and again after the next one.
-    fn scroll_to_tab(&mut self, ix: usize) {
+    pub(crate) fn scroll_to_tab(&mut self, ix: usize) {
         if !self.rtl {
             self.scroll.scroll_to_item(ix);
             return;
         }
-        if let Some(slot) = self.slot(ix) {
+        if let Some(slot) = self.slot(ix, Pixels::ZERO) {
             let offset = self.offset_showing(slot, self.clamp_offset(self.scroll.offset().x));
             self.scroll
                 .set_offset(point(offset, self.scroll.offset().y));
@@ -1556,12 +1567,22 @@ impl RenderOnce for DocumentTabs {
         let theme = cx.fluent();
         let colors = &theme.colors;
         let separator_width = if is_connected && !single_tab {
-            theme.stroke.thin
+            window.pixel_snap(theme.stroke.thin)
         } else {
             px(0.)
         };
         // A lone tab shrinks with the strip and needs no limit of its own.
         let widest = widest_tab(room.filter(|_| !single_tab), separator_width);
+
+        // One ordinary tab beside compact pins can fit with as little as
+        // a single button's width to spare. Its capped box cannot tell us
+        // how wide it would be if the arrows went away.
+        let compact = ordered[..pinned_count]
+            .iter()
+            .filter(|tab| self.compact_pinned || tab.compact)
+            .count();
+        let titles = tab_count - compact;
+        let mut minimum = window.pixel_snap(TAB_MIN_WIDTH) * titles as f32;
 
         // Build each tab (with its optional leading separator in Connected mode
         // kept inside the same flex-none child so `scroll.scroll_to_item(ix)`
@@ -2059,12 +2080,34 @@ impl RenderOnce for DocumentTabs {
                 } else {
                     px(0.)
                 };
-                let mut narrowest = pad_start + pad_end + (title_inset + border) * 2.;
+                let snap = |width| window.pixel_snap(width);
+                let mut narrowest = snap(pad_start)
+                    + snap(pad_end)
+                    + (snap(title_inset) + crate::focus::snapped_stroke(window, border)) * 2.;
                 if icon_el.is_some() {
-                    narrowest += TAB_ICON_EDGE + metrics.tab_gap;
+                    narrowest += snap(TAB_ICON_EDGE) + snap(metrics.tab_gap);
                 }
                 if has_trailing {
-                    narrowest += metrics.trailing_size + metrics.tab_gap;
+                    narrowest += snap(metrics.trailing_size) + snap(metrics.tab_gap);
+                }
+                if titles == 1 && compact > 0 && !is_compact {
+                    let weight = if is_connected {
+                        theme.font_weight.regular
+                    } else {
+                        theme.font_weight.semibold
+                    };
+                    let mut run = window.text_style().to_run(title.len());
+                    run.font.weight = weight;
+                    let size = metrics.title_role.token(theme).size;
+                    let label = window
+                        .text_system()
+                        .layout_line(&title, size, &[run], None)
+                        .width
+                        .ceil();
+                    let scale = window.scale_factor();
+                    let width = (narrowest + (label * scale).ceil() / scale)
+                        .clamp(snap(TAB_MIN_WIDTH), snap(TAB_MAX_WIDTH));
+                    minimum = width + (snap(metrics.tab_height) + separator_width) * compact as f32;
                 }
                 let max_width = widest.max(narrowest);
                 let min_width = if single_tab {
@@ -2595,7 +2638,7 @@ impl RenderOnce for DocumentTabs {
         // the strip's.
         let row_boxes: Rc<RefCell<Vec<Bounds<Pixels>>>> = Rc::default();
         let reserved = if in_title_bar {
-            DRAG_AREA_MIN_WIDTH
+            window.pixel_snap(DRAG_AREA_MIN_WIDTH)
         } else {
             px(0.)
         };
@@ -2614,6 +2657,7 @@ impl RenderOnce for DocumentTabs {
                     widest,
                     separator: separator_width,
                     tab_count,
+                    minimum,
                     kept: selected_index.unwrap_or(0),
                 };
                 if state.update(cx, |s, _| s.laid_out(&layout)) {

@@ -717,7 +717,7 @@ impl TabGroupRenderer for TabGroupSkin {
                         let (from, id, _) = visible[movement.from()];
                         let (to, _, _) = visible[movement.to()];
                         if let Some(drag) = group.drag_panel(from, cx) {
-                            state.read(cx).scroll_handle().scroll_to_item(movement.to());
+                            state.update(cx, |state, _| state.scroll_to_tab(movement.to()));
                             group.drop_panel(drag, Some(to), shown == Some(id), window, cx);
                         }
                     }

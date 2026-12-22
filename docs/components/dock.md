@@ -171,7 +171,7 @@ stop. The maximize button is a `Role::Button` named "Maximize" or "Restore".
 | Left, Right, Home, End | Move focus and select a tab |
 | Enter, Space | Activate the focused tab |
 | Delete | Close the focused tab if the panel may be closed |
-| Ctrl+Shift+PageUp / PageDown | Reorder the focused tab within its group when the layout is unlocked |
+| Ctrl+Shift+PageUp / PageDown | Move the focused tab within its unlocked group and scroll it into view in either layout direction |
 | Shift+F10 / Menu | Open the focused tab's context menu, when supplied |
 
 Clicking a tab moves focus into its panel. Middle-click closes a closable

@@ -2524,5 +2524,6 @@ fn an_applications_own_bar_height_stands(cx: &mut TestAppContext) {
     });
     on(cx, window, |window, _| {
         assert_eq!(bounds_of(window, "full").size.height, px(28.));
+        assert_eq!(TitleBar::content_bounds(window).top(), px(28.));
     });
 }
