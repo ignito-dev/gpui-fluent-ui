@@ -10,8 +10,9 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_focused, mount, on};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
-    Button, CompoundButton, Dialog, DialogModalType, Drawer, DrawerModalType, Input, InputState,
-    Menu, MenuBar, MenuBarMenu, MenuItem, Popover, SplitButton,
+    Button, Checkbox, CompoundButton, Dialog, DialogModalType, Drawer, DrawerModalType, Input,
+    InputState, Menu, MenuBar, MenuBarMenu, MenuItem, Popover, Radio, RadioGroup, SplitButton,
+    Switch,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -922,5 +923,145 @@ fn a_bar_alone_shows_its_keys_only_when_entered(cx: &mut TestAppContext) {
         hold_alt(window, false, cx);
         assert!(is_focused(window, "file"));
         assert_eq!(underlines(window), 1);
+    });
+}
+
+// --- checkboxes, radios and switches ---------------------------------------------
+
+/// One of each choice control, logging what it asks for.
+fn choices(log: &Log, checked: bool) -> Vec<AnyElement> {
+    let logs = [(); 4].map(|_| log.clone());
+    let [checkbox, mixed, radio, switch] = logs;
+    vec![
+        Checkbox::new("checkbox")
+            .label("Match case")
+            .access_key('c')
+            .checked(checked)
+            .on_change(move |state, _, _| checkbox.borrow_mut().push(format!("{state:?}")))
+            .into_any_element(),
+        Checkbox::new("mixed")
+            .label("Mixed")
+            .access_key('x')
+            .indeterminate(true)
+            .on_change(move |state, _, _| mixed.borrow_mut().push(format!("mixed {state:?}")))
+            .into_any_element(),
+        Radio::new("radio")
+            .label("Upwards")
+            .access_key('u')
+            .checked(checked)
+            .on_change(move |on, _, _| radio.borrow_mut().push(format!("radio {on}")))
+            .into_any_element(),
+        Switch::new("switch")
+            .label("Wrap")
+            .access_key('w')
+            .checked(checked)
+            .on_change(move |on, _, _| switch.borrow_mut().push(format!("switch {on}")))
+            .into_any_element(),
+    ]
+}
+
+#[gpui_kit::test]
+fn the_key_changes_a_choice_as_a_click_does(cx: &mut TestAppContext) {
+    for (checked, asked) in [
+        (
+            false,
+            vec!["Checked", "mixed Checked", "radio true", "switch true"],
+        ),
+        // A chosen radio has nothing to ask for.
+        (true, vec!["Unchecked", "mixed Checked", "switch false"]),
+    ] {
+        let (window, log) = mount_page(cx, move |log, _, _| choices(log, checked));
+        on(cx, window, |window, cx| {
+            for (typed, id) in [
+                ("alt-c", "checkbox"),
+                ("alt-x", "mixed"),
+                ("alt-u", "radio"),
+                ("alt-w", "switch"),
+            ] {
+                key(window, typed, cx);
+                assert!(is_focused(window, id), "{id}");
+            }
+        });
+        assert_eq!(taken(&log), asked);
+        let nodes = announced(cx, window);
+        for (id, keys) in [
+            ("checkbox", "Alt+C"),
+            ("radio", "Alt+U"),
+            ("switch", "Alt+W"),
+        ] {
+            assert_eq!(shortcut_of(&nodes, id), keys);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_radio_in_a_group_tells_the_group(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let log = log.clone();
+        vec![
+            RadioGroup::new("direction")
+                .selected_index(0)
+                .radio(Radio::new("up").label("Up").access_key('u'))
+                .radio(Radio::new("down").label("Down").access_key('d'))
+                .on_change(move |index, _, _| log.borrow_mut().push(index.to_string()))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        key(window, "alt-d", cx);
+        assert_eq!(taken(&log), ["1"]);
+        key(window, "alt-u", cx);
+        assert_eq!(taken(&log), [""; 0]);
+        assert!(is_focused(window, "up"));
+    });
+}
+
+#[gpui_kit::test]
+fn choices_underline_their_key_when_required_and_not_when_disabled(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let page = |id: &'static str, disabled: bool| {
+            let log = log.clone();
+            Checkbox::new(id)
+                .label("Agree")
+                .access_key('g')
+                .required(true)
+                .disabled(disabled)
+                .on_change(move |_, _, _| log.borrow_mut().push("agree".into()))
+                .into_any_element()
+        };
+        vec![
+            page("agree", false),
+            page("agree-off", true),
+            Switch::new("switch")
+                .label("Wrap")
+                .access_key('w')
+                .required(true)
+                .into_any_element(),
+            Radio::new("off")
+                .label("Off")
+                .access_key('o')
+                .disabled(true)
+                .into_any_element(),
+            Switch::new("switch-off")
+                .label("Zoom")
+                .access_key('z')
+                .disabled(true)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        let ids = ["agree", "switch"];
+        let before = ids.map(|id| bounds_of(window, id));
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 2);
+        assert_eq!(ids.map(|id| bounds_of(window, id)), before);
+        hold_alt(window, false, cx);
+        for typed in ["alt-o", "alt-z"] {
+            key(window, typed, cx);
+            assert!(is_focused(window, "document"), "{typed}");
+        }
+        // The disabled one of the two does not count.
+        key(window, "alt-g", cx);
+        assert_eq!(taken(&log), ["agree"]);
     });
 }

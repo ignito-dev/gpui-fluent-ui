@@ -95,6 +95,15 @@ fn is_alt(modifiers: Modifiers, cx: &App) -> bool {
 
 type Activate = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+type Change<T> = Rc<dyn Fn(&T, &mut Window, &mut App)>;
+
+/// What the key does to a control that asks its caller for the value `next`.
+#[cfg(any(feature = "checkbox", feature = "radio", feature = "switch"))]
+pub(crate) fn change<T: 'static>(on_change: Option<&Change<T>>, next: T) -> Option<Activate> {
+    let on_change = on_change?.clone();
+    Some(Rc::new(move |_, window, cx| on_change(&next, window, cx)))
+}
+
 /// A control drawn with an access key.
 struct Target {
     key: char,

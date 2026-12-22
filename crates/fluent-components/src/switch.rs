@@ -112,6 +112,7 @@ pub struct Switch {
     on_change: Option<ChangeHandler>,
     accessibility_label: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
+    access_key: Option<char>,
     tab_index: isize,
     tab_stop: bool,
     style: StyleRefinement,
@@ -131,6 +132,7 @@ impl Switch {
             on_change: None,
             accessibility_label: None,
             focus_handle: None,
+            access_key: None,
             tab_index: 0,
             tab_stop: true,
             style: StyleRefinement::default(),
@@ -191,6 +193,15 @@ impl Switch {
     /// visible label is not its name, or that has none.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// The access key: Alt and the key focus the switch and flip it from
+    /// anywhere in the window, and it is underlined in the label while Alt
+    /// is held. Which character to choose, and what comes first where several
+    /// controls have it, is as for a Button's access key.
+    pub fn access_key(mut self, key: char) -> Self {
+        self.access_key = Some(key);
         self
     }
 
@@ -474,6 +485,14 @@ impl RenderOnce for Switch {
         let rest = highlighted.unwrap_or(rest);
         let rtl = LayoutDirection::global(cx).is_rtl();
         let interactive = !self.disabled;
+        let shortcut = self
+            .access_key
+            .and_then(|key| crate::access_key::shortcut(key, cx));
+        let access_key = self.access_key.filter(|_| interactive);
+        let access_target = access_key.map(|key| {
+            let change = crate::access_key::change(self.on_change.as_ref(), !self.checked);
+            crate::access_key::target(key, &focus_handle, true, change)
+        });
         // The track and the thumb take the pointer's colours from one
         // answer.
         let hover = Hover::of(self.id.clone(), window);
@@ -529,6 +548,7 @@ impl RenderOnce for Switch {
                 // tiers are the switch's: caption at small, body otherwise.
                 return padded.child(
                     Label::new(label)
+                        .access_key(access_key)
                         .with_id(part::LABEL)
                         .with_size(match size {
                             FluentSize::Small => FluentSize::Small,
@@ -540,6 +560,7 @@ impl RenderOnce for Switch {
             }
             padded.child(
                 Text::new(label)
+                    .access_key(access_key)
                     .presentational(true)
                     .with_id(part::LABEL)
                     .with_role(style.text_role)
@@ -590,6 +611,7 @@ impl RenderOnce for Switch {
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
+            .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
             .when(self.required, |this| {
                 this.aria_description(REQUIRED_DESCRIPTION)
             })
@@ -605,6 +627,7 @@ impl RenderOnce for Switch {
             .child(track)
             .children(second)
             .children(outline)
+            .children(access_target)
             .refine_style(&self.style);
         hover.track(switch)
     }
