@@ -38,9 +38,9 @@ use gpui_kit::{
     KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId,
     LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
     RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent, TouchPhase,
-    UnderlineStyle, WeakEntity, WeakFocusHandle, Window, WindowId, accesskit, actions, canvas,
-    deferred, div, point, prelude::FluentBuilder as _, px, transparent_black,
+    Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent, TouchPhase, WeakEntity,
+    WeakFocusHandle, Window, WindowId, accesskit, actions, canvas, deferred, div, point,
+    prelude::FluentBuilder as _, px, transparent_black,
 };
 
 use crate::chrome::is_window_chrome;
@@ -2310,7 +2310,7 @@ fn access_key(
         .filter(|at| {
             slots[*at]
                 .access_key
-                .is_some_and(|key| key.to_lowercase().eq(typed.to_lowercase()))
+                .is_some_and(|key| crate::access_key::is_key(key, typed))
         })
         .collect();
     match matching.as_slice() {
@@ -2358,26 +2358,8 @@ pub(crate) fn access_key_label(
     key: Option<char>,
     thickness: Pixels,
 ) -> AnyElement {
-    let found = key.and_then(|key| {
-        label
-            .char_indices()
-            .find(|(_, c)| c.to_lowercase().eq(key.to_lowercase()))
-            .map(|(at, c)| at..at + c.len_utf8())
-    });
-    match found {
-        Some(range) => StyledText::new(label)
-            .with_highlights([(
-                range,
-                HighlightStyle {
-                    underline: Some(UnderlineStyle {
-                        thickness,
-                        color: None,
-                        wavy: false,
-                    }),
-                    ..HighlightStyle::default()
-                },
-            )])
-            .into_any_element(),
+    match key.and_then(|key| crate::access_key::first(&label, key)) {
+        Some(at) => crate::access_key::underlined(label, at, thickness).into_any_element(),
         None => label.into_any_element(),
     }
 }

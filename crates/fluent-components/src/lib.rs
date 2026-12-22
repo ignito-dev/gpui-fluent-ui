@@ -61,6 +61,7 @@
 // Internal helpers can have no callers when their consumers are disabled.
 #![cfg_attr(not(feature = "all-components"), allow(dead_code))]
 
+mod access_key;
 #[cfg(feature = "charts")]
 pub mod chart;
 mod chrome;

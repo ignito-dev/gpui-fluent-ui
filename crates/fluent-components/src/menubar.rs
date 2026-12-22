@@ -396,7 +396,7 @@ impl BarState {
             !slot.disabled
                 && slot
                     .access_key
-                    .is_some_and(|key| key.to_lowercase().eq(typed.to_lowercase()))
+                    .is_some_and(|key| crate::access_key::is_key(key, typed))
         })
     }
 
@@ -987,18 +987,13 @@ fn top_level(
         }
     };
 
-    let announce_shortcut = cx.platform_info().os != OperatingSystem::Mac;
+    let shortcut = access_key.and_then(|key| crate::access_key::shortcut(key, cx));
     let name = div()
         .id(id.clone())
         .test_support()
         .role(Role::MenuItem)
         .aria_label(label.clone())
-        .when_some(access_key.filter(|_| announce_shortcut), |this, key| {
-            this.aria_keyshortcuts(SharedString::from(format!(
-                "Alt+{}",
-                crate::keys::uppercase_key_char(key)
-            )))
-        })
+        .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
         .when(!disabled, |this| this.track_focus(&slot.name))
         // A press on the name is let in with what had focus before it still
         // known: the press moves focus to the name.
