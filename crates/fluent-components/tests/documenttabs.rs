@@ -3388,6 +3388,7 @@ fn any_change_keeps_a_visible_selection_in_view(cx: &mut TestAppContext) {
                     cx.update(|cx| change_control_size(FluentSize::Medium, cx));
                     strip.settle(cx);
                     assert!(is_in_view(cx, &strip, "c"), "{case}: after");
+                    on(cx, strip.window, |window, _| window.remove_window());
                 }
             }
         }
@@ -3397,25 +3398,29 @@ fn any_change_keeps_a_visible_selection_in_view(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_change_leaves_a_strip_the_user_scrolled(cx: &mut TestAppContext) {
     for rtl in [false, true] {
-        // The wheel is turned in a frame of its own, or with none between it
-        // and the change.
+        // GPUI Kit draws a frame after a wheel event. Use the handle to
+        // exercise a scroll and a layout change in the same frame too.
         for at_once in [false, true] {
             for (name, change) in CHANGES {
                 set_rtl(cx, rtl);
                 let strip = mount_boxed(cx, px(470.), six_docs(), "c", |s| s);
                 // Scroll "c" off the start of the list.
-                wheel(cx, strip.window, if rtl { 1000. } else { -1000. });
-                if !at_once {
-                    strip.settle(cx);
+                let handle = cx.update(|cx| strip.state.read(cx).scroll_handle().clone());
+                let scrolled = if rtl { px(0.) } else { -handle.max_offset().x };
+                if at_once {
+                    handle.set_offset(point(scrolled, px(0.)));
+                } else {
+                    wheel(cx, strip.window, if rtl { 1000. } else { -1000. });
                     assert!(!is_in_view(cx, &strip, "c"));
                 }
-                let max = cx.update(|cx| strip.state.read(cx).scroll_handle().max_offset().x);
-                let scrolled = if rtl { px(0.) } else { -max };
                 change(&strip, cx);
                 strip.settle(cx);
                 let case = format!("rtl {rtl}, at once {at_once}: {name}");
-                let max = cx.update(|cx| strip.state.read(cx).scroll_handle().max_offset().x);
-                assert_eq!(offset(cx, &strip), scrolled.max(-max), "{case}");
+                assert_eq!(
+                    handle.offset().x,
+                    scrolled.max(-handle.max_offset().x),
+                    "{case}"
+                );
 
                 // A new selection is always shown, this one again as well.
                 for id in ["a", "c"] {
@@ -3423,6 +3428,7 @@ fn a_change_leaves_a_strip_the_user_scrolled(cx: &mut TestAppContext) {
                     strip.settle(cx);
                     assert!(is_in_view(cx, &strip, id), "{case}: selecting {id}");
                 }
+                on(cx, strip.window, |window, _| window.remove_window());
                 scale_text(cx, 1.);
                 cx.update(|cx| change_control_size(FluentSize::Medium, cx));
             }
@@ -3606,6 +3612,7 @@ fn a_strip_that_was_narrow_widens_again(cx: &mut TestAppContext) {
                     fresh.look(cx),
                     "{appearance:?} rtl {rtl}: {width}px after being narrow"
                 );
+                on(cx, fresh.window, |window, _| window.remove_window());
             }
         }
     }
