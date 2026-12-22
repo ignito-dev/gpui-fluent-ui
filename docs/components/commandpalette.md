@@ -18,11 +18,12 @@ measurements below. Large uses the same measurements as medium.
 
 | Part | Fluent tokens and dimensions |
 | --- | --- |
-| Placement | Centred in the title bar's content area, `spacingVerticalS` (8px) below its top. Width up to 600px, with `spacingHorizontalL` (16px) clear on either side. Height up to 60% of the window, clipped to the available room. |
+| Placement | Centred in the title bar's content area, `spacingVerticalS` (8px) below its top. Width up to 600px, with `spacingHorizontalL` (16px) clear on either side. Height up to 60% of the window, clipped to the available room. Results that do not all fit end on a whole row, so the palette can be up to one row shorter. |
 | Surface | `colorNeutralBackground1`, `shadow16`, `borderRadiusXLarge` (8px), `spacingHorizontalXS` (4px) padding, and a `strokeWidthThin` (1px) `colorNeutralStroke2` outline visible in light, dark, and high contrast themes. |
 | Query | Medium underline Input (32px) spanning the full inner surface width with a leading 20px `Search` icon (`colorNeutralForeground3`), aligned with the `strokeWidthThin` (1px) `colorNeutralStroke2` divider below it and followed by a `spacingVerticalXS` (4px) gap before results. |
 | Option | Menu row (32px), `spacingHorizontalSNudge` (6px) padding, `borderRadiusMedium` (4px), 20px icon, Body 1 (14/20px). Menu supplies the resting, hover, pressed and disabled colours. The keyboard selection uses the hover background. |
 | Shortcut and heading | Menu's secondary and heading text (12/20px, `colorNeutralForeground3`). Heading is semibold with `spacingHorizontalS` (8px) inset and 32px height. |
+| Scrollbar | Only when the results do not all fit: Fluent's `colorScrollbarOverlay` thumb, always shown, in a 16px track at the end edge of the results. The rows end where the track begins. |
 | Highlight | Semibold Body 1, `colorNeutralForeground1`, over app-supplied ranges in enabled options. In high contrast the highlight and shortcut use the row foreground on its interactive background. |
 | Empty | Caption 1 (12/16px) with `colorNeutralForeground3`, centred in a 48px (`32 + spacingVerticalL`) row. |
 | Entrance | Popover entrance, `spacingVerticalMNudge` (10px) and `durationSlower` (400ms). Skipped under reduced motion. |
@@ -42,10 +43,13 @@ palette and restores focus before emitting the selected item ID. Escape, outside
 While the query field has marked (composing) text, the palette defers to
 the field: arrows, page keys, Tab and Enter stay in the field, and Escape
 unmarks the text once before a second Escape dismisses the palette.
+Rows and headings grow together with the theme's text scale. In a window
+with room for less than one row, the results take the room there is.
 The app chooses the opening shortcut. Under `LayoutDirection::Rtl`, the query
 input places its search icon on the right and aligns the query and placeholder
 to the right. Group headings and result rows
-lay out right to left with shortcuts on the left.
+lay out right to left with shortcuts on the left, and the scrollbar is on the
+left.
 
 ## Usage
 

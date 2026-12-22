@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `CommandPalette` ends its results on a whole row and shows a scrollbar when
+  they do not all fit. Group headings and results keep one height when text is
+  scaled.
+
 ## 0.2.0-alpha (2026-12-20)
 
 - Switched the opt-in `bundled-mono-font` typeface from JetBrains Mono to

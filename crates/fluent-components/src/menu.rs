@@ -2150,6 +2150,20 @@ impl Look {
             hover_delay: theme.duration.gentle,
         }
     }
+
+    /// Makes every plain row and heading as tall as a row's text at the
+    /// theme's text scale, for a list whose rows must all be one height.
+    pub(crate) fn with_equal_rows(mut self, window: &Window) -> Self {
+        let line = window.pixel_snap(self.text.1.max(self.icon));
+        let row = line + window.pixel_snap(self.inset_y) * 2.;
+        self.item_height = window.pixel_snap(self.item_height).max(row);
+        self
+    }
+
+    /// The least height of an item, and the height of a group header.
+    pub(crate) fn item_height(&self) -> Pixels {
+        self.item_height
+    }
 }
 
 /// Which part of a row an item is drawn as.
