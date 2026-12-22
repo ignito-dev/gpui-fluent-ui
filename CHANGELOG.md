@@ -32,6 +32,10 @@
   right-to-left layouts. It was at the edge of the window.
 - Dock dividers are as wide as other thin borders at display scales such as
   110%, 115%, 130% and 135%. There they could be a pixel too wide, or missing.
+- A dock can have its own size tier. `DockSkin` is `Sizable`, and
+  `DockSkin::size` and `DockSkin::set_size` read and change it on a dock that is
+  on screen. Without one the tab strips and the drag preview follow
+  `control_size`, as before.
 
 ## 0.2.0-alpha (2026-12-20)
 

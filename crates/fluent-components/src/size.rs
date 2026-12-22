@@ -114,8 +114,8 @@ impl Global for ControlSize {}
 /// - Navigation and collections: `TabList`, `Tree`, `List`, `Table`, `DataGrid`, `Nav`,
 ///   `Hamburger`, `NavigationToggle`, `Breadcrumb`, `Accordion`.
 /// - Labels and tags: `Field`, `Label`, `InfoLabel`, `Tag`, `InteractionTag`, `TagGroup`.
-/// - Desktop controls: `DocumentTabs`, `FindBar`, `StatusBar`, `SettingsCard`,
-///   `SettingsExpander`.
+/// - Desktop controls: `DocumentTabs`, the dock (through `DockSkin`), `FindBar`,
+///   `StatusBar`, `SettingsCard`, `SettingsExpander`.
 ///
 /// `Drawer` follows the density for spacing and keeps its own extent.
 /// `Avatar`, `AvatarGroup`, `Persona`, `Badge`, `CounterBadge`, `PresenceBadge`,

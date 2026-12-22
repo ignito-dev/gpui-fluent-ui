@@ -18,7 +18,7 @@ for its tab strip. The strip stays in the panel group.
 | Split divider and dock edge | `colorNeutralStroke2`; `colorNeutralStroke1Hover` under the pointer, `colorCompoundBrandStroke` while held | `strokeWidthThin` |
 | Panel surface | `colorNeutralBackground1` | Fills the group |
 | Maximize / Restore | Small subtle Button, small icon | 24px button, 16px icon |
-| Drag preview | `colorNeutralBackground1`, `colorNeutralStroke1`, `borderRadiusMedium`, `shadow16`; Medium: `spacingHorizontalSNudge` gap, `body_1`; Small: `spacingHorizontalXS` gap, `caption_1` | 32px tall at Medium, 24px tall at Small, max 240px wide, 4px radius (follows app-wide `control_size` and the text scale with the tab strip) |
+| Drag preview | `colorNeutralBackground1`, `colorNeutralStroke1`, `borderRadiusMedium`, `shadow16`; Medium: `spacingHorizontalSNudge` gap, `body_1`; Small: `spacingHorizontalXS` gap, `caption_1` | 32px tall at Medium, 24px tall at Small, max 240px wide, 4px radius (follows the dock's [size tier](#tab-size) and the text scale with the tab strip) |
 
 ## Usage
 
@@ -104,6 +104,29 @@ the Fluent skin installed. Everything else is upstream's `DockArea`:
 `toggle_dock`, `set_dock_size`, `center_min_size`, `set_center_min_size`,
 `set_zoomed_in`, `set_locked`, `dump` and `load`. `DockLayout::h_split()`,
 `v_split()` and `tabs()` describe a layout.
+
+## Tab size
+
+The tab strips follow the application's `control_size`. Give a dock its own
+size tier to keep it at another density. `DockSkin` is `Sizable`, so build the
+skin yourself in place of calling `dock::dock_area`:
+
+```rust,ignore
+let mut skin = None;
+let area = cx.new(|cx| {
+    let small = Rc::new(DockSkin::new(cx.weak_entity()).small());
+    skin = Some(small.clone());
+    DockArea::new("workspace", Some(1), window, cx).with_renderer(small)
+});
+```
+
+Keep the `Rc<DockSkin>` if the size can change while the dock is open.
+`DockSkin::set_size(Option<FluentSize>, cx)` changes it and redraws the dock,
+and `DockSkin::size()` reads it. `None` follows `control_size`.
+
+The size reaches every tab strip in the area and the drag preview. Tabs are
+24px tall at Small and 32px at Medium and Large, and both grow with the text
+scale. The Maximize button is always 24px. Panels keep their own sizes.
 
 ## Panels and layouts
 

@@ -13,11 +13,12 @@ use std::rc::Rc;
 
 use common::{announced, bounds_of, mount, on, painted_boxes, painted_boxes_within};
 use fluent_components::dock::{
-    self, DockArea, DockEvent, DockLayout, DockPanel, DockPlacement, Panel, PanelEvent, part,
+    self, DockArea, DockEvent, DockLayout, DockPanel, DockPlacement, DockSkin, Panel, PanelEvent,
+    part,
 };
 use fluent_components::{
-    Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Tree, TreeItem,
-    TreeState, documenttabs, tooltip,
+    Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Sizable as _, Tree,
+    TreeItem, TreeState, change_control_size, documenttabs, tooltip,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use fluent_tokens::BrandRamp;
@@ -1427,8 +1428,6 @@ fn selected_panel_tab_aligns_with_its_neighbor_at_every_scale(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn dock_tab_strip_and_drag_preview_follow_global_control_size(cx: &mut TestAppContext) {
-    use fluent_components::{FluentSize, change_control_size};
-
     let stage = Stage::open(cx);
     let [alpha, beta, gamma] = stage.pages(cx, ["Alpha", "Beta", "Gamma"]);
     two_groups(&stage, cx, &[&alpha, &beta], &[&gamma], px(360.));
@@ -2600,4 +2599,181 @@ fn a_divider_keeps_its_width_under_the_pointer_and_while_dragged(cx: &mut TestAp
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// A dock whose skin `configure` sets up, with one group of `pages`, and the
+/// handle an application keeps to its skin.
+fn sized_dock(
+    window: &mut Window,
+    cx: &mut App,
+    pages: &[&Entity<Page>],
+    configure: impl FnOnce(DockSkin) -> DockSkin,
+) -> (Entity<DockArea>, Rc<DockSkin>) {
+    let mut kept = None;
+    let area = cx.new(|cx| {
+        let skin = Rc::new(configure(DockSkin::new(cx.weak_entity())));
+        kept = Some(skin.clone());
+        DockArea::new("sized", Some(1), window, cx).with_renderer(skin)
+    });
+    area.update(cx, |area, cx| {
+        let mut tabs = DockLayout::tabs();
+        for page in pages {
+            tabs = tabs.panel_view(dock::panel((*page).clone()), cx);
+        }
+        area.set_center(tabs, window, cx);
+    });
+    (area, kept.expect("the area was built"))
+}
+
+/// The heights of a page's tab, of the band it is in, and of the preview that
+/// follows the pointer when the tab is dragged.
+fn tab_heights(stage: &Stage, cx: &mut TestAppContext, page: &Entity<Page>) -> [Pixels; 3] {
+    let shown = stage.bounds(cx, tab(page));
+    let band = stage.bounds(cx, content(page.read_with(cx, |page, _| page.name))).top()
+        - shown.top()
+        // The band's own stroke, under the tabs.
+        - px(1.);
+    let from = shown.center();
+    let preview = on(cx, stage.window, |window, cx| {
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        for by in [px(4.), px(8.)] {
+            let to = point(from.x + by, from.y);
+            window.pointer_move(to, Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+        }
+        assert!(cx.has_active_drag(), "a tab is being dragged");
+        let preview = window.find("dock-drag-preview").bounds().size.height;
+        window.pointer_up(from, MouseButton::Left, cx);
+        window.pointer_move(point(px(1.), px(1.)), None, cx);
+        preview
+    });
+    stage.settle(cx);
+    [shown.size.height, band, preview]
+}
+
+#[gpui_kit::test]
+fn two_docks_in_one_window_have_their_own_sizes(cx: &mut TestAppContext) {
+    type Areas = Rc<RefCell<Vec<Entity<DockArea>>>>;
+    let areas = Areas::default();
+    let window = mount(cx, WINDOW, {
+        let areas = areas.clone();
+        move |_, _| {
+            areas
+                .borrow()
+                .iter()
+                .map(|area| {
+                    div()
+                        .w(AREA.width)
+                        .h(AREA.height / 2.)
+                        .child(area.clone())
+                        .into_any_element()
+                })
+                .collect()
+        }
+    });
+    let stage = Stage {
+        window,
+        slot: Rc::default(),
+    };
+    // Two panels each: Base does not let the only panel of an area be dragged.
+    let [alpha, beta, gamma, delta] = stage.pages(cx, ["Alpha", "Beta", "Gamma", "Delta"]);
+    let (own, follows) = on(cx, window, |window, cx| {
+        let (first, own) = sized_dock(window, cx, &[&alpha, &gamma], |skin| skin.small());
+        let (second, follows) = sized_dock(window, cx, &[&beta, &delta], |skin| skin);
+        areas.borrow_mut().extend([first, second]);
+        (own, follows)
+    });
+    stage.settle(cx);
+    assert_eq!(own.size(), Some(FluentSize::Small));
+    assert_eq!(follows.size(), None);
+
+    for (scale, small, medium) in [(1., px(24.), px(32.)), (2., px(40.), px(52.))] {
+        cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(scale), cx));
+        // The application's own size reaches the dock that has none, and only
+        // that one.
+        for (tier, followed) in [(FluentSize::Medium, medium), (FluentSize::Small, small)] {
+            cx.update(|cx| {
+                change_control_size(tier, cx);
+                own.set_size(Some(FluentSize::Small), cx);
+            });
+            stage.settle(cx);
+            assert_eq!(tab_heights(&stage, cx, &alpha), [small; 3], "{scale}x");
+            assert_eq!(tab_heights(&stage, cx, &beta), [followed; 3], "{scale}x");
+
+            // Large has the height of Medium here, as in DocumentTabs.
+            cx.update(|cx| own.set_size(Some(FluentSize::Large), cx));
+            stage.settle(cx);
+            assert_eq!(tab_heights(&stage, cx, &alpha), [medium; 3], "{scale}x");
+            assert_eq!(tab_heights(&stage, cx, &beta), [followed; 3], "{scale}x");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_new_size_redraws_a_dock_that_nothing_else_changed(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [alpha, beta] = stage.pages(cx, ["Alpha", "Beta"]);
+    let (area, skin) = on(cx, stage.window, |window, cx| {
+        sized_dock(window, cx, &[&alpha], |skin| skin)
+    });
+    *stage.slot.borrow_mut() = Some(area.clone());
+    stage.settle(cx);
+    // Read without asking for a frame: the change has to bring its own.
+    let drawn = |cx: &mut TestAppContext, page: &Entity<Page>| {
+        cx.run_until_parked();
+        let shown = stage.bounds(cx, tab(page));
+        let panel = stage.bounds(cx, content(page.read_with(cx, |page, _| page.name)));
+        (shown.size.height, panel.top() - shown.top())
+    };
+    let small = (px(24.), px(25.));
+    let medium = (px(32.), px(33.));
+    assert_eq!(drawn(cx, &alpha), medium);
+
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    assert_eq!(skin.size(), Some(FluentSize::Small));
+    assert_eq!(drawn(cx, &alpha), small);
+
+    // From code that is updating the area itself.
+    cx.update(|cx| area.update(cx, |_, cx| skin.set_size(Some(FluentSize::Medium), cx)));
+    assert_eq!(drawn(cx, &alpha), medium);
+
+    // No size follows the application's again.
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    assert_eq!(drawn(cx, &alpha), medium);
+    cx.update(|cx| skin.set_size(None, cx));
+    assert_eq!(skin.size(), None);
+    assert_eq!(drawn(cx, &alpha), small);
+
+    // A group made later has the dock's size too.
+    cx.update(|cx| skin.set_size(Some(FluentSize::Medium), cx));
+    on(cx, stage.window, |window, cx| {
+        area.update(cx, |area, cx| {
+            let tabs = DockLayout::tabs().panel_view(dock::panel(beta.clone()), cx);
+            area.set_center(tabs, window, cx);
+        });
+    });
+    stage.settle(cx);
+    assert_eq!(drawn(cx, &beta), medium);
+}
+
+#[gpui_kit::test]
+fn a_size_set_after_the_dock_is_gone_does_nothing(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [alpha] = stage.pages(cx, ["Alpha"]);
+    let (area, skin) = on(cx, stage.window, |window, cx| {
+        sized_dock(window, cx, &[&alpha], |skin| skin)
+    });
+    *stage.slot.borrow_mut() = Some(area.clone());
+    stage.settle(cx);
+
+    let gone = area.downgrade();
+    drop(area);
+    stage.slot.borrow_mut().take();
+    stage.settle(cx);
+    assert!(gone.upgrade().is_none(), "the skin does not keep its area");
+
+    cx.update(|cx| skin.set_size(Some(FluentSize::Small), cx));
+    stage.settle(cx);
+    assert_eq!(skin.size(), Some(FluentSize::Small));
 }
