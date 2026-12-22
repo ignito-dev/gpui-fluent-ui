@@ -3419,7 +3419,8 @@ impl RenderOnce for DataGrid {
                                 ScrollbarPlacement::BottomLeft
                             } else {
                                 ScrollbarPlacement::BottomRight
-                            }),
+                            })
+                            .styles(crate::paint::scrollbar_styles(cx)),
                     ),
             )
             .children(drag)

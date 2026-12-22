@@ -296,3 +296,26 @@ fn readers_report_what_the_builders_set() {
         "Ctrl+Shift+K"
     );
 }
+
+/// `ß` in capitals is `SS`, which would read as two keys.
+#[gpui_kit::test]
+fn a_letter_with_no_capital_of_one_character_stays_as_typed(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        [("eszett", "alt-cmd-ß"), ("cyrillic", "alt-cmd-д")]
+            .map(|(id, stroke)| {
+                Keycap::new(keys(stroke))
+                    .with_id(id)
+                    .with_os(OperatingSystem::Mac)
+                    .into_any_element()
+            })
+            .into()
+    });
+    on(cx, window, |window, _| {
+        assert_eq!(window.find("eszett").value(), Some("Option+Command+ß"));
+        assert_eq!(window.find("cyrillic").value(), Some("Option+Command+Д"));
+    });
+    assert_eq!(
+        shortcut_label(&keys("alt-cmd-ß"), OperatingSystem::Mac),
+        "⌥⌘ß"
+    );
+}

@@ -1760,3 +1760,23 @@ fn escape_closes_only_hover_opened_submenu_in_menu_bar(cx: &mut TestAppContext) 
         assert!(is_focused(window, "document"));
     });
 }
+
+#[gpui_kit::test]
+fn an_access_key_with_no_capital_of_one_character_is_announced_as_typed(cx: &mut TestAppContext) {
+    set_os(cx, OperatingSystem::Windows);
+    let log: Log = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            MenuBar::new("bar")
+                .menu(
+                    MenuBarMenu::new("size", "Größe")
+                        .access_key('ß')
+                        .item(item(&log, "one", "One")),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let nodes = announced(cx, window);
+    assert_eq!(announced_node(&nodes, "size")["keyboard_shortcut"], "Alt+ß");
+}

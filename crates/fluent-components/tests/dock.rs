@@ -2288,3 +2288,68 @@ fn hidden_dock_tab_resets_input_alignment_when_direction_changes(cx: &mut TestAp
 
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
 }
+
+#[gpui_kit::test]
+fn a_side_docks_edge_is_the_seam_and_follows_the_pointer_in_both_directions(
+    cx: &mut TestAppContext,
+) {
+    let stage = Stage::open(cx);
+    let [main, left, inner, right] = stage.pages(cx, ["Main", "Left", "Inner", "Right"]);
+    stage.area(cx, |area, window, cx| {
+        let tabs = |page: &Entity<Page>, cx: &mut Context<DockArea>| {
+            DockLayout::tabs().panel_view(dock::panel(page.clone()), cx)
+        };
+        area.set_center(tabs(&main, cx), window, cx);
+        let split = DockLayout::h_split()
+            .child(tabs(&left, cx), Some(px(120.)))
+            .child(tabs(&inner, cx), None);
+        area.set_dock(DockPlacement::Left, split, window, cx);
+        area.set_dock(DockPlacement::Right, tabs(&right, cx), window, cx);
+        area.set_dock_size(DockPlacement::Left, px(240.), window, cx);
+        area.set_dock_size(DockPlacement::Right, px(140.), window, cx);
+    });
+    // The seam of a dock with the centre, and which way the centre is.
+    let seam = |cx: &mut TestAppContext, names: [&str; 2]| {
+        let dock = stage
+            .bounds(cx, content(names[0]))
+            .union(&stage.bounds(cx, content(names[1])));
+        if dock.right() <= stage.bounds(cx, content("Main")).left() {
+            (dock.right(), 1.)
+        } else {
+            (dock.left(), -1.)
+        }
+    };
+
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        cx.update(|cx| direction.set_global(cx));
+        stage.settle(cx);
+
+        for (edge, names) in [
+            ("dock-edge-left", ["Left", "Inner"]),
+            ("dock-edge-right", ["Right", "Right"]),
+        ] {
+            let (at, inward) = seam(cx, names);
+            assert_eq!(
+                (inward > 0.) == (edge == "dock-edge-left"),
+                !direction.is_rtl()
+            );
+            let handle = stage.bounds(cx, edge);
+            let hugged = if inward > 0. {
+                handle.right()
+            } else {
+                handle.left()
+            };
+            assert_eq!(hugged, at, "{direction:?}: {edge}");
+
+            let to = point(handle.center().x + px(30.) * inward, handle.center().y);
+            stage.drag(cx, handle.center(), to);
+            assert_eq!(seam(cx, names).0, to.x, "{direction:?}: {edge}");
+        }
+
+        // Base lays a split out from the left in both directions.
+        let from = stage.bounds(cx, content("Inner")).origin;
+        let to = point(from.x + px(10.), from.y);
+        stage.drag(cx, from, to);
+        assert_eq!(stage.bounds(cx, content("Left")).right(), to.x);
+    }
+}

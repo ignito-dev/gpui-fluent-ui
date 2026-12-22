@@ -507,13 +507,15 @@ fn key_name(key: &str, os: OperatingSystem) -> SharedString {
         "function" if mac => "fn",
         "function" => "Fn",
         // A letter in capitals, as it is printed on the key; a function key
-        // as `F5`; any other key as GPUI names it, its first letter raised.
+        // as `F5`; any other key as GPUI names it, its first letter raised
+        // when its uppercase is a single character.
         key => {
             let mut chars = key.chars();
             return match chars.next() {
                 None => SharedString::default(),
                 Some(first) => {
-                    let mut name: String = first.to_uppercase().collect();
+                    let mut name = String::with_capacity(key.len());
+                    name.push(crate::keys::uppercase_key_char(first));
                     name.push_str(chars.as_str());
                     name.into()
                 }

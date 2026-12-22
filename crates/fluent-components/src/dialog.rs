@@ -2506,7 +2506,8 @@ impl RenderOnce for Dialog {
                                         ScrollbarPlacement::BottomLeft
                                     } else {
                                         ScrollbarPlacement::BottomRight
-                                    }),
+                                    })
+                                    .styles(crate::paint::scrollbar_styles(cx)),
                             )
                         })
                         .when(has_actions, |this| {

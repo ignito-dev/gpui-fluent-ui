@@ -12658,3 +12658,17 @@ fn default_close_label_tracks_application_language(cx: &mut TestAppContext) {
         assert_eq!(window.find(part::CLOSE).label(), Some("Close"));
     });
 }
+
+#[gpui_kit::test]
+fn a_dialog_that_scrolls_draws_the_fluent_scrollbar(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+
+    let mounted = mount_dialog(cx, |dialog| dialog.child(div().h(px(1600.))));
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    on(cx, mounted.window, |window, cx| {
+        open(&mounted, window, cx);
+        window.render_frame(cx);
+        let content = bounds_of(window, part::CONTENT);
+        assert!(common::scrollbar_thumb(window, content, cx).is_some());
+    });
+}

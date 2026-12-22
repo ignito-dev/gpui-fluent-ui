@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `Dialog`, `Drawer`, `DataGrid`, `Textarea` and `layout::Page` draw the Fluent
+  scrollbar. Theirs was a dim grey in High Contrast.
+- `Keycap`, the shortcut labels and the access keys `MenuBar` announces keep `ß`
+  as typed instead of writing `SS`.
+- The resize handle of a left or right dock is on its inner edge in
+  right-to-left layouts. It was at the edge of the window.
 - Planner's Settings page wraps a long workspace file path inside its card
   instead of growing wider than the window.
 - `CommandPalette` ends its results on a whole row and shows a scrollbar when
