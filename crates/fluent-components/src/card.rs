@@ -932,6 +932,9 @@ impl RenderOnce for CardHeader {
             .flex()
             .flex_col()
             .flex_grow(1.)
+            // The image and the action keep their place: a long title gives
+            // way.
+            .min_w_0()
             .when_some(self.header, |text, header| {
                 text.child(
                     div()
@@ -954,7 +957,7 @@ impl RenderOnce for CardHeader {
             .id(part::HEADER)
             .test_support()
             .flex_row_dir(cx)
-            .when(self.grow, |header| header.flex_grow(1.))
+            .when(self.grow, |header| header.flex_grow(1.).min_w_0())
             .items_center()
             .children(image)
             .child(text)
