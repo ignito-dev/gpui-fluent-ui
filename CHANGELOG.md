@@ -5,6 +5,8 @@
 - `CommandPalette` ends its results on a whole row and shows a scrollbar when
   they do not all fit. Group headings and results keep one height when text is
   scaled.
+- `FindBar` makes room for translated **Replace** and **Replace all** captions.
+  One that still does not fit shows its full text in a tooltip.
 
 ## 0.2.0-alpha (2026-12-20)
 

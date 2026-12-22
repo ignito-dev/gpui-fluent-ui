@@ -316,6 +316,8 @@ fn the_replace_row_aligns_with_the_find_row(cx: &mut TestAppContext) {
         assert_eq!(replace_all_btn.size.height, px(32.));
         assert_eq!(replace_btn.origin.x - replace_field.right(), px(8.));
         assert_eq!(replace_all_btn.origin.x - replace_btn.right(), px(8.));
+        assert_eq!(replace_all_btn.right() - replace_btn.left(), px(216.));
+        assert_eq!(replace_field.size.width, px(242.));
         assert_eq!(
             replace_all_btn.right(),
             bounds_of(window, part::CLOSE).right()
@@ -951,9 +953,13 @@ fn localized_controls_fields_tooltips_and_counts(cx: &mut TestAppContext) {
             state.focus(window, cx);
         });
         window.render_frame(cx);
-        let replace = bounds_of(window, part::REPLACE);
-        let all = bounds_of(window, part::REPLACE_ALL);
-        assert!((replace.size.width - all.size.width).abs() <= px(1.));
+        assert!(caption_is_whole(window, part::REPLACE, "Cambiar", cx));
+        assert!(caption_is_whole(
+            window,
+            part::REPLACE_ALL,
+            "Cambiar todo",
+            cx
+        ));
         for (id, name) in [
             ("bar", "Buscar"),
             (part::OPTIONS, "Opciones"),
@@ -1212,4 +1218,340 @@ fn enter_during_composition_and_cancelled_preedit_do_not_submit(cx: &mut TestApp
     }
     on(cx, window, |window, cx| window.input("x", cx));
     assert_eq!(events.take(), [FindEvent::ReplaceDraftChange("x".into())]);
+}
+
+/// Whether a button has room for all of `caption`, in the font it is drawn in.
+fn caption_is_whole(window: &mut Window, id: &'static str, caption: &str, cx: &App) -> bool {
+    use fluent_components::button::part::LABEL;
+
+    let theme = cx.fluent();
+    let button = bounds_of(window, id);
+    let label = window.within(id).find(LABEL).bounds();
+    let (text, weight) = if button.size.height == FluentSize::Small.control_height() {
+        (
+            theme.typography.caption_1,
+            theme.typography.caption_1.weight,
+        )
+    } else {
+        (
+            theme.typography.body_1,
+            theme.typography.body_1_strong.weight,
+        )
+    };
+    let mut font = gpui_kit::font(theme.font_family.clone());
+    font.weight = weight;
+    let run = gpui_kit::TextRun {
+        len: caption.len(),
+        font,
+        color: theme.colors.neutral_foreground_1,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let drawn = window
+        .text_system()
+        .shape_line(caption.to_string().into(), text.size, &[run], None)
+        .width;
+    assert!(
+        label.left() >= button.left() && label.right() <= button.right(),
+        "{caption}: {label:?} outside {button:?}"
+    );
+    label.size.width >= drawn
+}
+
+/// Captions for one bar's Replace and Replace all buttons.
+fn captions(replace: &'static str, replace_all: &'static str) -> FindBarLabels {
+    let mut labels = FindBarLabels::default();
+    labels.replace = Some(replace.into());
+    labels.replace_all = Some(replace_all.into());
+    labels
+}
+
+/// A bar in a window of `width`, from one side of it to the other, with its
+/// replace row open.
+fn mount_across(
+    cx: &mut TestAppContext,
+    width: f32,
+    labels: FindBarLabels,
+    configure: impl Fn(FindBar) -> FindBar + 'static,
+) -> (AnyWindowHandle, Entity<FindState>) {
+    use gpui_kit::{ParentElement as _, Styled as _, div, size};
+
+    let retained = Retained::default();
+    let window = mount(cx, size(px(width), px(400.)), {
+        let retained = retained.clone();
+        move |window, cx| {
+            let made = retained.0.get().is_some();
+            let (find, _) = retained.get_or_make(window, cx);
+            if !made {
+                find.update(cx, |find, cx| {
+                    find.set_labels(labels.clone(), window, cx);
+                    find.set_replace_open(true, cx);
+                });
+            }
+            vec![
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .child(configure(FindBar::new("bar", &find)))
+                    .into_any_element(),
+            ]
+        }
+    });
+    (window, retained.find())
+}
+
+/// Where the parts whose place depends on the captions are.
+fn places(window: &Window) -> Vec<Bounds<Pixels>> {
+    [
+        "bar",
+        part::EXPAND_TOGGLE,
+        part::FIND_FIELD,
+        part::OPTIONS,
+        part::PREVIOUS,
+        part::CLOSE,
+        part::REPLACE_FIELD,
+        part::REPLACE,
+        part::REPLACE_ALL,
+    ]
+    .map(|id| bounds_of(window, id))
+    .to_vec()
+}
+
+/// The least width of the text either field can be edited in.
+fn editable_width(window: &mut Window) -> Pixels {
+    [part::FIND_FIELD, part::REPLACE_FIELD]
+        .map(|id| {
+            window
+                .within(id)
+                .find(fluent_components::input::part::FIELD)
+                .bounds()
+                .size
+                .width
+        })
+        .into_iter()
+        .fold(px(f32::MAX), Pixels::min)
+}
+
+/// The fields line up at both edges, and nothing overlaps or leaves the bar.
+fn assert_aligned(window: &Window, rtl: bool, context: &str) {
+    let bar = bounds_of(window, "bar");
+    let find = bounds_of(window, part::FIND_FIELD);
+    let field = bounds_of(window, part::REPLACE_FIELD);
+    let replace = bounds_of(window, part::REPLACE);
+    let all = bounds_of(window, part::REPLACE_ALL);
+    let close = bounds_of(window, part::CLOSE);
+    assert_eq!(find.left(), field.left(), "{context}");
+    assert_eq!(find.right(), field.right(), "{context}");
+    if rtl {
+        assert!(
+            all.left() >= bar.left() && all.right() < replace.left(),
+            "{context}"
+        );
+        assert!(replace.right() < field.left(), "{context}");
+        assert_eq!(all.left(), close.left(), "{context}");
+    } else {
+        assert!(field.right() < replace.left(), "{context}");
+        assert!(
+            replace.right() < all.left() && all.right() <= bar.right(),
+            "{context}"
+        );
+        assert_eq!(all.right(), close.right(), "{context}");
+    }
+}
+
+/// Captions that fit half of the column leave the bar as it is: equal
+/// buttons in the 216px (Medium) or 168px (Small) the find row takes.
+#[gpui_kit::test]
+fn captions_that_fit_half_the_column_get_equal_buttons(cx: &mut TestAppContext) {
+    for (tier, half, field) in [
+        (FluentSize::Medium, px(104.), px(242.)),
+        (FluentSize::Small, px(82.), px(224.)),
+    ] {
+        let (window, _) = mount_across(cx, 640., captions("Replace", "All"), move |bar| {
+            bar.with_size(tier)
+        });
+        on(cx, window, |window, _| {
+            for id in [part::REPLACE, part::REPLACE_ALL] {
+                assert_eq!(bounds_of(window, id).size.width, half, "{tier:?} {id}");
+            }
+            for id in [part::FIND_FIELD, part::REPLACE_FIELD] {
+                assert_eq!(bounds_of(window, id).size.width, field, "{tier:?} {id}");
+            }
+            assert_aligned(window, false, "captions that fit");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn translated_captions_are_shown_whole_where_there_is_room(cx: &mut TestAppContext) {
+    use fluent_theme::FluentTheme;
+    use gpui_kit::base::LayoutDirection;
+
+    const GERMAN: (&str, &str) = ("Ersetzen", "Alle ersetzen");
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        for docked in [false, true] {
+            for text_scale in [1., 2.] {
+                for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+                    let context = format!("{tier:?} docked={docked} {text_scale}x {direction:?}");
+                    cx.update(|cx| {
+                        fluent_components::init(cx);
+                        FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx);
+                        direction.set_global(cx);
+                    });
+                    let (window, find) =
+                        mount_across(cx, 1280., captions(GERMAN.0, GERMAN.1), move |bar| {
+                            bar.with_size(tier).docked(docked)
+                        });
+                    on(cx, window, |window, cx| {
+                        let first = places(window);
+                        for _ in 0..3 {
+                            window.render_frame(cx);
+                        }
+                        assert_eq!(first, places(window), "{context}: moved after a frame");
+                        assert_aligned(window, direction.is_rtl(), &context);
+                        assert!(editable_width(window) >= px(72.), "{context}");
+                        // A floating bar has no room for them at twice the size.
+                        let whole = docked || text_scale == 1.;
+                        for (id, caption) in
+                            [(part::REPLACE, GERMAN.0), (part::REPLACE_ALL, GERMAN.1)]
+                        {
+                            if whole {
+                                assert!(caption_is_whole(window, id, caption, cx), "{context}");
+                            }
+                            assert_eq!(window.find(id).label(), Some(caption));
+                        }
+                        // The count does not take the captions' room or move a part.
+                        find.update(cx, |find, cx| find.set_matches(Some(2), 17, cx));
+                        window.render_frame(cx);
+                        assert_eq!(first, places(window), "{context}: moved by the count");
+                        assert!(editable_width(window) >= px(72.), "{context}: with a count");
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// A Small bar in a 320px window has room for its fields' minimum, and a
+/// Medium one only for its find row: neither gives that up for a caption.
+#[gpui_kit::test]
+fn long_captions_leave_the_fields_their_room_in_a_narrow_window(cx: &mut TestAppContext) {
+    for docked in [false, true] {
+        let small = |cx: &mut TestAppContext, labels| {
+            mount_across(cx, 320., labels, move |bar| bar.small().docked(docked)).0
+        };
+        let window = small(cx, captions("Ersetzen und weiter", "Alle ersetzen"));
+        on(cx, window, |window, _| {
+            assert_aligned(window, false, "Small at 320px");
+            assert!(editable_width(window) >= px(72.));
+            // No more than the gap a count would need besides.
+            assert!(editable_width(window) < px(75.));
+        });
+
+        let medium = |cx: &mut TestAppContext, labels| {
+            let (window, _) =
+                mount_across(cx, 320., labels, move |bar| bar.medium().docked(docked));
+            on(cx, window, |window, _| places(window))
+        };
+        let short = medium(cx, captions("Replace", "All"));
+        let long = medium(cx, captions("Ersetzen", "Alle ersetzen"));
+        // All but the two buttons, which share the same column by their needs.
+        assert_eq!(short[..7], long[..7], "docked={docked}");
+        assert_eq!(short[7].left(), long[7].left());
+        assert_eq!(short[8].right(), long[8].right());
+    }
+}
+
+/// Only a caption that is cut short gets a tooltip without `tooltips(true)`,
+/// and the button keeps its focus when the bar's width changes that.
+#[gpui_kit::test]
+fn a_caption_cut_short_is_shown_in_a_tooltip(cx: &mut TestAppContext) {
+    use fluent_components::tooltip::part::SURFACE;
+    use gpui_kit::size;
+
+    let (window, _) = mount_across(cx, 1280., captions("Ersetzen", "Alle ersetzen"), |bar| {
+        bar.docked(true)
+    });
+    on(cx, window, |window, _| window.activate_window());
+    cx.run_until_parked();
+    let focus_replace_all = |cx: &mut TestAppContext| {
+        on(cx, window, |window, cx| {
+            for _ in 0..20 {
+                window.press("tab", cx);
+                window.render_frame(cx);
+                if window.find(part::REPLACE_ALL).focused() == Some(true) {
+                    return;
+                }
+            }
+            panic!("Tab did not reach Replace all");
+        });
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            window.try_find(SURFACE).is_some()
+        })
+    };
+    assert!(!focus_replace_all(cx), "a whole caption needs no tooltip");
+
+    cx.simulate_window_resize(window, size(px(320.), px(400.)));
+    on(cx, window, |window, cx| {
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        assert_eq!(window.find(part::REPLACE_ALL).focused(), Some(true));
+        assert!(!caption_is_whole(
+            window,
+            part::REPLACE_ALL,
+            "Alle ersetzen",
+            cx
+        ));
+        window.press("shift-tab", cx);
+        window.render_frame(cx);
+    });
+    assert!(focus_replace_all(cx), "a cut caption is shown whole");
+}
+
+/// Two bars in one window size their captions apart, and a change of
+/// language moves the bar at once.
+#[gpui_kit::test]
+fn each_bar_follows_its_own_captions(cx: &mut TestAppContext) {
+    let (first, second) = (Retained::default(), Retained::default());
+    let window = mount(cx, SMALL_WINDOW, {
+        let bars = [("first", first.clone()), ("second", second.clone())];
+        move |window, cx| {
+            bars.iter()
+                .map(|(id, retained)| {
+                    let (find, _) = retained.get_or_make(window, cx);
+                    FindBar::new(*id, &find).into_any_element()
+                })
+                .collect()
+        }
+    });
+    on(cx, window, |window, cx| {
+        for bar in [&first, &second] {
+            bar.find().update(cx, |find, cx| {
+                find.set_labels(captions("Replace", "All"), window, cx);
+                find.set_replace_open(true, cx);
+            });
+        }
+        window.render_frame(cx);
+        let widths = |window: &mut Window, bar: &'static str| {
+            [part::FIND_FIELD, part::REPLACE, part::REPLACE_ALL]
+                .map(|id| window.within(bar).find(id).bounds().size.width)
+        };
+        let short = [px(242.), px(104.), px(104.)];
+        assert_eq!(widths(window, "first"), short);
+        assert_eq!(widths(window, "second"), short);
+        second.find().update(cx, |find, cx| {
+            find.set_labels(captions("Ersetzen", "Alle ersetzen"), window, cx)
+        });
+        window.render_frame(cx);
+        assert_eq!(widths(window, "first"), short);
+        let [field, replace, all] = widths(window, "second");
+        assert!(field < short[0] && all > replace);
+        assert_eq!(field + replace + all, px(242. + 104. * 2.));
+    });
 }

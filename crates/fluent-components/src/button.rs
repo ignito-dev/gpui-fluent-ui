@@ -960,6 +960,53 @@ pub(crate) fn label_weight(given: Option<TextWeight>, size: FluentSize) -> TextW
     })
 }
 
+/// The width of a button's label on one line.
+fn shaped_width(
+    label: &SharedString,
+    size: Pixels,
+    weight: FontWeight,
+    theme: &FluentTheme,
+    window: &Window,
+) -> Pixels {
+    let run = TextRun {
+        len: label.len(),
+        font: Font {
+            family: theme.font_family.clone(),
+            features: theme.font_features.clone(),
+            fallbacks: None,
+            weight,
+            style: FontStyle::Normal,
+        },
+        color: theme.colors.neutral_foreground_1,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(label.clone(), size, &[run], None)
+        .width
+}
+
+/// The least width at which a button with only `label` and `padding_x` on
+/// either side shows the whole label: a whole number of device pixels, so
+/// layout cannot round it to less.
+pub(crate) fn fitted_width(
+    label: &SharedString,
+    size: FluentSize,
+    padding_x: Pixels,
+    window: &Window,
+    cx: &App,
+) -> Pixels {
+    let theme = cx.fluent();
+    let text = TextRole::for_control(size).token(theme);
+    let weight = label_weight(None, size).font_weight(theme);
+    let label = shaped_width(label, text.size, weight, theme, window).ceil();
+    let scale = window.scale_factor();
+    let device_ceil = |width: Pixels| (width * scale).ceil() / scale;
+    device_ceil(label) + (device_ceil(padding_x) + device_ceil(theme.stroke.thin)) * 2.
+}
+
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use gpui_kit::base::StyledExt as _;
@@ -1158,30 +1205,10 @@ impl RenderOnce for Button {
         let label = self.label;
         // The widest label the button keeps room for, its own among them.
         let label_room = (!self.label_room.is_empty()).then(|| {
-            let font = Font {
-                family: theme.font_family.clone(),
-                features: theme.font_features.clone(),
-                fallbacks: None,
-                weight,
-                style: FontStyle::Normal,
-            };
             self.label_room
                 .iter()
                 .chain(label.as_ref())
-                .map(|content| {
-                    let run = TextRun {
-                        len: content.len(),
-                        font: font.clone(),
-                        color: state.foreground,
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    window
-                        .text_system()
-                        .shape_line(content.clone(), text.size, &[run], None)
-                        .width
-                })
+                .map(|content| shaped_width(content, text.size, weight, theme, window))
                 .fold(px(0.), Pixels::max)
                 .ceil()
         });

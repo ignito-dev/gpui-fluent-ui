@@ -46,7 +46,7 @@ number below is asserted by `crates/fluent-components/tests/findbar.rs`.
 | group separator | | `strokeWidthThin` `colorNeutralStroke2`, 20px tall, with `spacingHorizontalXS` (4px) margin on each side | 9 (4 + 1 + 4) |
 | previous, next, close | | `Button`, subtle, medium, icon only; `ArrowUp` 20 and `ArrowDown` 20 grouped 2px apart, separator, `Dismiss` 20 | 32 |
 | replace field | | medium `Input`, aligned to both the start and end edges of the find field | 32 (242 wide in floating bar) |
-| Replace, Replace all | | `Button`, secondary, medium, with a label: 32 tall, equal widths in the 216px trailing column, `spacingHorizontalS` (8px) apart | 104 × 32 |
+| Replace, Replace all | | `Button`, secondary, medium, with a label: 32 tall, equal widths in the 216px trailing column, `spacingHorizontalS` (8px) apart, while both captions fit; see [long captions](#long-captions) | 104 × 32 |
 | bar height | | stroke + padding + row + padding + stroke | 1 + 8 + 32 + 8 + 1 = 50 |
 | bar height | replace open | and a gap and a row more | 50 + 8 + 32 = 90 |
 
@@ -127,7 +127,8 @@ fields, placeholders, search options, buttons and counts follow language
 changes without replacing the query or replacement draft. The search
 landmark uses the find field name unless you set `FindBar::accessibility_label`.
 To show full button labels on hover and focus, enable `FindBar::tooltips(true)`.
-This also helps when a long translation of **Replace all** is truncated.
+A **Replace** or **Replace all** caption that is cut short has its tooltip
+without it.
 
 For a single bar, set only the messages that differ from the application
 catalogue. Pass `FindBarLabels::default()` to clear the overrides.
@@ -153,6 +154,16 @@ message supplies a one-based position, or `None` when no match is selected.
 The numeric total still controls navigation. An invalid pattern message
 takes precedence until cleared. `set_matches` restores catalogue formatting
 and `clear_matches` removes the count.
+
+### Long captions
+
+**Replace** and **Replace all** share the trailing column equally while both
+captions fit in half of it, as the English ones do at the default text size.
+A longer caption takes the width it needs from the other button. If the
+two need more than the column has, the column widens on both rows and the
+two fields narrow together, down to 72px for editing each. Past that the
+captions are truncated, with the full caption in a tooltip. The bar itself
+keeps its width.
 
 ## Events
 
@@ -281,7 +292,8 @@ alignment style in LTR, each field's `InputState` keeps its own alignment.
 - **Find and replace fields align at both edges.** Both rows share the same
   leading slot (chevron when replaceable, non-interactive `Search` glyph when
   not) and the same trailing command width, with secondary `Replace`
-  and `Replace all` buttons filling the replace row's trailing column.
+  and `Replace all` buttons filling the replace row's trailing column. The
+  column is wider than the find row's controls only for long captions.
 - **The chevron swaps between `ChevronRight` and `ChevronDown`** instead of
   rotating a transformed glyph, so the `Button` applies its subtle hover and
   pressed colours directly.
