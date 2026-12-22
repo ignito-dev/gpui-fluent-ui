@@ -411,6 +411,14 @@ impl Input {
         self
     }
 
+    /// The width of an outline field's frame at `size` whose editable
+    /// [`part::FIELD`] slot is `field` wide, with room for the gap before an
+    /// `after` slot.
+    pub(crate) fn frame_width_for(field: Pixels, size: FluentSize, theme: &FluentTheme) -> Pixels {
+        let style = Resolved::new(InputAppearance::Outline, size, false, theme);
+        style.text_inset + field + style.text_inset.max(style.gap + style.slot_inset)
+    }
+
     /// Allows the trailing [`part::CONTENT_AFTER`] slot to shrink and clip
     /// instead of staying `flex_none`.
     pub(crate) fn after_shrink(mut self, enabled: bool) -> Self {
