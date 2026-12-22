@@ -1,0 +1,7 @@
+version = 1
+project = "gpui-fluent"
+project_id = "5b0c8f52-6d0e-4c55-9a43-2f7d1c9be8a4"
+exclude = ["target", "reference/captures", "reference/node_modules"]
+
+[tasks.run]
+timeout_seconds = 3600
