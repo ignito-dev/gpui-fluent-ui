@@ -762,3 +762,127 @@ fn every_line_shows_the_link_s_state(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui_kit::test]
+fn shortening_a_link_in_a_row_keeps_its_full_name(cx: &mut TestAppContext) {
+    for clamp in [false, true] {
+        let window = mount_in_column(cx, PHONE, 1., LayoutDirection::Ltr, move |column| {
+            let link = Link::new("link", SENTENCE).inline(true);
+            column
+                .flex()
+                .child(div().flex_none().w(px(160.)))
+                .child(if clamp {
+                    link.line_clamp(2).text_ellipsis()
+                } else {
+                    link.truncate()
+                })
+        });
+        assert_eq!(accessibility_node(cx, window, "link")["label"], SENTENCE);
+        on(cx, window, |window, _| {
+            let lines = underlines(window, "link", part::UNDERLINE);
+            assert_eq!(lines.len(), if clamp { 2 } else { 1 });
+            let column = bounds_of(window, COLUMN);
+            for line in lines {
+                assert!(
+                    line.right() <= column.right() + px(1.),
+                    "{line:?} in {column:?}"
+                );
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_link_wraps_even_where_eight_ems_would_leave_its_box(cx: &mut TestAppContext) {
+    let window = mount_in_column(cx, PHONE, 2., LayoutDirection::Ltr, |column| {
+        column
+            .w(px(120.))
+            .child(Link::new("link", "example.com/quarterly-reports").w_full())
+    });
+    on(cx, window, |window, _| {
+        let column = bounds_of(window, COLUMN);
+        let lines = underlines(window, "link", part::UNDERLINE);
+        assert!(lines.len() > 1);
+        for line in lines {
+            assert!(
+                line.right() <= column.right() + px(1.),
+                "{line:?} in {column:?}"
+            );
+        }
+    });
+}
+
+// A single line has the same ink as a rule laid across the bottom of the
+// text box, including when snapping its two edges to device pixels.
+#[gpui_kit::test]
+fn the_one_line_underline_keeps_its_position_and_thickness(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Link::new("link", "Link text")
+                .inline(true)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        for scale in [1., 1.25, 1.5, 2.] {
+            window.set_scale_factor(scale);
+            window.render_frame(cx);
+            let rule = underlines(window, "link", part::UNDERLINE)[0];
+            let paint = common::painted_boxes(window)
+                .into_iter()
+                .find(|item| item.has_background(cx.fluent().colors.brand_foreground_link))
+                .expect("an inline link is underlined");
+            // GPUI rounds ties towards zero.
+            let snap = |value: Pixels| (value * scale - px(0.5)).ceil();
+            for (actual, expected) in [
+                (paint.bounds.left(), MARGIN),
+                (paint.bounds.right(), MARGIN + rule.size.width),
+                (paint.bounds.top(), MARGIN + px(16.)),
+                (paint.bounds.bottom(), MARGIN + px(17.)),
+            ] {
+                assert_eq!((actual * scale).round(), snap(expected), "{scale}x");
+            }
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn underlines_follow_changed_text_and_alignment(cx: &mut TestAppContext) {
+    let caption = Rc::new(Cell::new("Read more"));
+    let window = mount_in_column(cx, PHONE, 1., LayoutDirection::Rtl, {
+        let caption = caption.clone();
+        move |column| {
+            column
+                .line_height(px(32.))
+                .child(Link::new("center", caption.get()).w_full().text_center())
+                .child(Link::new("right", caption.get()).w_full().text_right())
+        }
+    });
+    cx.update(|cx| FluentTheme::change(fluent_theme::FluentAppearance::HighContrast, cx));
+    on(cx, window, |window, cx| {
+        for text in ["مرحبا Fluent 2\nעזרה", SENTENCE, "Read more"] {
+            caption.set(text);
+            window.render_frame(cx);
+            let column = bounds_of(window, COLUMN);
+            let center = underlines(window, "center", part::UNDERLINE);
+            let right = underlines(window, "right", part::UNDERLINE);
+            assert_eq!(center.len(), right.len());
+            assert_eq!(center.len() > 1, text != "Read more");
+            assert_eq!(column.size.height, px(64.) * center.len() as f32);
+            for (center, right) in center.iter().zip(right) {
+                assert_eq!(center.size, right.size);
+                assert!(center.size.width > px(0.));
+                // GPUI aligns the space at a soft break along with the words.
+                // The centred line starts halfway to the right-aligned one.
+                assert!(
+                    (center.left() - (column.left() + right.left()) / 2.).abs() <= px(1.),
+                    "{center:?} and {right:?} in {column:?}"
+                );
+                assert!(
+                    (right.right() - column.right()).abs() <= px(10.),
+                    "{right:?} in {column:?}"
+                );
+            }
+        }
+    });
+}

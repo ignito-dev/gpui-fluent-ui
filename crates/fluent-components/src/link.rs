@@ -317,9 +317,21 @@ impl Colors {
 fn lines(layout: &TextLayout, align: TextAlign) -> Vec<Bounds<Pixels>> {
     let bounds = layout.bounds();
     let line_height = layout.line_height();
+    let layouts = layout.line_layouts();
+    // Most links fit on one line. Its width is already known, without
+    // copying the text or looking up the glyphs at the breaks.
+    if align == TextAlign::Left
+        && let [line] = layouts.as_slice()
+        && line.wrap_boundaries().is_empty()
+    {
+        return vec![Bounds::new(
+            bounds.origin,
+            size(line.unwrapped_layout.width.ceil(), line_height),
+        )];
+    }
     let text = layout.text();
     let mut lines = Vec::new();
-    for (text, shaped) in text.split('\n').zip(layout.line_layouts()) {
+    for (text, shaped) in text.split('\n').zip(layouts) {
         let glyphs: Vec<_> = shaped.runs().iter().flat_map(|run| &run.glyphs).collect();
         let x_of = |glyph: usize| {
             glyphs
@@ -346,7 +358,7 @@ fn lines(layout: &TextLayout, align: TextAlign) -> Vec<Bounds<Pixels>> {
             }
             // GPUI aligns the line with its spaces. Widths are rounded up as
             // it rounds the text's own.
-            let room = bounds.size.width - (x_of(end) - x_of(start)).ceil();
+            let room = bounds.size.width - (x_of(end) - x_of(start));
             let left = match align {
                 TextAlign::Left => px(0.),
                 TextAlign::Center => room / 2.,
@@ -443,25 +455,36 @@ impl RenderOnce for Link {
             baseline + Pixels::from(UNDERLINE_GAP)
         };
 
-        // GPUI takes the least width of a text to be that of its one line, so
-        // the link says how far it can shrink. On one line it cannot.
-        let least_width = (text_style.white_space == WhiteSpace::Normal).then(|| {
-            self.text
-                .split_whitespace()
-                .map(|word| {
-                    window
-                        .text_system()
-                        .shape_line(
-                            SharedString::from(word.to_string()),
-                            font_size,
-                            &[text_style.to_run(word.len())],
-                            None,
-                        )
-                        .width
-                })
-                .fold(px(0.), Pixels::max)
-                .min(font_size * WHOLE_WORD_EMS)
-        });
+        // A link given a width, or one the caller wants shortened, may
+        // take less than a word. Otherwise GPUI's minimum is the entire
+        // unbroken line. Leave room for the longest word instead.
+        let sized = self.style.size.width.is_some()
+            || self.style.max_size.width.is_some()
+            || self.style.min_size.width.is_some();
+        let least_width =
+            if sized || text_style.text_overflow.is_some() || text_style.line_clamp.is_some() {
+                Some(px(0.))
+            } else if text_style.white_space == WhiteSpace::Normal {
+                // layout_line looks up the borrowed word in GPUI's font and
+                // size specific cache before allocating or shaping it.
+                let limit = font_size * WHOLE_WORD_EMS;
+                let mut width = px(0.);
+                for word in self.text.split_whitespace() {
+                    let line = window.text_system().layout_line(
+                        word,
+                        font_size,
+                        &[text_style.to_run(word.len())],
+                        None,
+                    );
+                    width = width.max(line.width);
+                    if width >= limit {
+                        break;
+                    }
+                }
+                Some(width.min(limit))
+            } else {
+                None
+            };
 
         // The underline is laid out in every state, so the link's parts are
         // the same whatever is painted.

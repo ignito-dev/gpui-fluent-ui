@@ -54,10 +54,13 @@ impl Render for Help {
 
 A link takes its font size and line height from the text it is in, and is
 `Styled`. It is as wide as its text where there is room, and wraps where there
-is not, with an underline under each line. In a crowded row it shrinks with
-its neighbours, down to its longest word; a longer run without a space, such as
-an address, breaks between characters. Under `whitespace_nowrap()`, set on the
-link or on what it is in, it stays on one line.
+is not, with an underline under each line. In a crowded row the link keeps
+room for its longest word, up to eight times the font size. Set `min_w_0()`
+to let it shrink further, or give it a width such as `w_full()`.
+
+Use `whitespace_nowrap()` on the link or its parent to keep the text on one
+line. Use `truncate()` to cut it short with an ellipsis. A screen reader still
+gets the full name.
 
 The readers `text()`, `href_value()`, `appearance()`,
 `background_appearance()`, `is_inline()` and `is_disabled()` report what the

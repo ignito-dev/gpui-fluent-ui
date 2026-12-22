@@ -4,7 +4,7 @@
 
 - `Link` wraps where its text does not fit, with an underline under each line,
   instead of running off the edge. In a crowded row it now shrinks to its
-  longest word. For the one line it had before, set `whitespace_nowrap()` on it.
+  longest word, up to 8 ems. Use `whitespace_nowrap()` to keep one line.
 - `Toast` puts footer links that do not fit side by side under one another.
 - `CardHeader` wraps a long title or description clear of the action. A title
   with `truncate()` is cut short inside the card.
