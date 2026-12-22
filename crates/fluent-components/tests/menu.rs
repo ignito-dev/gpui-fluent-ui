@@ -1455,6 +1455,448 @@ fn the_columns_a_list_keeps_line_its_items_text_up(cx: &mut TestAppContext) {
     });
 }
 
+// --- the maximum width ------------------------------------------------------
+
+mod maximum_width {
+    use super::*;
+    use fluent_components::root::window_content_insets;
+    use fluent_theme::FluentTheme;
+    use gpui_kit::base::{LayoutDirection, Scrollbar};
+    use gpui_kit::{AnyElement, Bounds, Decorations, Pixels, Size, size};
+
+    /// Room for a wide menu and a wide submenu side by side.
+    const WIDE_WINDOW: Size<Pixels> = size(px(1200.), px(480.));
+    /// A command that needs more than Fluent's 300px on one line.
+    const LONG: &str = "Compare the selection with the version saved before the last change";
+    /// A surface's padding and border on one side.
+    const INSET: Pixels = px(5.);
+    const DIRECTIONS: [LayoutDirection; 2] = [LayoutDirection::Ltr, LayoutDirection::Rtl];
+
+    fn long(id: &'static str) -> MenuItem {
+        MenuItem::new(id, LONG)
+    }
+
+    /// A menu open at `x` holding `list`.
+    fn at(x: f32, list: MenuList) -> AnyElement {
+        Menu::new("menu")
+            .at(point(px(x), px(40.)))
+            .open(true)
+            .list(list)
+            .into_any_element()
+    }
+
+    fn mount_open(
+        cx: &mut TestAppContext,
+        viewport: Size<Pixels>,
+        render: impl Fn() -> AnyElement + 'static,
+    ) -> AnyWindowHandle {
+        let window = mount(cx, viewport, move |_, _| vec![render()]);
+        settle(cx, window);
+        window
+    }
+
+    /// Draws until submenus, which follow their rows, are where they end up.
+    fn settle(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            for _ in 0..4 {
+                window.render_frame(cx);
+            }
+        });
+    }
+
+    fn width(window: &Window, id: &'static str) -> Pixels {
+        bounds_of(window, id).size.width
+    }
+
+    fn assert_within(inner: Bounds<Pixels>, outer: Bounds<Pixels>, context: &str) {
+        assert!(
+            inner.left() >= outer.left() && inner.right() <= outer.right(),
+            "{context}: {inner:?} in {outer:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn without_one_a_menu_keeps_fluents(cx: &mut TestAppContext) {
+        let list = || {
+            MenuList::new().entry(long("long")).entry(
+                MenuItem::new("more", "More")
+                    .submenu(MenuList::new().entry(long("child")))
+                    .default_open(true),
+            )
+        };
+        assert_eq!(list().max_width(), None);
+        for viewport in [WIDE_WINDOW, size(px(320.), px(480.))] {
+            let window = mount_open(cx, viewport, move || at(20., list()));
+            on(cx, window, |window, _| {
+                for (surface, row) in [(part::SURFACE, "long"), (part::SUBMENU_SURFACE, "child")] {
+                    assert_eq!(width(window, surface), px(300.));
+                    assert_eq!(width(window, row), px(290.));
+                    // The text wraps.
+                    assert!(bounds_of(window, row).size.height > px(32.));
+                }
+            });
+        }
+
+        let window = mount_open(cx, WIDE_WINDOW, move || {
+            list().with_id("list").into_any_element()
+        });
+        on(cx, window, |window, _| {
+            assert_eq!(width(window, "long"), px(290.));
+            assert_eq!(width(window, part::SUBMENU_SURFACE), px(300.));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_long_command_gets_the_room_it_needs(cx: &mut TestAppContext) {
+        assert_eq!(
+            MenuList::new().with_max_width(px(900.)).max_width(),
+            Some(px(900.))
+        );
+        let rows = ["plain", "shortcut", "checked", "disabled", "more", "main"];
+        let list = || {
+            MenuList::new()
+                .with_max_width(px(900.))
+                .has_icons(true)
+                .has_checkmarks(true)
+                .entry(long("plain"))
+                .entry(long("shortcut").icon(IconName::Cut).shortcut("Ctrl+X"))
+                .entry(long("checked").checkbox(true))
+                .entry(long("disabled").disabled(true))
+                .entry(long("more").submenu(MenuList::new().entry(MenuItem::new("child", "Child"))))
+                .entry(MenuSplitItem::new(
+                    "split",
+                    long("main"),
+                    MenuItem::new("options", "Options")
+                        .submenu(MenuList::new().entry(MenuItem::new("option", "Option"))),
+                ))
+        };
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            for (tier, height) in [(FluentSize::Small, px(24.)), (FluentSize::Medium, px(32.))] {
+                for trigger in [false, true] {
+                    let context = format!("{direction:?} {tier:?} trigger {trigger}");
+                    let window = mount_open(cx, WIDE_WINDOW, move || {
+                        let menu = Menu::new("menu").with_size(tier).open(true).list(list());
+                        if trigger {
+                            menu.trigger(Button::new("trigger").label("Menu"))
+                        } else {
+                            menu.at(point(px(700.), px(40.)))
+                        }
+                        .into_any_element()
+                    });
+                    on(cx, window, |window, _| {
+                        let surface = bounds_of(window, part::SURFACE);
+                        assert!(
+                            surface.size.width > px(300.) && surface.size.width <= px(900.),
+                            "{context}: {surface:?}"
+                        );
+                        for id in rows {
+                            let row = bounds_of(window, id);
+                            assert_eq!(row.size.height, height, "{context}: {id} wraps");
+                            assert_within(row, surface, &context);
+                        }
+                        // The columns, the text and the shortcut fill the row
+                        // from its leading to its trailing edge.
+                        let row = window.within("shortcut");
+                        let mut parts = [
+                            part::CHECKMARK,
+                            part::ICON,
+                            part::CONTENT,
+                            part::SECONDARY_CONTENT,
+                        ]
+                        .map(|id| row.find(id).bounds());
+                        if direction.is_rtl() {
+                            parts.reverse();
+                        }
+                        for pair in parts.windows(2) {
+                            assert!(pair[0].right() <= pair[1].left(), "{context}: {pair:?}");
+                        }
+                        let row = bounds_of(window, "shortcut");
+                        assert_within(parts[0].union(&parts[3]), row, &context);
+                    });
+                }
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn it_is_a_maximum(cx: &mut TestAppContext) {
+        // A short menu keeps Fluent's minimum, and a lower maximum wins.
+        for (maximum, expected) in [(600., 138.), (100., 100.)] {
+            let window = mount_open(cx, WIDE_WINDOW, move || {
+                at(
+                    20.,
+                    MenuList::new()
+                        .with_max_width(px(maximum))
+                        .entry(MenuItem::new("cut", "Cut")),
+                )
+            });
+            on(cx, window, |window, _| {
+                assert_eq!(width(window, part::SURFACE), px(expected));
+                assert_eq!(width(window, "cut"), px(expected) - INSET * 2.);
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn text_past_it_wraps_at_twice_the_size(cx: &mut TestAppContext) {
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_open(cx, WIDE_WINDOW, || {
+                at(
+                    700.,
+                    MenuList::new()
+                        .with_max_width(px(400.))
+                        .entry(long("long").icon(IconName::Cut).shortcut("Ctrl+X")),
+                )
+            });
+            cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+            settle(cx, window);
+            on(cx, window, |window, cx| {
+                assert_eq!(width(window, part::SURFACE), px(400.));
+                let row = bounds_of(window, "long");
+                assert_eq!(row.size.width, px(390.));
+                let line = cx.fluent().typography.body_1.line_height;
+                assert!(row.size.height >= line * 3., "{row:?}");
+                for id in [part::ICON, part::CONTENT, part::SECONDARY_CONTENT] {
+                    let part = window.within("long").find(id).bounds();
+                    assert_within(part, row, id);
+                }
+            });
+            cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.), cx));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_narrower_window_limits_it_and_the_minimum(cx: &mut TestAppContext) {
+        let list = || {
+            MenuList::new()
+                .with_max_width(px(600.))
+                .entry(long("long"))
+                .entry(
+                    MenuItem::new("more", "More")
+                        .submenu(MenuList::new().entry(long("child")))
+                        .default_open(true),
+                )
+        };
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            for (viewport, trigger) in [(320., false), (320., true), (120., false), (120., true)] {
+                let window = mount_open(cx, size(px(viewport), px(640.)), move || {
+                    if trigger {
+                        Menu::new("menu")
+                            .open(true)
+                            .trigger(Button::new("trigger").label("Menu"))
+                            .list(list())
+                            .into_any_element()
+                    } else {
+                        at(60., list())
+                    }
+                });
+                on(cx, window, |window, _| {
+                    for surface in [part::SURFACE, part::SUBMENU_SURFACE] {
+                        let surface = bounds_of(window, surface);
+                        assert_eq!(surface.left(), px(8.), "{direction:?} {viewport} {trigger}");
+                        assert_eq!(surface.right(), px(viewport - 8.));
+                    }
+                    assert_eq!(width(window, "long"), px(viewport - 16.) - INSET * 2.);
+                });
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_windows_own_frame_limits_it(cx: &mut TestAppContext) {
+        let window = mount_open(cx, size(px(400.), px(480.)), || {
+            at(
+                60.,
+                MenuList::new().with_max_width(px(600.)).entry(long("long")),
+            )
+        });
+        cx.simulate_window_decorations_change(
+            window,
+            Decorations::Client {
+                tiling: Default::default(),
+            },
+        );
+        settle(cx, window);
+        on(cx, window, |window, _| {
+            let frame = window_content_insets(window);
+            let surface = bounds_of(window, part::SURFACE);
+            assert_eq!(surface.left(), frame.left + px(8.));
+            assert_eq!(surface.right(), px(400. - 8.) - frame.right);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_scrolling_menu_keeps_its_rows_clear_of_the_scrollbar(cx: &mut TestAppContext) {
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            for (maximum, full) in [(400., true), (900., false)] {
+                let window = mount_open(cx, WIDE_WINDOW, move || {
+                    at(
+                        600.,
+                        MenuList::new()
+                            .with_max_width(px(maximum))
+                            .entry(long("long").shortcut("Ctrl+X"))
+                            .entries((0..24usize).map(|i| MenuItem::new(("item", i), "Command"))),
+                    )
+                });
+                on(cx, window, |window, _| {
+                    let surface = bounds_of(window, part::SURFACE);
+                    let row = bounds_of(window, "long");
+                    let (start, end) = (row.left() - surface.left(), surface.right() - row.right());
+                    let (start, end) = if direction.is_rtl() {
+                        (end, start)
+                    } else {
+                        (start, end)
+                    };
+                    assert_eq!(start, INSET);
+                    assert_eq!(end, INSET + Scrollbar::width());
+                    if full {
+                        assert_eq!(surface.size.width, px(maximum));
+                    } else {
+                        // The gutter is added to the width the rows need.
+                        assert!(surface.size.width < px(maximum));
+                        assert_eq!(row.size.height, px(32.));
+                    }
+                });
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_submenu_has_its_parents_unless_it_sets_its_own(cx: &mut TestAppContext) {
+        // The maximum of the menu, of its submenu and of that one's submenu,
+        // and the widths they come to. Every level holds a command longer
+        // than its maximum.
+        for (set, expected) in [
+            ([Some(350.), None, None], [350., 350., 350.]),
+            ([Some(350.), Some(200.), None], [350., 200., 200.]),
+            ([Some(200.), None, Some(350.)], [200., 200., 350.]),
+            ([None, Some(350.), None], [300., 350., 350.]),
+        ] {
+            let window = mount_open(cx, size(px(1400.), px(480.)), move || {
+                let limit = |list: MenuList, width: Option<f32>| match width {
+                    Some(width) => list.with_max_width(px(width)),
+                    None => list,
+                };
+                let inner = limit(MenuList::new().entry(long("inner")), set[2]);
+                let middle = limit(
+                    MenuList::new().entry(long("middle")).entry(
+                        MenuItem::new("open-inner", "More")
+                            .submenu(inner)
+                            .default_open(true),
+                    ),
+                    set[1],
+                );
+                at(
+                    20.,
+                    limit(
+                        MenuList::new().entry(long("outer")).entry(
+                            MenuItem::new("open-middle", "More")
+                                .submenu(middle)
+                                .default_open(true),
+                        ),
+                        set[0],
+                    ),
+                )
+            });
+            on(cx, window, |window, _| {
+                for (id, expected) in ["outer", "middle", "inner"].into_iter().zip(expected) {
+                    assert_eq!(
+                        width(window, id),
+                        px(expected) - INSET * 2.,
+                        "{id} of {set:?}"
+                    );
+                }
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_wide_submenu_opens_on_the_side_with_room(cx: &mut TestAppContext) {
+        // Where the menu opens, and whether its submenu then opens to the
+        // right of it.
+        for (direction, x, right) in [
+            (LayoutDirection::Ltr, 100., true),
+            (LayoutDirection::Ltr, 900., false),
+            (LayoutDirection::Rtl, 1100., false),
+            (LayoutDirection::Rtl, 300., true),
+        ] {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_open(cx, WIDE_WINDOW, move || {
+                at(
+                    x,
+                    MenuList::new().with_max_width(px(600.)).entry(
+                        MenuItem::new("more", "More")
+                            .submenu(MenuList::new().entry(long("child")))
+                            .default_open(true),
+                    ),
+                )
+            });
+            on(cx, window, |window, _| {
+                let item = bounds_of(window, "more");
+                let submenu = bounds_of(window, part::SUBMENU_SURFACE);
+                assert!(submenu.size.width > px(300.), "{direction:?} {submenu:?}");
+                assert_eq!(bounds_of(window, "child").size.height, px(32.));
+                if right {
+                    assert_eq!(submenu.left(), item.right(), "{direction:?} at {x}");
+                } else {
+                    assert_eq!(submenu.right(), item.left(), "{direction:?} at {x}");
+                }
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_list_in_place_limits_its_rows_and_its_submenus(cx: &mut TestAppContext) {
+        let list = |id: &'static str, rows: [&'static str; 3], maximum: f32| {
+            MenuList::new()
+                .with_id(id)
+                .with_max_width(px(maximum))
+                .entry(long(rows[0]))
+                .entry(
+                    MenuItem::new(rows[1], "More")
+                        .submenu(MenuList::new().entry(long(rows[2])))
+                        .default_open(true),
+                )
+        };
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_open(cx, WIDE_WINDOW, move || {
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(100.))
+                    .child(list("first", ["a", "a-more", "a-child"], 350.))
+                    .child(list("second", ["b", "b-more", "b-child"], 600.))
+                    .into_any_element()
+            });
+            on(cx, window, |window, _| {
+                assert_eq!(width(window, "a"), px(350.));
+                assert_eq!(width(window, "a-child"), px(350.) - INSET * 2.);
+                for id in ["b", "b-child"] {
+                    let row = bounds_of(window, id);
+                    assert!(row.size.width > px(350.) && row.size.width <= px(600.));
+                    assert_eq!(row.size.height, px(32.));
+                }
+            });
+
+            let narrow = mount_open(cx, size(px(320.), px(480.)), move || {
+                list("list", ["a", "a-more", "a-child"], 600.).into_any_element()
+            });
+            on(cx, narrow, |window, _| {
+                assert!(width(window, "a") <= px(320. - 16.));
+                assert_eq!(width(window, part::SUBMENU_SURFACE), px(320. - 16.));
+            });
+        }
+    }
+}
+
 // --- motion ----------------------------------------------------------------
 
 #[gpui_kit::test]

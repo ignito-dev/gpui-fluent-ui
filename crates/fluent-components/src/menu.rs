@@ -113,14 +113,21 @@ actions!(
 
 // Sizes Fluent has no token for, from `reference/measurements/menu.md`.
 
-/// The narrowest and the widest a surface is.
+/// The narrowest and the widest a surface is, unless its list sets a maximum.
 const SURFACE_WIDTH: (Pixels, Pixels) = (px(138.), px(300.));
-/// The widest an item is.
+/// The widest an item is, unless its list sets a maximum.
 const ITEM_MAX_WIDTH: Pixels = px(290.);
 /// The edge of the check mark column.
 const CHECKMARK: Pixels = px(16.);
 /// The least room a surface keeps from the window's edge.
 const WINDOW_MARGIN: Pixels = px(8.);
+
+/// `width`, or the room `window` has for a surface where that is less.
+fn width_in_window(width: Pixels, window: &Window) -> Pixels {
+    let frame = crate::root::window_content_insets(window);
+    let room = window.viewport_size().width - frame.left - frame.right - WINDOW_MARGIN * 2.;
+    width.min(room).max(Pixels::ZERO)
+}
 
 /// Binds the menu's keys.
 pub(crate) fn init(cx: &mut App) {
@@ -697,6 +704,7 @@ pub struct MenuList {
     has_icons: bool,
     has_checkmarks: bool,
     size: Option<FluentSize>,
+    max_width: Option<Pixels>,
     accessibility_label: Option<SharedString>,
     tab_index: Option<isize>,
     tab_stop: Option<bool>,
@@ -786,6 +794,24 @@ impl MenuList {
     pub fn has_checkmarks(mut self, has_checkmarks: bool) -> Self {
         self.has_checkmarks = has_checkmarks;
         self
+    }
+
+    /// Overrides Fluent's 300px maximum surface width, for commands that need
+    /// more room on one line. Longer text wraps.
+    ///
+    /// It is a maximum: a menu with short items stays narrow, and in a narrow
+    /// window the menu narrows to fit it. Submenus have the same maximum
+    /// unless they set their own. A list drawn in place has no surface, so
+    /// there it is the maximum width of the rows, in place of Fluent's 290px.
+    pub fn with_max_width(mut self, width: Pixels) -> Self {
+        self.max_width = Some(width);
+        self
+    }
+
+    /// The maximum width set on the list, or `None` when it has its parent
+    /// menu's or Fluent's.
+    pub fn max_width(&self) -> Option<Pixels> {
+        self.max_width
     }
 
     /// How many rows the list has.
@@ -2026,6 +2052,11 @@ pub(crate) struct Look {
     inset_y: Pixels,
     /// The least height of an item, and the height of a group header.
     item_height: Pixels,
+    /// The widest an item is.
+    item_max_width: Pixels,
+    /// The maximum width set on the list or on one it opened from, before it
+    /// is kept inside the window. Submenus take it over.
+    max_width: Option<Pixels>,
     /// The edge of an item's icon and of its submenu chevron.
     icon: Pixels,
     /// Top margin centring the 16px check mark column against the item's line.
@@ -2109,6 +2140,8 @@ impl Look {
                 theme.spacing.horizontal.s_nudge
             },
             item_height: effective_size.control_height(),
+            item_max_width: ITEM_MAX_WIDTH,
+            max_width: None,
             icon,
             checkmark_mt: if small {
                 px(0.)
@@ -2149,6 +2182,12 @@ impl Look {
             // not record how long. This is the theme's gentle duration.
             hover_delay: theme.duration.gentle,
         }
+    }
+
+    /// Limits a surface, and those that open from it, to `width`.
+    fn with_max_width(mut self, width: Option<Pixels>) -> Self {
+        self.max_width = width;
+        self
     }
 
     /// Makes every plain row and heading as tall as a row's text at the
@@ -4502,7 +4541,7 @@ struct MenuSurface {
 
 impl RenderOnce for MenuSurface {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let look = Look::new(cx.fluent(), self.size);
+        let look = Look::new(cx.fluent(), self.size).with_max_width(self.list.max_width);
         let surface_el = surface(
             &self.host,
             self.list,
@@ -4510,7 +4549,7 @@ impl RenderOnce for MenuSurface {
             self.entrance_id,
             self.skip_entrance,
             None,
-            &look,
+            look,
             window,
             cx,
         );
@@ -4531,22 +4570,34 @@ fn surface(
     entrance_id: ElementId,
     skip_entrance: bool,
     resolved_side: Option<Rc<Cell<Placement>>>,
-    look: &Look,
+    mut look: Look,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let scroll = host.popup_scroll(level, window, cx);
-    let (slots, list) = column(host, list, level, look, window, cx);
-    let level_focus = host.state.read(cx).levels[level].focus.clone();
-
     let stroke = look.stroke;
     let inset = look.gap + stroke;
-    let frame = crate::root::window_content_insets(window);
-    let room =
-        window.viewport_size().height - frame.top - frame.bottom - (WINDOW_MARGIN + inset) * 2.;
     // Keep row content and hit targets clear of the entire track, even
     // while the thumb is hidden. A level that fits needs no gutter.
     let overflows = scroll.max_offset().y > Pixels::ZERO;
+    let (min_width, max_width) = match look.max_width {
+        None => SURFACE_WIDTH,
+        Some(width) => {
+            let width = width_in_window(width, window);
+            let mut item = width - inset * 2.;
+            if overflows {
+                item -= Scrollbar::width();
+            }
+            look.item_max_width = item.max(Pixels::ZERO);
+            (SURFACE_WIDTH.0.min(width), width)
+        }
+    };
+    let (slots, list) = column(host, list, level, &look, window, cx);
+    let level_focus = host.state.read(cx).levels[level].focus.clone();
+
+    let frame = crate::root::window_content_insets(window);
+    let room =
+        window.viewport_size().height - frame.top - frame.bottom - (WINDOW_MARGIN + inset) * 2.;
     // GPUI clips both axes of a scroller. Let dividers still run through
     // the padding and border wherever there is no scrollbar.
     let viewport = div()
@@ -4575,8 +4626,8 @@ fn surface(
         .key_context(CONTEXT)
         .track_focus(&level_focus)
         .relative()
-        .min_w(SURFACE_WIDTH.0)
-        .max_w(SURFACE_WIDTH.1)
+        .min_w(min_width)
+        .max_w(max_width)
         .p(look.gap)
         .border(stroke)
         .border_color(border_on(look.surface, look.surface_stroke))
@@ -5116,7 +5167,7 @@ fn draw_item_row(
             if option.is_some() {
                 this.w_full()
             } else {
-                this.max_w(ITEM_MAX_WIDTH)
+                this.max_w(look.item_max_width)
             }
         })
         .rounded(look.radius)
@@ -5373,7 +5424,9 @@ fn draw_item_row(
         let resolved_side = Rc::new(Cell::new(side));
         let skip_submenu_entrance = host.state.read(cx).skip_submenu_path.get(level) == Some(&id);
         // Explicit submenu size wins over the parent surface's resolved size.
-        let submenu_look = Look::new(cx.fluent(), submenu.size.unwrap_or(look.size));
+        // So does its explicit maximum width.
+        let submenu_look = Look::new(cx.fluent(), submenu.size.unwrap_or(look.size))
+            .with_max_width(submenu.max_width.or(look.max_width));
         crate::focus::defer_popup(
             POPUP_PRIORITY,
             Positioner::side(item_bounds)
@@ -5396,7 +5449,7 @@ fn draw_item_row(
                     entrance_id,
                     skip_submenu_entrance,
                     Some(resolved_side),
-                    &submenu_look,
+                    submenu_look,
                     window,
                     cx,
                 )),
@@ -5686,7 +5739,8 @@ impl RenderOnce for Menu {
         let resolved_size = crate::size::resolve_control_size(self.list.size.or(self.size), cx);
         if let Some(position) = self.at {
             let content = (open && !blocked).then(|| {
-                let look = Look::new(cx.fluent(), resolved_size);
+                let look =
+                    Look::new(cx.fluent(), resolved_size).with_max_width(self.list.max_width);
                 let entrance_id = ElementId::from((self.id.clone(), "entrance"));
                 let surface_el = surface(
                     &host,
@@ -5695,7 +5749,7 @@ impl RenderOnce for Menu {
                     entrance_id,
                     skip_entrance,
                     None,
-                    &look,
+                    look,
                     window,
                     cx,
                 );
@@ -5866,7 +5920,10 @@ impl RenderOnce for MenuList {
             no_consume: None,
         };
         let size = crate::size::resolve_control_size(self.size, cx);
-        let look = Look::new(cx.fluent(), size);
+        let mut look = Look::new(cx.fluent(), size).with_max_width(self.max_width);
+        if let Some(width) = self.max_width {
+            look.item_max_width = width_in_window(width, window);
+        }
 
         let (submenu_opener, stale_entry) = state.update(cx, |state, _| {
             state.surfaces.borrow_mut().clear();

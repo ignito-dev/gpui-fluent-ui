@@ -1583,6 +1583,42 @@ fn menubar_explicit_child_list_size_wins_in_expanded_and_collapsed_forms(cx: &mu
 }
 
 #[gpui_kit::test]
+fn a_menu_has_the_maximum_width_of_its_list_in_expanded_and_collapsed_forms(
+    cx: &mut TestAppContext,
+) {
+    for collapsed in [false, true] {
+        let win = mount(cx, SMALL_WINDOW, move |_, _| {
+            let compare = MenuItem::new(
+                "compare",
+                "Compare the selection with the version saved before the last change",
+            );
+            let bar = MenuBar::new("bar").collapsed(collapsed).menu(
+                MenuBarMenu::new("file", "File")
+                    .list(MenuList::new().with_max_width(px(450.)))
+                    .item(compare),
+            );
+            vec![bar.into_any_element()]
+        });
+        cx.update(|cx| cx.set_reduce_motion(true));
+        on(cx, win, |window, cx| {
+            window.render_frame(cx);
+            if collapsed {
+                window.click(part::COLLAPSED, cx);
+                window.render_frame(cx);
+            }
+            window.click("file", cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let row = bounds_of(window, "compare");
+            assert!(
+                row.size.width > px(290.) && row.size.width <= px(440.),
+                "collapsed {collapsed}: {row:?}"
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn rtl_mirrors_menu_bar_order_and_arrow_stepping(cx: &mut TestAppContext) {
     use gpui_kit::base::LayoutDirection;
 

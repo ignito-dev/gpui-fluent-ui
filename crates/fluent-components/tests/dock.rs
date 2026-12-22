@@ -17,7 +17,7 @@ use fluent_components::dock::{
 };
 use fluent_components::{
     Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Tree, TreeItem,
-    TreeState, documenttabs, tooltip,
+    TreeState, documenttabs, menu, tooltip,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use fluent_tokens::BrandRamp;
@@ -35,6 +35,9 @@ use gpui_kit::{
 const AREA: Size<Pixels> = size(px(720.), px(420.));
 /// The window it is mounted in.
 const WINDOW: Size<Pixels> = size(px(800.), px(520.));
+
+/// A command that needs more than Fluent's 300px on one line.
+const COMPARE: &str = "Compare this panel with the version saved before the last change";
 
 const THEMES: [FluentAppearance; 3] = [
     FluentAppearance::Light,
@@ -71,6 +74,10 @@ impl DockPanel for Page {
     fn tab_context_menu(&self, _: &mut Window, _: &App) -> MenuList {
         if self.name == "Q3 budget" {
             MenuList::new().entry(MenuItem::new("review-budget", "Review budget"))
+        } else if self.name == "Wide menu" {
+            MenuList::new()
+                .with_max_width(px(600.))
+                .entry(MenuItem::new("compare", COMPARE))
         } else {
             MenuList::new()
         }
@@ -432,6 +439,22 @@ fn a_modified_panel_supplies_its_unsaved_mark_and_context_menu(cx: &mut TestAppC
                 .any(|item| item.label() == Some("Review budget"))
         );
     });
+}
+
+#[gpui_kit::test]
+fn a_tabs_context_menu_has_the_maximum_width_of_its_list(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [page] = stage.pages(cx, ["Wide menu"]);
+    one_group(&stage, cx, &[&page]);
+    stage.press(cx, "tab");
+    stage.press(cx, "shift-f10");
+
+    let surface = stage.bounds(cx, menu::part::SURFACE);
+    assert!(
+        surface.size.width > px(300.) && surface.size.width <= px(600.),
+        "{surface:?}"
+    );
+    assert_eq!(stage.bounds(cx, "compare").size.height, px(32.));
 }
 
 #[gpui_kit::test]

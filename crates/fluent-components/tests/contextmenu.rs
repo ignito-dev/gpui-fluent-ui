@@ -289,6 +289,40 @@ fn a_menu_opened_near_the_windows_edge_is_kept_8px_inside_it(cx: &mut TestAppCon
     });
 }
 
+#[gpui_kit::test]
+fn the_menu_has_the_maximum_width_of_its_list(cx: &mut TestAppContext) {
+    let list = || {
+        MenuList::new()
+            .with_max_width(px(600.))
+            .entry(MenuItem::new(
+                "compare",
+                "Compare the selection with the version saved before the last change",
+            ))
+    };
+    for built in [false, true] {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            let menu =
+                ContextMenu::new("menu").target(Button::new("file").label("Team roadmap.pdf"));
+            let menu = if built {
+                menu.list_with(move |_, _| list())
+            } else {
+                menu.list(list())
+            };
+            vec![menu.into_any_element()]
+        });
+        settle(cx, window);
+        on(cx, window, |window, cx| {
+            right_click_at(window, "file", 10., 10., cx);
+            let surface = bounds_of(window, part::SURFACE);
+            assert!(
+                surface.size.width > px(300.) && surface.size.width <= px(600.),
+                "{surface:?}"
+            );
+            assert_eq!(bounds_of(window, "compare").size.height, px(32.));
+        });
+    }
+}
+
 // --- the keyboard ------------------------------------------------------------
 
 #[gpui_kit::test]
