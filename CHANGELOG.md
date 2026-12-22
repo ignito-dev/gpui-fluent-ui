@@ -4,6 +4,12 @@
 
 - Planner's Settings page wraps a long workspace file path inside its card
   instead of growing wider than the window.
+- `CommandPalette` ends its results on a whole row and shows a scrollbar when
+  they do not all fit. Group headings and results scale together and the
+  list keeps its scroll position when row heights change.
+- `FindBar` makes room for translated **Replace** and **Replace all** captions.
+  It reserves room for a short match count and shows truncated captions in
+  tooltips.
 
 ## 0.2.0-alpha (2026-12-20)
 

@@ -13,10 +13,15 @@
 //! slot, the keys and the events. The numbers are the tokens table of
 //! `docs/components/findbar.md`.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::input::{InputEditsEvent, InputEvent, InputState};
-use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _, TestSupportExt as _};
+use gpui_kit::base::{
+    ElementExt as _, LayoutDirection, LogicalStyledExt as _, StyledExt as _, TestSupportExt as _,
+};
 use gpui_kit::{
     A11ySubtreeBuilder, App, AppContext as _, Bounds, Context, Element, ElementId, Entity,
     EventEmitter, FocusHandle, FontFeatures, GlobalElementId, InspectorElementId,
@@ -148,8 +153,13 @@ const FLOATING_WIDTH_SMALL: Pixels = px(440.);
 /// when a long match count or invalid-pattern message sits in the trailing
 /// `after` slot. Leaves room to edit the query while letting the trailing
 /// message truncate with an ellipsis inside the remaining field width at both
-/// Medium and Small.
+/// Medium and Small. The trailing column leaves both fields this much before
+/// it widens for long Replace and Replace all captions.
 const MIN_FIELD_EDITABLE_WIDTH: Pixels = px(72.);
+
+/// Give spare room to the captions first, up to their measured widths,
+/// while the fields keep room for editing and a short match count.
+const TRAILING_GROW: f32 = 1000.;
 
 /// A toggle of the find bar: how the application should read the text.
 ///
@@ -832,6 +842,16 @@ impl RenderOnce for FindBar {
             self.state
                 .update(cx, |state, cx| state.refresh_labels(window, cx));
         }
+        // Which of Replace and Replace all were cut short in the last frame.
+        let replace_open = self.replaceable && self.state.read(cx).replace_open;
+        let cut = replace_open.then(|| {
+            window
+                .use_keyed_state((self.id.clone(), "cut-captions"), cx, |_, _| {
+                    Rc::new(Cell::new([false; 2]))
+                })
+                .read(cx)
+                .clone()
+        });
         let state = self.state.read(cx);
         let labels = &state.labels;
         let label = |explicit: &Option<SharedString>, key, english| {
@@ -853,7 +873,6 @@ impl RenderOnce for FindBar {
         let find_input = state.find.clone();
         let replace_input = state.replace.clone();
         let query_on = state.options;
-        let replace_open = self.replaceable && state.replace_open;
         let invalid = state.invalid.clone();
         let count = state.count_label();
         let no_matches = state.has_no_matches();
@@ -1054,6 +1073,53 @@ impl RenderOnce for FindBar {
             row1_natural
         };
 
+        // Replace and Replace all share the column equally while both captions
+        // fit in half of it. Otherwise each starts from the width its own
+        // caption needs, and the column widens on both rows if they need more
+        // than it has.
+        let caption_padding = if is_small {
+            theme.spacing.horizontal.s_nudge
+        } else {
+            theme.spacing.horizontal.m
+        };
+        let actions = cut.map(|cut| {
+            let captions = [
+                label(&labels.replace, Msg::Replace, "Replace"),
+                label(&labels.replace_all, Msg::ReplaceAll, "Replace all"),
+            ]
+            .map(|text| {
+                // These buttons always draw a single line.
+                if text.contains(['\r', '\n']) {
+                    text.replace("\r\n", " ").replace(['\r', '\n'], " ").into()
+                } else {
+                    text
+                }
+            });
+            let widths = captions.each_ref().map(|caption| {
+                crate::button::fitted_width(caption, effective_size, caption_padding, window, cx)
+            });
+            (captions, widths, cut)
+        });
+        let widest_trailing = actions.as_ref().map_or(trailing_width, |(_, widths, _)| {
+            trailing_width.max(widths[0] + window.pixel_snap(gap_replace_actions) + widths[1])
+        });
+        // Both rows lay out their field and their column with these, so the
+        // fields' edges line up at every width of the bar.
+        // Leave five em for a short count such as "3 of 12". Budget it
+        // before a search too, so the controls stay put as matches arrive.
+        let count_width = theme.typography.caption_1.size * 5.;
+        let field_width =
+            Input::frame_width_for(MIN_FIELD_EDITABLE_WIDTH, effective_size, theme) + count_width;
+        let trailing_column = || {
+            div()
+                .flex_basis(trailing_width)
+                .flex_grow(TRAILING_GROW)
+                .flex_shrink(0.)
+                .min_w_0()
+                .max_w(widest_trailing)
+                .ms(gap_before_trailing, cx)
+        };
+
         let find_field = Input::new(&find_input)
             .default_action_on_enter(false)
             .vertical_arrow_passthrough(false)
@@ -1065,7 +1131,9 @@ impl RenderOnce for FindBar {
             .after_shrink(true)
             .when_some(status, |input, status| input.after(status))
             .when_some(self.style.text.text_align, crate::input::apply_text_align)
-            .flex_1()
+            .flex_grow_1()
+            .flex_shrink_1()
+            .flex_basis(field_width)
             .min_w_0();
 
         let nav_group = div()
@@ -1090,10 +1158,9 @@ impl RenderOnce for FindBar {
 
         let trailing_controls = div()
             .flex_row_dir(cx)
-            .flex_none()
             .items_center()
             .justify_flex_end()
-            .w(trailing_width)
+            .w_full()
             .when_some(options_group, |row, group| {
                 row.child(group).child(separator())
             })
@@ -1114,43 +1181,67 @@ impl RenderOnce for FindBar {
             .h(row_height)
             .child(div().flex_none().me(gap_xs, cx).child(leading))
             .child(find_field)
-            .child(
-                div()
-                    .flex_none()
-                    .ms(gap_before_trailing, cx)
-                    .child(trailing_controls),
-            );
+            .child(trailing_column().child(trailing_controls));
 
-        let replace_row = replace_open.then(|| {
-            let small_btn_px = theme.spacing.horizontal.s_nudge;
-            let action_button = |id: &'static str, text: SharedString, request| {
-                let button = Button::new(id)
-                    .with_size(effective_size)
-                    .with_min_width(px(0.))
-                    .when(is_small, |button| button.px(small_btn_px))
-                    .label(text.clone())
-                    .disabled_focusable(no_matches)
-                    // The tooltip wrapper would otherwise absorb the flex sizing.
-                    .w((trailing_width - gap_replace_actions) / 2.)
-                    .on_click(on_press(request));
-                control(id, &text, button)
+        let replace_row = actions.map(|(captions, caption_widths, cut)| {
+            let half = (trailing_width - gap_replace_actions) / 2.;
+            let action_widths = if caption_widths.iter().all(|width| *width <= half) {
+                [half; 2]
+            } else {
+                caption_widths
             };
+            let [replace, replace_all] = captions;
+            let actions = [
+                (part::REPLACE, replace, Request::Replace),
+                (part::REPLACE_ALL, replace_all, Request::ReplaceAll),
+            ];
+            let buttons = actions
+                .into_iter()
+                .enumerate()
+                .map(|(index, (id, text, request))| {
+                    let button = Button::new(id)
+                        .with_size(effective_size)
+                        .with_min_width(px(0.))
+                        .px(caption_padding)
+                        .label(text.clone())
+                        .disabled_focusable(no_matches)
+                        .flex_1()
+                        .on_click(on_press(request));
+                    // A caption that had to be cut short is shown whole in a
+                    // tooltip. The tooltip is there, held hidden, for one
+                    // that was not, so the button keeps its focus as the bar
+                    // is resized.
+                    let tooltip = Tooltip::new((self.id.clone(), id), text)
+                        .with_relationship(TooltipRelationship::Label)
+                        .when(!self.tooltips && !cut.get()[index], |tooltip| {
+                            tooltip.visible(false)
+                        })
+                        .trigger(button);
+                    let cut = cut.clone();
+                    let needed = caption_widths[index];
+                    div()
+                        .relative()
+                        .flex_basis(action_widths[index])
+                        .flex_grow_1()
+                        .flex_shrink_1()
+                        .min_w_0()
+                        .on_prepaint(move |bounds, window, _| {
+                            let is_cut =
+                                window.pixel_snap(bounds.size.width) < window.pixel_snap(needed);
+                            let mut now = cut.get();
+                            if std::mem::replace(&mut now[index], is_cut) != is_cut {
+                                cut.set(now);
+                                window.request_animation_frame();
+                            }
+                        })
+                        .child(tooltip)
+                });
             let replace_actions = div()
                 .flex_row_dir(cx)
-                .flex_none()
                 .items_center()
                 .gap(gap_replace_actions)
-                .w(trailing_width)
-                .child(action_button(
-                    part::REPLACE,
-                    label(&labels.replace, Msg::Replace, "Replace"),
-                    Request::Replace,
-                ))
-                .child(action_button(
-                    part::REPLACE_ALL,
-                    label(&labels.replace_all, Msg::ReplaceAll, "Replace all"),
-                    Request::ReplaceAll,
-                ));
+                .w_full()
+                .children(buttons);
             div()
                 .id(part::REPLACE_ROW)
                 .test_support()
@@ -1171,15 +1262,12 @@ impl RenderOnce for FindBar {
                             "Replace",
                         ))
                         .when_some(self.style.text.text_align, crate::input::apply_text_align)
-                        .flex_1()
+                        .flex_grow_1()
+                        .flex_shrink_1()
+                        .flex_basis(field_width)
                         .min_w_0(),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .ms(gap_before_trailing, cx)
-                        .child(replace_actions),
-                )
+                .child(trailing_column().child(replace_actions))
         });
 
         let fill = c.neutral_background_1;
