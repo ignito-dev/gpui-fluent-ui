@@ -206,8 +206,8 @@ left).
 
 `TitleBar::content_bounds(window)` is the window's area under the bar, at
 the height of the bar the window last drew, standard, tall or grown with its
-content. An
-overlay drawer covers the whole window unless it is told otherwise, the bar
+content. Bottom padding for content that extends below the caption is excluded
+from this height. An overlay drawer covers the whole window unless it is told otherwise, the bar
 included, and on macOS the system's traffic lights are then painted over the
 drawer's header. `Drawer::within(TitleBar::content_bounds(window))` keeps it
 under the bar.

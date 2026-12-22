@@ -72,20 +72,22 @@ thread_local! {
     /// How tall the bar each window last drew is. A window is drawn on one
     /// thread, and [`TitleBar::content_bounds`] is asked with no `App` to
     /// keep this in.
-    static BAR_HEIGHTS: RefCell<HashMap<WindowId, Pixels>> = RefCell::new(HashMap::new());
+    static BAR_HEIGHTS: RefCell<HashMap<WindowId, (Pixels, bool)>> = RefCell::new(HashMap::new());
 }
 
 /// Notes how tall the bar `window` is drawing is.
 fn note_height(window: &Window, height: Pixels, tall: bool) {
     let last = BAR_HEIGHTS
-        .with_borrow_mut(|heights| heights.insert(window.window_handle().window_id(), height))
-        .unwrap_or(TITLE_BAR_HEIGHT);
+        .with_borrow_mut(|heights| {
+            heights.insert(window.window_handle().window_id(), (height, tall))
+        })
+        .unwrap_or((TITLE_BAR_HEIGHT, false));
     // The traffic lights are the system's, placed once when the window
     // opens: they are moved when the bar the window draws changes height,
     // which for a tall bar is its first frame. In a bar that grew they stay
     // in the middle of its height.
     #[cfg(target_os = "macos")]
-    if last != height {
+    if last != (height, tall) {
         let (lights, least) = if tall {
             (TALL_TRAFFIC_LIGHTS, TITLE_BAR_TALL_HEIGHT)
         } else {
@@ -94,7 +96,7 @@ fn note_height(window: &Window, height: Pixels, tall: bool) {
         window.set_traffic_light_position(point(lights, lights + (height - least) / 2.));
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (last, tall);
+    let _ = last;
 }
 
 type CloseHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -239,7 +241,11 @@ impl TitleBar {
         let insets = window_content_insets(window);
         let viewport = window.viewport_size();
         let bar = BAR_HEIGHTS
-            .with_borrow(|heights| heights.get(&window.window_handle().window_id()).copied())
+            .with_borrow(|heights| {
+                heights
+                    .get(&window.window_handle().window_id())
+                    .map(|(height, _)| *height)
+            })
             .unwrap_or(TITLE_BAR_HEIGHT);
         Bounds::new(
             point(insets.left, insets.top + bar),
@@ -364,7 +370,7 @@ impl RenderOnce for TitleBar {
                 let Some(bottom) = content_bottom.get() else {
                     return;
                 };
-                let now = least_height.max(bottom - bounds.top());
+                let now = (bottom - bounds.top()).max(Pixels::ZERO);
                 if (now - height).abs() > px(0.5) {
                     drawn.update(cx, |drawn, _| *drawn = now);
                     note_height(window, now, tall);
