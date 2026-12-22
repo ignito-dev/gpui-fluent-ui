@@ -107,7 +107,8 @@ const CLOSE_GROUP: &str = "fluent-document-tab-close";
 /// Normal tab width range (WinUI `TabView`).
 const TAB_MIN_WIDTH: Pixels = px(100.);
 const TAB_MAX_WIDTH: Pixels = px(240.);
-/// Tab row height (matches `TabList` horizontal small: 6 + 20 + 6).
+/// Medium tab height, and the least it takes when text is scaled (matches
+/// `TabList` horizontal small: 6 + 20 + 6).
 const TAB_HEIGHT: Pixels = px(32.);
 /// Leading glyph size inside a tab.
 const TAB_ICON_EDGE: Pixels = px(16.);
@@ -312,8 +313,8 @@ impl DocumentTab {
         self
     }
 
-    /// Draws this pinned tab as a 32×32 icon-only square. Has no effect on an
-    /// unpinned tab.
+    /// Draws this pinned tab as an icon-only square of the tab height (32×32
+    /// at Medium). Has no effect on an unpinned tab.
     pub fn compact(mut self, compact: bool) -> Self {
         self.compact = compact;
         self
@@ -827,6 +828,27 @@ struct TabMetrics {
     drag_px: Pixels,
 }
 
+/// The height of a tab whose title line is `line_height` tall: the size's own
+/// `least` height, or more when scaled text needs it. The title keeps `pad`
+/// above and below, enough for the selection indicator in the bottom padding
+/// to stay clear of it.
+fn grown_tab_height(
+    least: Pixels,
+    line_height: Pixels,
+    pad: Pixels,
+    theme: &FluentTheme,
+) -> Pixels {
+    let pad = pad.max(theme.stroke.thick + theme.spacing.vertical.xxs);
+    least.max((line_height + pad * 2.).ceil())
+}
+
+/// How tall a strip of `size` draws its tabs, for what stands in for one
+/// outside the strip.
+#[cfg(feature = "dock")]
+pub(crate) fn tab_height(size: FluentSize, theme: &FluentTheme) -> Pixels {
+    TabMetrics::new(size, theme).tab_height
+}
+
 impl TabMetrics {
     fn new(size: FluentSize, theme: &FluentTheme) -> Self {
         match size {
@@ -839,7 +861,12 @@ impl TabMetrics {
                 // that also fits a standard 32px `TitleBar::new()`.
                 Self {
                     effective_size: FluentSize::Small,
-                    tab_height: FluentSize::Small.control_height(),
+                    tab_height: grown_tab_height(
+                        FluentSize::Small.control_height(),
+                        theme.typography.caption_1.line_height,
+                        theme.spacing.vertical.xs,
+                        theme,
+                    ),
                     trailing_size: FluentSize::Small.icon_size(),
                     close_icon: IconName::Dismiss12,
                     close_icon_edge: CLOSE_ICON_EDGE_SMALL,
@@ -862,7 +889,12 @@ impl TabMetrics {
             }
             FluentSize::Medium | FluentSize::Large => Self {
                 effective_size: FluentSize::Medium,
-                tab_height: TAB_HEIGHT,
+                tab_height: grown_tab_height(
+                    TAB_HEIGHT,
+                    theme.typography.body_1.line_height,
+                    theme.spacing.vertical.s_nudge,
+                    theme,
+                ),
                 trailing_size: CLOSE_SIZE,
                 close_icon: IconName::Dismiss16,
                 close_icon_edge: CLOSE_ICON_EDGE,
@@ -1013,7 +1045,8 @@ impl DocumentTabs {
         self.in_title_bar
     }
 
-    /// Draws all pinned tabs as 32×32 icon-only squares.
+    /// Draws all pinned tabs as icon-only squares of the tab height (32×32 at
+    /// Medium).
     pub fn compact_pinned(mut self, compact: bool) -> Self {
         self.compact_pinned = compact;
         self
@@ -2485,7 +2518,11 @@ impl RenderOnce for DocumentTabs {
                     .min_h(metrics.tab_height + metrics.connected_pt)
             })
             .when(in_title_bar, |this| {
-                this.flex_1().h_full().items_end().pt(metrics.connected_pt)
+                this.flex_1()
+                    .h_full()
+                    .items_end()
+                    .pt(metrics.connected_pt)
+                    .min_h(metrics.tab_height + metrics.connected_pt)
             })
             .when(!is_connected && !in_title_bar, |this| {
                 this.items_center().min_h(metrics.tab_height)
@@ -2680,7 +2717,7 @@ impl RenderOnce for DocumentTabs {
             });
 
         // In a title bar, `controls_row` holds the tabs, scroll buttons,
-        // new-tab button and all-tabs button on the shared 32px tab band,
+        // new-tab button and all-tabs button on the shared tab band,
         // occluding TitleBar's drag hitbox and stopping left/right presses on
         // bubble. The trailing `drag_area` sits outside `controls_row` and
         // cleanly separates the tab controls from the 48px caption buttons.

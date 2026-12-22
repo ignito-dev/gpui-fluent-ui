@@ -918,12 +918,12 @@ struct DragPreview {
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let small = crate::size::resolve_control_size(None, cx) == FluentSize::Small;
+        let size = crate::size::resolve_control_size(None, cx);
         let theme = cx.fluent();
         let colors = &theme.colors;
-        let (height, gap, pad_x, text, icon_edge) = if small {
+        let height = crate::documenttabs::tab_height(size, theme);
+        let (gap, pad_x, text, icon_edge) = if size == FluentSize::Small {
             (
-                FluentSize::Small.control_height(),
                 theme.spacing.horizontal.xs,
                 theme.spacing.horizontal.s_nudge,
                 theme.typography.caption_1,
@@ -931,7 +931,6 @@ impl Render for DragPreview {
             )
         } else {
             (
-                FluentSize::Medium.control_height(),
                 theme.spacing.horizontal.s_nudge,
                 theme.spacing.horizontal.m_nudge,
                 theme.typography.body_1,

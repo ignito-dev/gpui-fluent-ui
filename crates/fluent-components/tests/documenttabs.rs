@@ -2979,3 +2979,226 @@ fn in_title_bar_connected_strip_inherits_title_bar_backdrop(cx: &mut TestAppCont
     }
     cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
 }
+
+// --- Text scale --------------------------------------------------------------
+
+fn scale_text(cx: &mut TestAppContext, scale: f32) {
+    cx.update(|cx| {
+        fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+    });
+}
+
+#[gpui_kit::test]
+fn tabs_grow_with_the_text_and_keep_their_glyphs(cx: &mut TestAppContext) {
+    let mut docs = default_docs();
+    docs[0].pinned = true;
+    docs[0].compact = true;
+    docs[2].modified = true;
+    docs[2].closable = false;
+    for (tier, heights, trailing) in [
+        (FluentSize::Small, [24., 32., 40., 44.], 20.),
+        (FluentSize::Medium, [32., 42., 52., 57.], 24.),
+        (FluentSize::Large, [32., 42., 52., 57.], 24.),
+    ] {
+        for appearance in [
+            DocumentTabsAppearance::Connected,
+            DocumentTabsAppearance::Underline,
+        ] {
+            let h = mount_strip(cx, SMALL_WINDOW, docs.clone(), "budget", move |s| {
+                s.with_size(tier).with_appearance(appearance)
+            });
+            let inset = match (appearance, tier) {
+                (DocumentTabsAppearance::Underline, _) => 0.,
+                (_, FluentSize::Small) => 4.,
+                _ => 8.,
+            };
+            for rtl in [false, true] {
+                cx.update(|cx| {
+                    gpui_kit::base::LayoutDirection::set_global(
+                        if rtl {
+                            gpui_kit::base::LayoutDirection::Rtl
+                        } else {
+                            gpui_kit::base::LayoutDirection::Ltr
+                        },
+                        cx,
+                    );
+                });
+                for (scale, height) in [1., 1.5, 2., 2.25].into_iter().zip(heights) {
+                    scale_text(cx, scale);
+                    settle(cx, h.window);
+                    let case = format!("{tier:?} {appearance:?} rtl {rtl} at {scale}x");
+                    on(cx, h.window, |window, cx| {
+                        let strip = bounds_of(window, "strip");
+                        let tab = bounds_of(window, part::tab("budget"));
+                        assert_eq!(tab.size.height, px(height), "{case}");
+                        assert_eq!(strip.size.height, px(height + inset), "{case}");
+                        assert_eq!(tab.bottom(), strip.bottom(), "{case}");
+                        assert_eq!(bounds_of(window, part::LIST).size.height, tab.size.height);
+                        assert_eq!(
+                            bounds_of(window, part::tab("roadmap")).size,
+                            size(tab.size.height, tab.size.height),
+                            "{case}: a compact tab stays square"
+                        );
+
+                        // The title's line has room for the indicator under it.
+                        let typography = &cx.fluent().typography;
+                        let line = if tier == FluentSize::Small {
+                            typography.caption_1.line_height
+                        } else {
+                            typography.body_1.line_height
+                        };
+                        let title = window.within(part::tab("budget")).find(part::TITLE);
+                        let title = title.bounds();
+                        assert!((title.size.height - line).abs() <= px(1.), "{case}");
+                        assert!(title.top() >= tab.top() + px(3.5), "{case}: {title:?}");
+                        assert!(
+                            title.bottom() + px(2.) <= tab.bottom() - px(2.),
+                            "{case}: {title:?} touches the indicator of {tab:?}"
+                        );
+                        if appearance == DocumentTabsAppearance::Underline {
+                            let ink = bounds_of(window, part::INDICATOR);
+                            assert_eq!(ink.size.height, px(2.), "{case}");
+                            assert_eq!(ink.bottom(), tab.bottom(), "{case}");
+                        }
+
+                        // Glyphs and buttons keep their size, centred.
+                        let icon = window.within(part::tab("budget")).find(part::ICON);
+                        for (bounds, edge) in [
+                            (icon.bounds(), 16.),
+                            (bounds_of(window, part::close("budget")), trailing),
+                            (bounds_of(window, part::unsaved("photos")), trailing),
+                            (bounds_of(window, part::ALL_TABS), 24.),
+                            (
+                                bounds_of(window, part::NEW_TAB),
+                                if tier == FluentSize::Small { 24. } else { 32. },
+                            ),
+                        ] {
+                            assert_eq!(bounds.size, size(px(edge), px(edge)), "{case}");
+                            assert!(
+                                (bounds.center().y - tab.center().y).abs() <= px(1.),
+                                "{case}: {bounds:?} is not centred in {tab:?}"
+                            );
+                        }
+                    });
+                }
+            }
+            scale_text(cx, 1.);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_drag_preview_is_as_tall_as_the_tab(cx: &mut TestAppContext) {
+    for (tier, height) in [(FluentSize::Small, 40.), (FluentSize::Medium, 52.)] {
+        let h = mount_strip(cx, SMALL_WINDOW, default_docs(), "roadmap", move |s| {
+            s.with_size(tier)
+        });
+        scale_text(cx, 2.);
+        settle(cx, h.window);
+        on(cx, h.window, |window, cx| {
+            let from = bounds_of(window, part::tab("roadmap")).center();
+            window.pointer_move(from, None, cx);
+            window.pointer_down(from, MouseButton::Left, cx);
+            window.pointer_move(from + point(px(30.), px(60.)), Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+            let border = cx.fluent().colors.neutral_stroke_1;
+            let radius = cx.fluent().radius.medium;
+            assert!(
+                painted_boxes(window).iter().any(|b| {
+                    b.border_color == border
+                        && b.has_uniform_border(px(1.))
+                        && b.has_uniform_radius(radius)
+                        && b.bounds.size.height == px(height)
+                }),
+                "{tier:?}: the lifted tab is not {height}px tall"
+            );
+            window.pointer_up(from, MouseButton::Left, cx);
+        });
+        scale_text(cx, 1.);
+    }
+}
+
+#[gpui_kit::test]
+fn a_title_bar_grows_with_the_tabs_in_it(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for (tier, tall, heights) in [
+            // At 1x the bar's own height leaves room above the tabs.
+            (FluentSize::Small, false, [32., 44.]),
+            (FluentSize::Small, true, [48., 48.]),
+            (FluentSize::Medium, true, [48., 60.]),
+        ] {
+            let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+            let win = mount(cx, SMALL_WINDOW, move |_, _| {
+                let bar = if tall {
+                    TitleBar::new().tall()
+                } else {
+                    TitleBar::new()
+                };
+                vec![
+                    div()
+                        .w_full()
+                        .child(
+                            bar.child(
+                                DocumentTabs::new("tb-tabs", &state)
+                                    .with_size(tier)
+                                    .in_title_bar()
+                                    .tab(DocumentTab::new("a", "Doc A").icon(IconName::Document))
+                                    .tab(DocumentTab::new("b", "Doc B").icon(IconName::Document))
+                                    .selected_value("a")
+                                    .on_new_tab(|_, _, _| {}),
+                            ),
+                        )
+                        .into_any_element(),
+                    Button::new("below").label("Below").into_any_element(),
+                ]
+            });
+            cx.update(|cx| {
+                gpui_kit::base::LayoutDirection::set_global(
+                    if rtl {
+                        gpui_kit::base::LayoutDirection::Rtl
+                    } else {
+                        gpui_kit::base::LayoutDirection::Ltr
+                    },
+                    cx,
+                )
+            });
+            // Back to 1x as well: the bar must not stay grown.
+            for (scale, height) in [(1., heights[0]), (2., heights[1]), (1., heights[0])] {
+                scale_text(cx, scale);
+                settle(cx, win);
+                let case = format!("{tier:?} tall {tall} rtl {rtl} at {scale}x");
+                on(cx, win, |window, cx| {
+                    let strip = bounds_of(window, "tb-tabs");
+                    let tab = bounds_of(window, part::tab("a"));
+                    let drag = bounds_of(window, part::DRAG_AREA);
+                    assert_eq!(strip.size.height, px(height), "{case}");
+                    assert_eq!(strip.top(), common::MARGIN, "{case}");
+                    assert_eq!(tab.bottom(), strip.bottom(), "{case}");
+                    let inset = if tier == FluentSize::Small { 4. } else { 8. };
+                    assert!(tab.top() - strip.top() >= px(inset), "{case}");
+                    assert_eq!(drag.top() - strip.top(), px(inset), "{case}");
+                    assert_eq!(drag.bottom(), strip.bottom(), "{case}");
+                    assert!(drag.size.width >= px(40.), "{case}");
+                    assert_eq!(
+                        bounds_of(window, "below").top(),
+                        strip.bottom() + px(12.),
+                        "{case}: what is under the bar must move with it"
+                    );
+                    assert_eq!(TitleBar::content_bounds(window).top(), px(height), "{case}");
+                    assert!(!press_goes_on(window, MouseButton::Left, tab.center(), cx));
+                    assert!(press_goes_on(
+                        window,
+                        MouseButton::Left,
+                        point(drag.center().x, drag.bottom() - px(2.)),
+                        cx
+                    ));
+                    // Nothing left to draw once the bar has its height.
+                    window.render_frame(cx);
+                    window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx);
+                    assert_eq!(window.simulate_next_frame(cx), 0, "{case}");
+                });
+            }
+        }
+    }
+}

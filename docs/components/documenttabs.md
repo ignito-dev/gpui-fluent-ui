@@ -31,11 +31,11 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | strip fill | Underline | transparent | |
 | strip top padding | Connected | `spacingVerticalS` (minimum; in a 48px `TitleBar::tall()` the tabs sit at the bottom, 16px below the top) | 8 |
 | strip height | Connected, standalone | `spacingVerticalS` + tab height | 40 |
-| strip height | Connected, `in_title_bar()` | fills `TitleBar::tall()` (`TITLE_BAR_TALL_HEIGHT`) | 48 |
+| strip height | Connected, `in_title_bar()` | fills `TitleBar::tall()` (`TITLE_BAR_TALL_HEIGHT`), which grows when the tabs do | 48 |
 | strip height | Underline | tab height | 32 |
 | strip horizontal padding | Connected, standalone | `spacingHorizontalXS` | 4 |
 | strip drag area | `in_title_bar()` | `flex_1` trailing region that moves the window (`WindowControlArea::Drag` on Windows), and is window chrome under an open menu or modal dialog as the title bar's free space is | ≥ 40 wide |
-| tab height | both | `spacingVerticalSNudge` + body1 line height + `spacingVerticalSNudge` (`TabList` small row) | 32 |
+| tab height | both | `spacingVerticalSNudge` + body1 line height + `spacingVerticalSNudge` (`TabList` small row); grows with the text scale | 32 |
 | tab width | normal (multiple tabs) | WinUI `TabView` range (no Fluent token); a lone tab shrinks below 100px with ellipsis rather than overflowing | 100 to 240 |
 | tab width | compact pinned | square of the tab height | 32 |
 | tab padding | Connected, normal | start `spacingHorizontalS`, end `spacingHorizontalXS` before the trailing square (`spacingHorizontalS` without one) | 8, 4 |
@@ -62,8 +62,8 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | scroll buttons | overflowing (`> 1` tabs) | `Button::subtle().small()` (`ChevronLeft` / `ChevronRight` at 16px), `borderRadiusMedium`, `spacingHorizontalXS` gap from the tab viewport | 24 × 24; 16; 4 |
 | new-tab button | when `on_new_tab` is set | `Button::subtle().medium()` (`Add` at 16px), `borderRadiusMedium`, `spacingHorizontalXS` right after the last tab | 32 × 32; 16; 4 |
 | all-tabs button | when `all_tabs_menu(true)` | `Button::subtle().small()` (`ChevronDown12` at 12px), `borderRadiusMedium`, opening Fluent's `Menu` (at the trailing edge standalone; beside `+` before `DRAG_AREA` in a title bar) | 24 × 24; 12 |
-| drag insertion line | dragging to reorder | `strokeWidthThick`, `colorCompoundBrandStroke`, full tab height | 2 × 32 |
-| dragged tab preview | dragging | `colorNeutralBackground1`, `strokeWidthThin` `colorNeutralStroke1`, `borderRadiusMedium`, `shadow8` | 32 tall |
+| drag insertion line | dragging to reorder | `strokeWidthThick`, `colorCompoundBrandStroke`, full tab height | 2 × tab height |
+| dragged tab preview | dragging | `colorNeutralBackground1`, `strokeWidthThin` `colorNeutralStroke1`, `borderRadiusMedium`, `shadow8` | tab height |
 | focus indicator | keyboard focus on a tab | inset outer `strokeWidthThick` `colorStrokeFocus2` and inner `strokeWidthThin` `colorStrokeFocus1` | 2, 1 |
 
 Part ids in `documenttabs::part`: `LIST`, `TAB`, `ICON`, `TITLE`,
@@ -244,6 +244,14 @@ with an explicit size keeps that size.
 | all-tabs `Menu` & per-tab `ContextMenu` | `Menu::medium()` (32px rows) | `Menu::small()` (24px rows) | Parent-to-child size propagation |
 | dragged tab preview | 32px tall, `body_1` | 24px tall, `caption_1` | Matches strip tier |
 
+These are the heights at the ordinary text size. When text is scaled, a tab
+is as tall as its title's line height plus the padding above and below it (6px
+at Medium, 4px at Small), so the title never meets the selection indicator: at
+200% that is 52px and 40px. The strip, compact pinned tabs, the dragged tab
+preview and a [Dock](dock.md)'s tabs follow. Icons, close buttons, dots and
+the strip's own buttons keep their size, centred. A `TitleBar` that holds the
+strip grows with it.
+
 ### `DocumentTab`
 
 | What | Builder | Values |
@@ -252,7 +260,7 @@ with an explicit size keeps that size.
 | Icon | `icon(impl Into<Icon>)`, `selected_icon(impl Into<Icon>)` | 16×16 leading glyph |
 | Unsaved state | `modified(bool)` | Shows the 8px filled circle at rest; becomes the close button on hover; adds `"Modified"` to the accessible description |
 | Pinned state | `pinned(bool)` | Sorted before unpinned tabs; shows the 12px pin glyph; cannot be closed until unpinned; adds `"Pinned"` to the accessible description |
-| Compact pinned | `compact(bool)` | Draws this pinned tab as a 32×32 icon-only square |
+| Compact pinned | `compact(bool)` | Draws this pinned tab as an icon-only square of the tab height |
 | Closable | `closable(bool)` | `true` by default; `false` hides the close button and ignores middle-click and Delete |
 | Tooltip | `tooltip(impl Into<SharedString>)` | Shown beside the tab on hover or keyboard focus (for example, a document summary or location) |
 | Accessible name | `accessibility_label(impl Into<SharedString>)` | Overrides `title` as the screen reader name |
@@ -359,7 +367,7 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
 
 - **Medium tabs are 32px tall in a 48px `TitleBar::tall()`.** WinUI `TabView` in a
   title bar leaves draggable space above the tabs, and `TitleBar::tall()` is
-  fixed at 48px (`TITLE_BAR_TALL_HEIGHT`). A standalone `Connected` strip is
+  48px (`TITLE_BAR_TALL_HEIGHT`) until scaled text needs more. A standalone `Connected` strip is
   40px tall (`spacingVerticalS` 8px + 32px tab), while `in_title_bar()` fills
   the bar's 48px height and aligns the tabs to the bottom, leaving 16px of
   draggable space above them (at least 8px in any shorter custom-height title

@@ -113,13 +113,20 @@ Three things follow from how GPUI 0.3.0 draws:
   rather than measuring its contents; and a bar or a drag strip in a cached
   view is drawn over a modal dialog's scrim only when the view is next drawn,
   which the dialog asks of every view once it has been drawn itself (a press
-  before that is a press on the scrim).
+  before that is a press on the scrim). Content that grows with the text scale
+  needs a taller cache style as well.
 
 A standard bar holds only controls of the small size: a medium one is as
 tall as the bar and touches both its edges. A bar with a search box, a
 person's picture or any other medium control in it is `tall()`: 48px
 (`TITLE_BAR_TALL_HEIGHT`), which is what Windows 11 makes a title bar for
 the same reason.
+
+Both heights are the least a bar takes. One whose content needs more, such as
+[document tabs](documenttabs.md) at a large text scale, grows with it, and the
+window buttons, the macOS traffic lights and `content_bounds` follow. A height
+set on the bar itself (`.h(…)`) is kept as it is; use `.min_h(…)` for one that
+may grow.
 
 ```rust
 use gpui_fluent_ui::component::{SearchBox, TitleBar};
@@ -141,7 +148,7 @@ fn bar(search: &Entity<InputState>) -> TitleBar {
 | What | Builder | Values |
 | --- | --- | --- |
 | Title | `title(text)` | Shown at the start in the caption type, and given to the system as the window's title. Without it the bar shows only its children |
-| Height | `tall()` | 48px in place of 32, for a bar that holds medium controls. `is_tall()` reads it |
+| Height | `tall()` | At least 48px in place of 32, for a bar that holds medium controls. `is_tall()` reads it |
 | Translucent | `translucent(bool)` | Off by default (`is_translucent()` reads it). On, draws the bar's resolved background (default `neutral_background_1` or any `.bg(...)` set through `Styled`) at 80% opacity over a system backdrop while keeping text, controls and window buttons opaque. In High Contrast the bar stays solid. Turn it on only when the window shows a backdrop |
 | Content | `child(…)`, `children(…)` | Any elements, after the title |
 | Window buttons | `window_controls(bool)` | `true` (default) draws minimise, maximise and close on Windows and Linux; `false` leaves them to the application's own children. It changes nothing on macOS |
@@ -198,7 +205,8 @@ macOS any reserved left clearance for native traffic lights stays on the
 left).
 
 `TitleBar::content_bounds(window)` is the window's area under the bar, at
-the height of the bar the window last drew, standard or tall. An
+the height of the bar the window last drew, standard, tall or grown with its
+content. An
 overlay drawer covers the whole window unless it is told otherwise, the bar
 included, and on macOS the system's traffic lights are then painted over the
 drawer's header. `Drawer::within(TitleBar::content_bounds(window))` keeps it

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Document tabs and dock tabs grow with the text scale, so a title no longer
+  meets the selection indicator. The strip, compact pinned tabs and drag
+  previews follow. Nothing changes at the ordinary text size.
+- `TitleBar` treats its 32px and 48px as the least height and grows when its
+  content needs more, such as document tabs at a large text scale. The window
+  buttons, traffic lights and `TitleBar::content_bounds` follow. A height set
+  with `.h(…)` is kept.
+
 ## 0.2.0-alpha (2026-12-20)
 
 - Switched the opt-in `bundled-mono-font` typeface from JetBrains Mono to
