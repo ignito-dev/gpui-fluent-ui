@@ -326,10 +326,11 @@ right edge and scrolls leftward. Each scroll button announces the direction
 its arrow points. In RTL the start button announces right and the end button
 announces left.
 
-In a strip too narrow for that range, a tab is at most as wide as the room the
-strip has beside its own buttons and the space it keeps for dragging a title
-bar, so one whole tab always fits, with an ellipsis. A tab is never narrower
-than its icon, close button and padding. It widens again with the strip.
+In a narrow strip, tabs shrink to the space left beside the buttons and
+the title bar’s drag area. The title shortens with an ellipsis. If even the
+icon, close button and padding cannot fit, the tab keeps that minimum width
+and the viewport clips it. The scroll buttons disappear once the tabs fit
+without them.
 
 Hovering a tab or scrolling the strip redraws the view that contains it.
 Other cached views can keep their contents. GPUI still refreshes the

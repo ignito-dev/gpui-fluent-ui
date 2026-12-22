@@ -2,20 +2,17 @@
 
 ## Unreleased
 
-- Document tabs and dock tabs grow with the text scale, so a title no longer
-  meets the selection indicator. The strip, compact pinned tabs and drag
-  previews follow. Nothing changes at the ordinary text size.
-- `TitleBar` treats its 32px and 48px as the least height and grows when its
-  content needs more, such as document tabs at a large text scale. The window
-  buttons, traffic lights and `TitleBar::content_bounds` follow. A height set
-  with `.h(…)` is kept.
-- The selected document tab stays in view when overflow starts and when titles,
-  icons, close buttons, the order, the text scale or the layout direction
-  change, not only when the strip resizes. A strip the user scrolled away from
-  it is left alone.
-- Document tabs in a narrow strip are at most as wide as the room it has for
-  them, so a whole tab with its close button fits. The scroll buttons go again
-  as soon as the tabs fit without them.
+- Document tabs, dock tabs and drag previews grow with the text scale to
+  keep titles clear of the selection indicator.
+- `TitleBar` grows beyond 32px or 48px when its content needs more room.
+  The window buttons, macOS traffic lights and `TitleBar::content_bounds`
+  follow the caption height. An explicit `.h(…)` still sets a fixed height.
+- A visible selected tab stays in view when the strip or its tabs change.
+  If you scroll away, the strip keeps your scroll position. Keyboard
+  reordering in a right-to-left dock keeps the moved tab in view.
+- Document tabs shrink to fit narrow strips down to the space needed for
+  their icons, buttons and padding. The arrows disappear when the tabs fit
+  without them.
 - Planner's Settings page wraps a long workspace file path inside its card
   instead of growing wider than the window.
 - `CommandPalette` ends its results on a whole row and shows a scrollbar when

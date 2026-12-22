@@ -1223,7 +1223,7 @@ fn overflow_schedules_next_frame_to_reveal_scroll_buttons(cx: &mut TestAppContex
 
     on(cx, window, |window, cx| {
         // First-frame prepaint discovered overflow and must have scheduled a
-        // next-frame callback via `request_animation_frame()`.
+        // next-frame callback to notify the view.
         let ran = window.simulate_next_frame(cx);
         assert!(
             ran > 0,
@@ -3013,16 +3013,7 @@ fn tabs_grow_with_the_text_and_keep_their_glyphs(cx: &mut TestAppContext) {
                 _ => 8.,
             };
             for rtl in [false, true] {
-                cx.update(|cx| {
-                    gpui_kit::base::LayoutDirection::set_global(
-                        if rtl {
-                            gpui_kit::base::LayoutDirection::Rtl
-                        } else {
-                            gpui_kit::base::LayoutDirection::Ltr
-                        },
-                        cx,
-                    );
-                });
+                set_rtl(cx, rtl);
                 for (scale, height) in [1., 1.5, 2., 2.25].into_iter().zip(heights) {
                     scale_text(cx, scale);
                     settle(cx, h.window);
@@ -3152,16 +3143,7 @@ fn a_title_bar_grows_with_the_tabs_in_it(cx: &mut TestAppContext) {
                     Button::new("below").label("Below").into_any_element(),
                 ]
             });
-            cx.update(|cx| {
-                gpui_kit::base::LayoutDirection::set_global(
-                    if rtl {
-                        gpui_kit::base::LayoutDirection::Rtl
-                    } else {
-                        gpui_kit::base::LayoutDirection::Ltr
-                    },
-                    cx,
-                )
-            });
+            set_rtl(cx, rtl);
             // Back to 1x as well: the bar must not stay grown.
             for (scale, height) in [(1., heights[0]), (2., heights[1]), (1., heights[0])] {
                 scale_text(cx, scale);
@@ -3307,7 +3289,7 @@ const LONG: &str = "Quarterly household budget and travel expense summary for ev
 type Change = (&'static str, fn(&Boxed, &mut TestAppContext));
 
 /// Each makes room short around the third of six tabs, or moves it.
-const CHANGES: [Change; 9] = [
+const CHANGES: [Change; 11] = [
     ("the strip narrows", |strip, _| strip.width.set(px(330.))),
     ("titles before it grow", |strip, _| {
         for doc in &mut strip.docs.borrow_mut()[..2] {
@@ -3341,6 +3323,12 @@ const CHANGES: [Change; 9] = [
         for doc in &mut *strip.docs.borrow_mut() {
             doc.closable = false;
         }
+    }),
+    ("a tab closes", |strip, _| {
+        strip.docs.borrow_mut().remove(1);
+    }),
+    ("density changes", |_, cx| {
+        cx.update(|cx| change_control_size(FluentSize::Small, cx))
     }),
     ("the text grows", |_, cx| scale_text(cx, 2.)),
 ];
@@ -3397,6 +3385,7 @@ fn any_change_keeps_a_visible_selection_in_view(cx: &mut TestAppContext) {
                     assert!(is_in_view(cx, &strip, "c"), "{case}");
                     // And back, which hides nothing either.
                     scale_text(cx, 1.);
+                    cx.update(|cx| change_control_size(FluentSize::Medium, cx));
                     strip.settle(cx);
                     assert!(is_in_view(cx, &strip, "c"), "{case}: after");
                 }
@@ -3435,6 +3424,7 @@ fn a_change_leaves_a_strip_the_user_scrolled(cx: &mut TestAppContext) {
                     assert!(is_in_view(cx, &strip, id), "{case}: selecting {id}");
                 }
                 scale_text(cx, 1.);
+                cx.update(|cx| change_control_size(FluentSize::Medium, cx));
             }
         }
     }
@@ -3542,7 +3532,7 @@ fn a_tab_fits_the_room_a_narrow_strip_has(cx: &mut TestAppContext) {
                 s.with_size(tier).with_appearance(appearance)
             });
             assert_eq!(strip.look(cx), (false, vec![px(240.); 3]));
-            for room in [320., 241., 240., 239., 100., 99., 65., 40.] {
+            for room in [320., 241., 240., 239., 100., 99., 66., 65., 52., 40.] {
                 strip.resize(cx, room + beside);
                 let case = format!("{appearance:?} {tier:?} rtl {rtl}, {room}px of room");
                 on(cx, strip.window, |window, cx| {
@@ -3595,6 +3585,7 @@ fn a_strip_that_was_narrow_widens_again(cx: &mut TestAppContext) {
     for docs in [
         vec![Doc::new("a", LONG), Doc::new("b", LONG)],
         vec![Doc::new("a", "A"), Doc::new("b", "B"), Doc::new("c", "C")],
+        vec![compact.clone(), Doc::new("b", "B")],
         vec![compact, Doc::new("b", LONG)],
     ] {
         for (appearance, rtl) in [
@@ -3606,7 +3597,7 @@ fn a_strip_that_was_narrow_widens_again(cx: &mut TestAppContext) {
             let used = mount_boxed(cx, px(90.), docs.clone(), "b", configure);
             // At 285px a compact tab and a wide one fit only without the
             // scroll buttons.
-            for width in [180., 285., 320., 520.] {
+            for width in [150., 180., 285., 320., 520.] {
                 used.resize(cx, 70.);
                 used.resize(cx, width);
                 let fresh = mount_boxed(cx, px(width), docs.clone(), "b", configure);
@@ -3687,5 +3678,24 @@ fn a_selection_squeezed_out_is_back_when_there_is_room(cx: &mut TestAppContext) 
             strip.resize(cx, width);
         }
         assert!(is_in_view(cx, &strip, "d"), "rtl {rtl}");
+    }
+}
+
+#[gpui_kit::test]
+fn widening_does_not_clamp_a_manual_scroll_to_temporary_widths(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let mut docs = six_docs();
+        for doc in &mut docs {
+            doc.title = LONG.into();
+        }
+        let selected = if rtl { "f" } else { "a" };
+        let strip = mount_boxed(cx, px(160.), docs, selected, |s| s);
+        wheel(cx, strip.window, -1000.);
+        strip.settle(cx);
+        let scrolled = offset(cx, &strip);
+        assert!(!is_in_view(cx, &strip, selected));
+        strip.resize(cx, 300.);
+        assert_eq!(offset(cx, &strip), scrolled);
     }
 }
