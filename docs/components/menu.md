@@ -162,6 +162,48 @@ A supplied trigger stays independent of its `Menu`'s size.
 At both sizes, ungrouped rows are separated by Fluent's 2px gap (`spacingHorizontalXXS`),
 which belongs to no row.
 
+## Width
+
+A surface is 138px to 300px wide, and text that needs more room wraps. Where
+long commands should stay on one line, as they often need to in translation,
+raise the maximum on the list:
+
+```rust
+use gpui_fluent_ui::{
+    component::{Button, Menu, MenuItem, MenuList},
+    *,
+};
+
+fn compare_menu() -> Menu {
+    Menu::new("compare-menu")
+        .trigger(Button::new("compare").label("Compare"))
+        .list(
+            MenuList::new()
+                .with_max_width(px(480.))
+                .entry(MenuItem::new(
+                    "compare/saved",
+                    "Compare the selection with the last saved version",
+                ))
+                .entry(MenuItem::new("compare/file", "Compare with a file")),
+        )
+}
+```
+
+`MenuList::with_max_width(Pixels)` works wherever a list is given: `Menu`,
+`MenuBarMenu`, `ContextMenu`, and the menus of tabs, rows and dock panels.
+`max_width() -> Option<Pixels>` reads it back.
+
+- It is a maximum. A menu with short items stays narrow, and longer text wraps.
+  A maximum below 138px, or a window narrower than that, also lowers Fluent's
+  138px minimum.
+- In a narrow window the menu narrows to stay 8px inside the edges.
+- Submenus have the same maximum unless they set their own.
+- On a list [drawn in place](#drawn-in-place) it is the maximum width of the
+  rows, which is 290px by default.
+
+`Menu::list` replaces the rows the menu had, so call it before `item` and
+`entry`.
+
 ## Drawn in place
 
 A `MenuList` is an element too, Fluent's `MenuList` used by itself: the rows
