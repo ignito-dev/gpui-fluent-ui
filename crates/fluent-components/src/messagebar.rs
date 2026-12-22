@@ -588,6 +588,8 @@ impl RenderOnce for MessageBar {
                     .absolute()
                     .top_0()
                     .left_0()
+                    // The paragraph keeps one run of words clear for it.
+                    .whitespace_nowrap()
                     .child(link)
                     .id(part::LINK)
                     .test_support()

@@ -53,7 +53,11 @@ impl Render for Help {
 | Focus | `track_focus(&FocusHandle)`, `tab_index(isize)` (0 by default), `tab_stop(bool)` (on by default) | A link that is not a tab stop can still be focused by the pointer or through its handle |
 
 A link takes its font size and line height from the text it is in, and is
-`Styled`. It is one line: it does not wrap.
+`Styled`. It is as wide as its text where there is room, and wraps where there
+is not, with an underline under each line. In a crowded row it shrinks with
+its neighbours, down to its longest word; a longer run without a space, such as
+an address, breaks between characters. Under `whitespace_nowrap()`, set on the
+link or on what it is in, it stays on one line.
 
 The readers `text()`, `href_value()`, `appearance()`,
 `background_appearance()`, `is_inline()` and `is_disabled()` report what the
@@ -81,7 +85,7 @@ including both lines of the keyboard focus indicator.
 
 ## Differences from Fluent UI React
 
-`backgroundAppearance` is `with_background_appearance`. Fluent's link wraps
-with the text around it; this one stays on one line, because the underline is
-drawn by the component and not by the text system. A link with a handler and
-no `href` is Fluent's link rendered as a button.
+`backgroundAppearance` is `with_background_appearance`. Fluent's inline link
+runs on in the sentence around it and breaks where the sentence does; this one
+is a box of its own beside the text, and its lines are inside that box. A link
+with a handler and no `href` is Fluent's link rendered as a button.

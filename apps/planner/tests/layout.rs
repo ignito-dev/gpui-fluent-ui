@@ -35,7 +35,7 @@ use gpui_fluent_ui::base::{LayoutDirection, Root};
 use gpui_fluent_ui::component::layout::{
     NAVIGATION_WIDTH, READING_WIDTH, SizeClass, Space, part, rhythm,
 };
-use gpui_fluent_ui::component::settingscard;
+use gpui_fluent_ui::component::{link, settingscard};
 use gpui_fluent_ui::test::{LayoutCheck, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_fluent_ui::theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_fluent_ui::{
@@ -1166,6 +1166,8 @@ struct DrawnPath {
     description: Bounds<Pixels>,
     card: Bounds<Pixels>,
     line_height: Pixels,
+    /// The lines of the link to the design system, by their underlines.
+    link: Vec<Bounds<Pixels>>,
     overflow: Option<(String, Pixels)>,
 }
 
@@ -1205,6 +1207,15 @@ fn draw_path(
             ),
             card: inside(window, "workspace-file-card", settingscard::part::ROW),
             line_height: cx.fluent().typography.caption_1.line_height,
+            link: {
+                let link = window.within("fluent-link");
+                let first = link.find(link::part::UNDERLINE).bounds();
+                let rest = (1..).map_while(|line: usize| {
+                    link.try_find((link::part::UNDERLINE, line))
+                        .map(|found| found.bounds())
+                });
+                std::iter::once(first).chain(rest).collect()
+            },
             overflow: sideways_overflow(window),
         }
     })
@@ -1263,8 +1274,13 @@ fn a_long_data_file_path_wraps_inside_its_card(cx: &mut TestAppContext) {
         if drawn.path.bottom() > drawn.card.bottom() {
             found.push(format!("{at}: the card cuts the last line"));
         }
-        // At twice the text size other controls on the page are too wide for a
-        // phone, whatever the path is.
+        for line in &drawn.link {
+            if line.left() < px(0.) || line.right() > viewport.width {
+                found.push(format!("{at}: the link's {line:?} leaves the window"));
+            }
+        }
+        // At twice the text size the theme's options are too wide for a phone,
+        // whatever the path is.
         if (scale == 1. || viewport.width > phone.width)
             && let Some((id, by)) = drawn.overflow
         {
