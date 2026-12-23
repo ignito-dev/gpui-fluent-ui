@@ -230,7 +230,8 @@ impl Textarea {
     /// The strokes turn red until the field takes focus, when Fluent hands them
     /// back to the focus treatment: the user is now fixing the value, and the
     /// message beside the field still says what is wrong. That message belongs
-    /// to the surrounding field, not to the textarea.
+    /// to the surrounding field, not to the textarea. In High Contrast that
+    /// message is the only sign: see [`Input::invalid`](crate::Input::invalid).
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

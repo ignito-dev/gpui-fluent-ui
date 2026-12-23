@@ -289,7 +289,8 @@ impl SpinButton {
     /// Marks the value as failing validation.
     ///
     /// The strokes turn red until the field takes focus, as an
-    /// [`Input`](crate::Input)'s do.
+    /// [`Input`](crate::Input)'s do. In High Contrast they do not change: see
+    /// [`Input::invalid`](crate::Input::invalid).
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

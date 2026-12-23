@@ -52,7 +52,7 @@ impl Render for Summary {
 | Tone | `with_tone(TextTone)`, or `secondary()`, `tertiary()`, `danger()` | `Inherit` (default): the colour the surrounding element set. `Primary`. `Secondary`: supporting text. `Tertiary`: the least prominent readable text, such as a hint. `Disabled`. `OnBrand`: on a brand-coloured surface. `Danger`: an error message |
 | Colour | `with_color(Hsla)` | An exact colour in place of the tone. It does not follow the appearance |
 | Alignment | `with_alignment(TextAlignment)` | `Start` (default), `Center`, `End`. `Justify` is set as `Start`. Under a right-to-left layout direction, `Start` aligns right and `End` aligns left. When unset, a `Text` inside a centred container inherits that centring in both directions; calling `with_alignment(TextAlignment::Start)` (or `Justify`) overrides an inherited alignment in both LTR and RTL |
-| Wrapping | `wrap(bool)` | On by default: a text too long for its box continues on another line. Off, it stays on one line and is cut at the edge of its box |
+| Wrapping | `wrap(bool)` | On by default: a text too long for its box continues on another line. Off, it stays on one line and is cut at the edge of its box: left-to-right text aligned to the right, as in a right-to-left layout, at its beginning. `truncate()` keeps the beginning and adds an ellipsis |
 | Id | `with_id(impl Into<ElementId>)` | An id under which a UI test finds and measures the text's box |
 
 The roles, as size over line height in pixels:

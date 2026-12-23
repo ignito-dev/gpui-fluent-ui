@@ -214,7 +214,7 @@ impl AutoSuggestBox {
         self
     }
 
-    /// Marks the query as failing validation.
+    /// Marks the query as failing validation: see [`Input::invalid`](crate::Input::invalid).
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

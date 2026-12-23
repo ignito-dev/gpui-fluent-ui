@@ -710,7 +710,8 @@ impl DatePicker {
     }
 
     /// Marks the value as failing validation, which the field's strokes
-    /// show; the message belongs to the surrounding field.
+    /// show; the message belongs to the surrounding field. See
+    /// [`Input::invalid`](crate::Input::invalid).
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

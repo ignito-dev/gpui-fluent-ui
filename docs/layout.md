@@ -330,6 +330,18 @@ its vertical scrollbar to the left edge. `Section` mirrors its heading row,
 `Grid` places its cells from right to left on every row (including partial
 rows), and `GridOverlay` measures columns from the right edge.
 
+The rest is GPUI's `div`, whose helpers keep their physical side. Base's
+`LogicalStyledExt` has the ones that follow the direction.
+
+- `row(gap)` runs from left to right. `row(gap).flex_row_dir(cx)` mirrors it.
+- On a mirrored row, `justify_start` is still the left edge. Use
+  `justify_flex_start` for the edge the row starts at, and `justify_flex_end`
+  for the other.
+- `stack(gap)` runs downwards in both directions. Across it, `items_start` is
+  the left edge and `items_end` the right.
+- A `Space` is only a length. For one side of an element, use `ps`, `pe`, `ms`
+  and `me` with it, not `pl`, `pr`, `ml` and `mr`.
+
 ### Grid and Span
 
 A grid has the columns and the gutter of its region's size class. Each child
