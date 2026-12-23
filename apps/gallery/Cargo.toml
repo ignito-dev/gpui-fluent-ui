@@ -106,3 +106,11 @@ path = "tests/accessibility/main.rs"
 name = "hover_agreement"
 path = "tests/hover_agreement.rs"
 harness = false
+
+# What is drawn on top of what, for every kind of popup opened from every kind
+# of surface, read from the pixels. The same runner; see the top of
+# `tests/layers.rs`.
+[[test]]
+name = "layers"
+path = "tests/layers.rs"
+harness = false

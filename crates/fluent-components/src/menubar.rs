@@ -768,7 +768,7 @@ impl RenderOnce for MenuBar {
         // Focus that has gone somewhere else, by Tab or by the application,
         // has left the bar: it forgets the menu and the underlines, and has
         // nothing to give back.
-        let owner_layer = crate::focus::layer_priority();
+        let owner_layer = crate::layer::current();
         let (mut open, mut keyboard, mut start_submenu) = state.update(cx, |state, _| {
             state.owner_layer = owner_layer;
             let remapped_open = if !collapsed {

@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 #[cfg(feature = "messagebar")]
 use gpui_kit::Task;
-use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Bounds, Context, Div, Element, ElementId, Empty,
     Entity, EntityId, FocusHandle, Global, GlobalElementId, InspectorElementId,
@@ -18,12 +17,6 @@ use gpui_kit::{
 };
 #[cfg(feature = "messagebar")]
 use web_time::Duration;
-
-/// Deferred priority for a rootless live-status node: strictly
-/// above every modal dialog (`10..=98`) and popup (`POPUP_PRIORITY = 100`) so
-/// same-frame modal openings have already prepainted before status messages are
-/// published to AccessKit.
-const LIVE_STATUS_PRIORITY: usize = POPUP_PRIORITY + 10;
 
 /// Whether `owner_layer` in `window` sits in the foreground, unblocked by a
 /// modal dialog and inside the platform's currently active window.
@@ -274,7 +267,9 @@ pub(crate) fn root_live_status_host(window: &Window, cx: &App) -> AnyElement {
     }
     const DEFERRED_ROUNDS: usize = 10;
     (0..DEFERRED_ROUNDS).fold(host.clone().into_any_element(), |host, _| {
-        deferred(host).with_priority(usize::MAX).into_any_element()
+        deferred(host)
+            .with_priority(crate::layer::ANNOUNCEMENT)
+            .into_any_element()
     })
 }
 
@@ -583,7 +578,7 @@ impl Element for LocalLiveStatusAnchor {
         window.defer_draw(
             deferred_status,
             point(px(0.), px(0.)),
-            LIVE_STATUS_PRIORITY,
+            crate::layer::ANNOUNCEMENT,
             None,
         );
         probe_el

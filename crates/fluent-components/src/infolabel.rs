@@ -659,7 +659,7 @@ impl RenderOnce for InfoLabel {
                 this.on_open_change(move |open, window, cx| handler(open, window, cx))
             })
             .trigger(button)
-            .content(move |_, _, cx| surface.render(info, cx))
+            .content(move |_, _, cx| crate::layer::in_base_popup(surface.render(info, cx)))
             // The box Base anchors to is the button's: no gap after the
             // label, and taller than the line, out of which it stands by
             // the same amount above and below.

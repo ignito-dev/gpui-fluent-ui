@@ -64,7 +64,7 @@ impl RenderOnce for PoliteStatus {
             PoliteStatusSpec {
                 key: identity.entity_id(),
                 element_id: self.id,
-                owner_layer: crate::focus::owner_layer_priority(),
+                owner_layer: crate::layer::owner(),
                 focus: self.focus,
                 is_open: Rc::new(|_| true),
                 keep_node: Rc::new(|_| true),

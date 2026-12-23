@@ -71,7 +71,7 @@ use gpui_kit::{
     actions, canvas, deferred, div, prelude::FluentBuilder as _, px, svg, uniform_list,
 };
 
-use crate::focus::{focus_outline, layer_priority};
+use crate::focus::focus_outline;
 use crate::icon::IconSlot;
 use crate::ids::KeptIds;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
@@ -342,9 +342,6 @@ const COLUMN_MIN_WIDTH: Pixels = px(100.);
 /// The width of the strip a resize handle takes the pointer in, centred on
 /// the column's edge: `TableResizeHandle`'s `16px`.
 const RESIZE_HANDLE_WIDTH: Pixels = px(16.);
-/// The order the focus indicator is painted in among deferred elements:
-/// over the grid's rows, under anything that floats.
-const RING_PRIORITY: usize = 1;
 
 /// The name of the group a row makes of itself, which the things in it that
 /// are not text follow a press through. The pointer's place is the row's one
@@ -2376,7 +2373,7 @@ fn focus_ring(theme: &FluentTheme, window: &Window, row: Option<RowInk>) -> AnyE
         row,
         id: Some(part::FOCUS_RING),
     })
-    .with_priority(layer_priority().max(RING_PRIORITY))
+    .with_priority(crate::layer::outline())
     .into_any_element()
 }
 
@@ -2741,7 +2738,7 @@ impl Frame {
         // the surrounding layer's priority so it stays above an enclosing
         // dialog or drawer surface.
         deferred(pointer.track(handle))
-            .with_priority(layer_priority())
+            .with_priority(crate::layer::current())
             .into_any_element()
     }
 

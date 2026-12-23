@@ -4,8 +4,8 @@
 //! the caption buttons, and the resize edges of a window the application
 //! decorates.
 //!
-//! While a modal dialog's scrim is drawn, chrome is one layer,
-//! [`CHROME_PRIORITY`]: above every dialog and its scrim, below every popup.
+//! While a modal dialog's scrim is drawn, chrome is one layer, above every
+//! dialog and its scrim and below every popup: see [`crate::layer`].
 //! Each piece is drawn there by the element that owns it, as a hitbox that
 //! blocks what is under it. A modal dialog's scrim therefore covers the whole
 //! window and knows nothing of the chrome, and a piece of chrome that is no
@@ -21,7 +21,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use gpui_kit::base::{InteractiveElementExt as _, POPUP_PRIORITY};
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Decorations, DispatchPhase, Div, Element, ElementId, Entity,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement as _,
@@ -29,9 +29,6 @@ use gpui_kit::{
     Point, Stateful, Styled as _, Window, WindowControlArea, WindowId, canvas, div, point,
     prelude::FluentBuilder as _, px,
 };
-
-/// The deferred priority chrome is drawn at.
-pub(crate) const CHROME_PRIORITY: usize = POPUP_PRIORITY - 1;
 
 thread_local! {
     /// The hitbox of each piece of chrome in a frame that is still alive.
@@ -63,9 +60,9 @@ pub(crate) fn is_window_chrome(position: Point<Pixels>, window: &Window) -> bool
 /// not drawn covers nothing. It keeps its place in the layout.
 pub(crate) fn lift(element: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
     #[cfg(feature = "dialog")]
-    if crate::dialog::has_drawn_modal(window, cx) {
+    if let Some(priority) = crate::dialog::chrome_priority(window, cx) {
         return gpui_kit::deferred(element)
-            .with_priority(CHROME_PRIORITY)
+            .with_priority(priority)
             .into_any_element();
     }
     #[cfg(not(feature = "dialog"))]

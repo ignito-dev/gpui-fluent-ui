@@ -752,14 +752,14 @@ impl RenderOnce for TeachingPopover {
                 );
                 let surface = opener.popup(surface, &focus_handle);
                 let surface = entrance(surface, entrance_id, position, cx);
-                if trap_focus {
+                crate::layer::in_base_popup(if trap_focus {
                     div()
                         .focus_trap("fluent-teaching-popover-trap", &focus_handle)
                         .child(surface)
                         .into_any_element()
                 } else {
                     surface
-                }
+                })
             });
         let popover = match self.trigger {
             Some(trigger) => popover.trigger_with(trigger),

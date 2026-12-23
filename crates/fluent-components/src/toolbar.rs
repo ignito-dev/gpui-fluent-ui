@@ -37,7 +37,7 @@ use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     Divider, FluentSize, Icon, Sizable, Text, TextRole,
-    focus::{inner_focus_ring, is_focus_visible, layer_priority, outline},
+    focus::{inner_focus_ring, is_focus_visible, outline},
     paint::border_on,
 };
 
@@ -1010,7 +1010,7 @@ impl RenderOnce for ToolbarButton {
             // toolbar is inside, which would cover an outline deferred any
             // lower.
             .when_some(focus_outline, |button, outline| {
-                button.child(deferred(outline).with_priority(layer_priority()))
+                button.child(deferred(outline).with_priority(crate::layer::current()))
             })
             .refine_style(&self.style)
             // After the caller's style, which GPUI's hover style would win

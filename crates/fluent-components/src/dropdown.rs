@@ -17,8 +17,8 @@ use fluent_assets::IconName;
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::actions::{SelectDown, SelectUp};
 use gpui_kit::base::{
-    A11yDisabledExt as _, Align, LayoutDirection, LogicalStyledExt as _, POPUP_PRIORITY, Placement,
-    Positioner, Select, StyledExt as _, TestSupportExt as _,
+    A11yDisabledExt as _, Align, LayoutDirection, LogicalStyledExt as _, Placement, Positioner,
+    Select, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, EntityId,
@@ -254,7 +254,7 @@ pub(crate) fn option_status_id(entity_id: EntityId) -> ElementId {
 
 /// Whether the current render layer in `window` sits in the foreground.
 pub(crate) fn in_foreground(window: &Window, cx: &App) -> bool {
-    in_foreground_at_layer(crate::focus::layer_priority(), window, cx)
+    in_foreground_at_layer(crate::layer::current(), window, cx)
 }
 
 /// Formats one highlighted option for a polite live region:
@@ -808,8 +808,8 @@ pub(crate) fn hang_below(
         .absolute()
         .top_0()
         .left_0()
-        .child(crate::focus::defer_popup(
-            POPUP_PRIORITY,
+        .child(crate::layer::defer_popup(
+            crate::layer::popup(),
             Positioner::side(trigger)
                 .placement(Placement::Bottom)
                 .align(Align::Start)

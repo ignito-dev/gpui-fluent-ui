@@ -534,7 +534,7 @@ impl Editor {
                         .snap_to_window_with_margin(theme.spacing.horizontal.s)
                         .child(surface),
                 )
-                .with_priority(crate::focus::layer_priority()),
+                .with_priority(crate::layer::current()),
             )
         });
 

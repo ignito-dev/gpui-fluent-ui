@@ -324,7 +324,7 @@ impl RenderOnce for AutoSuggestBox {
             PoliteStatusSpec {
                 key: state.entity_id(),
                 element_id: option_status_id(state.entity_id()),
-                owner_layer: crate::focus::layer_priority(),
+                owner_layer: crate::layer::current(),
                 focus: Some(focus),
                 is_open: Rc::new({
                     let weak = weak_state.clone();
