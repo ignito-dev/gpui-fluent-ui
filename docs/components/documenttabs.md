@@ -379,8 +379,8 @@ out of both, and then nothing but the colour or the glyph says what is meant.
   `palette_*_border_active` colours follow the theme.
 - In high contrast every line has the system's highlight colour, so only the
   labels tell them apart.
-- An icon with a colour of its own (`Icon::with_color`) keeps it in every state
-  and in high contrast.
+- A status icon with a colour of its own (`Icon::with_color`) keeps it in every
+  state. In high contrast it has the colour of the tab's icon instead.
 - A compact pinned tab has the line. Its square has no room for the status
   icon, whose label is still announced and listed.
 

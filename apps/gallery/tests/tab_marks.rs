@@ -154,6 +154,15 @@ impl Case {
         }
     }
 
+    /// The colour of the tab's icon: the brand's on a selected Underline tab.
+    fn icon(self, theme: &FluentTheme) -> Hsla {
+        if self.is_selected() && self.appearance == DocumentTabsAppearance::Underline {
+            self.brand(theme)
+        } else {
+            self.text(theme)
+        }
+    }
+
     /// The brand colour, or the text's where the tab is filled with the
     /// highlight colour in high contrast.
     fn brand(self, theme: &FluentTheme) -> Hsla {
@@ -216,25 +225,23 @@ fn a_status_icon_has_the_color_of_the_tabs_icon() {
             capture,
             capture.element_within(part::tab(case.tab), part::STATUS_ICON),
         )?;
-        // The icon of a selected Underline tab is in the brand colour.
-        let expected = if case.is_selected() && case.appearance == DocumentTabsAppearance::Underline
-        {
-            case.brand(theme)
-        } else {
-            case.text(theme)
-        };
-        ensure_near("status icon", icon, expected)
+        ensure_near("status icon", icon, case.icon(theme))
     });
 }
 
-fn a_status_icon_keeps_a_color_of_its_own() {
+fn a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast() {
     let harness = &mut Harness::new().expect("the harness starts");
-    in_every_state(harness, false, Some(own()), |capture, _, case| {
+    in_every_state(harness, false, Some(own()), |capture, theme, case| {
         let icon = center(
             capture,
             capture.element_within(part::tab(case.tab), part::STATUS_ICON),
         )?;
-        ensure_near("status icon", icon, own())
+        let expected = if case.theme == FluentAppearance::HighContrast {
+            case.icon(theme)
+        } else {
+            own()
+        };
+        ensure_near("status icon", icon, expected)
     });
 }
 
@@ -242,6 +249,6 @@ fn main() -> std::process::ExitCode {
     fluent_snapshot::runner::main(fluent_snapshot::capture_tests![
         unsaved_dots_have_the_text_color_unless_told_to_have_the_brands,
         a_status_icon_has_the_color_of_the_tabs_icon,
-        a_status_icon_keeps_a_color_of_its_own,
+        a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast,
     ])
 }

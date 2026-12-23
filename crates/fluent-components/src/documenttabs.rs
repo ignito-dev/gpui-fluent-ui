@@ -365,8 +365,8 @@ impl DocumentTab {
     /// description and its entry in the all-tabs menu.
     ///
     /// The glyph follows the colour of the tab's icon unless `icon` has one of
-    /// its own, which it keeps in high contrast too. A compact pinned tab has
-    /// no room for the glyph and only announces the label.
+    /// its own. In high contrast it always follows the tab's. A compact pinned
+    /// tab has no room for the glyph and only announces the label.
     pub fn status_icon(mut self, icon: impl Into<Icon>, label: impl Into<SharedString>) -> Self {
         self.status_icon = Some(Box::new((icon.into(), label.into())));
         self
@@ -1890,7 +1890,16 @@ impl RenderOnce for DocumentTabs {
                         .as_deref()
                         .filter(|_| !is_compact)
                         .map(|(icon, _)| {
-                            let icon_pressed = icon.color_or(palette.icon_pressed);
+                            // In high contrast a colour of its own could be
+                            // that of the tab's fill, so it isn't used.
+                            let (icon, icon_pressed) = if theme.appearance.is_high_contrast() {
+                                (
+                                    icon.clone().with_color(tab_icon_color),
+                                    palette.icon_pressed,
+                                )
+                            } else {
+                                (icon.clone(), icon.color_or(palette.icon_pressed))
+                            };
                             div()
                                 .id(part::STATUS_ICON)
                                 .test_support()
@@ -1900,8 +1909,7 @@ impl RenderOnce for DocumentTabs {
                                 .justify_center()
                                 .size(TAB_ICON_EDGE)
                                 .child(
-                                    icon.clone()
-                                        .cap_edge(TAB_ICON_EDGE)
+                                    icon.cap_edge(TAB_ICON_EDGE)
                                         .into_svg(icon_slot, tab_icon_color)
                                         .id("status-glyph")
                                         .test_support()
