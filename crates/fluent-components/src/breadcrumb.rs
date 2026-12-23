@@ -123,8 +123,9 @@ type ActivateHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 /// The glyph before an item's label.
 #[derive(Clone)]
 enum Glyph {
-    /// A bundled icon, by its asset path.
-    Asset(SharedString),
+    /// A bundled or application-path icon, by its asset path and whether it is
+    /// one of Fluent's.
+    Asset { path: SharedString, fluent: bool },
     /// An SVG document, for a glyph that is not bundled.
     Svg(Arc<[u8]>),
 }
@@ -165,7 +166,11 @@ impl BreadcrumbItem {
     /// breadcrumb's glyph size in the item's colour, whatever edge or colour
     /// the icon was given.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
-        self.icon = Some(Glyph::Asset(icon.into().path()));
+        let icon = icon.into();
+        self.icon = Some(Glyph::Asset {
+            path: icon.path(),
+            fluent: icon.is_fluent(),
+        });
         self
     }
 
@@ -186,7 +191,11 @@ impl BreadcrumbItem {
     /// current page and a disabled item never show it, and it does nothing
     /// without an `icon`.
     pub fn hover_icon(mut self, icon: impl Into<Icon>) -> Self {
-        self.hover_icon = Some(Glyph::Asset(icon.into().path()));
+        let icon = icon.into();
+        self.hover_icon = Some(Glyph::Asset {
+            path: icon.path(),
+            fluent: icon.is_fluent(),
+        });
         self
     }
 
@@ -705,7 +714,7 @@ impl RenderOnce for Breadcrumb {
             let key = SharedString::from(part::OVERFLOW);
             let has_icons = collapsed
                 .iter()
-                .any(|item| matches!(item.icon, Some(Glyph::Asset(_))));
+                .any(|item| matches!(item.icon, Some(Glyph::Asset { .. })));
             let menu_items = collapsed.into_iter().map(|item| {
                 let select = activate(&item.value, key.clone());
                 let mut entry = MenuItem::new(ElementId::Name(item.value), item.label)
@@ -715,11 +724,11 @@ impl RenderOnce for Breadcrumb {
                             select(window, cx);
                         }
                     });
-                if let Some(Glyph::Asset(path)) = item.icon {
-                    entry = entry.icon(Icon::from_path(path));
+                if let Some(Glyph::Asset { path, fluent }) = item.icon {
+                    entry = entry.icon(Icon::from_stored(path, fluent));
                 }
-                if let Some(Glyph::Asset(path)) = item.hover_icon {
-                    entry = entry.hover_icon(Icon::from_path(path));
+                if let Some(Glyph::Asset { path, fluent }) = item.hover_icon {
+                    entry = entry.hover_icon(Icon::from_stored(path, fluent));
                 }
                 entry
             });
@@ -730,6 +739,7 @@ impl RenderOnce for Breadcrumb {
                     Button::new(part::OVERFLOW)
                         .subtle()
                         .medium()
+                        .icon_tier(size)
                         .icon(IconName::MoreHorizontal)
                         .selected_icon(IconName::MoreHorizontalFilled)
                         .accessibility_label(self.overflow_label)
@@ -888,7 +898,7 @@ fn focus_treatment(
 fn glyph_document(glyph: &Glyph, cx: &App) -> Option<Arc<str>> {
     let bytes = match glyph {
         Glyph::Svg(data) => data.to_vec(),
-        Glyph::Asset(path) => cx.asset_source().load(path).ok()??.into_owned(),
+        Glyph::Asset { path, .. } => cx.asset_source().load(path).ok()??.into_owned(),
     };
     String::from_utf8(bytes).ok().map(Arc::from)
 }
@@ -914,7 +924,7 @@ fn raster_glyph(glyph: Glyph) -> impl IntoElement {
                 // Keying by asset path assumes the bytes served for a given path
                 // stay stable for the lifetime of the window (including
                 // app-supplied `Icon::from_path` assets).
-                Glyph::Asset(path) => RasterKey::AssetGlyph {
+                Glyph::Asset { path, .. } => RasterKey::AssetGlyph {
                     path: path.clone(),
                     edge: f32_bits(edge),
                     color: color_key,

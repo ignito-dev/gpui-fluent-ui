@@ -85,7 +85,7 @@ On `AccordionItem`:
 | What | Builder |
 | --- | --- |
 | Header focus | `track_focus(&FocusHandle)` targets this enabled header |
-| Icon before the label | `icon(impl Into<Icon>)`, 20px, in the header's colour unless it has its own |
+| Icon before the label | `icon(impl Into<Icon>)`, 20px, or 16px like the chevron in a small header of a [compact application](icon.md#in-a-compact-application), in the header's colour unless it has its own |
 | In the chevron's place | `expand_icons(closed: IconName, open: IconName)`: this item's glyphs, whatever the accordion's are |
 | Disabled | `disabled(bool)`: the header ignores the pointer and the keyboard |
 

@@ -35,15 +35,17 @@ use gpui_kit::{
     Focusable, FontFeatures, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
     ParentElement as _, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, anchored, canvas, deferred,
-    div, point, prelude::FluentBuilder as _, px, relative, size, svg,
+    div, point, prelude::FluentBuilder as _, px, relative, size,
 };
 use smallvec::SmallVec;
 
 use crate::access_key;
 use crate::focus::{in_layer, layer_priority};
 use crate::focus_validation::{self, SurfaceGuard, SurfaceKind};
+use crate::icon::{IconSlot, dismiss_icon};
 use crate::pointer::GroupPressStyle as _;
 use crate::root::window_content_insets;
+use crate::size::is_compact;
 use crate::{BuiltinText as Msg, TextOverrides};
 use crate::{Button, ButtonAppearance, FluentSize, Icon, Sizable, Text, TextRole};
 
@@ -1007,17 +1009,26 @@ const BUTTON_GROUP: &str = "fluent-button";
 /// colour. Until it does as Fluent does, the glyph is a child here, drawn
 /// from the button's own pointer answer, and the button is given an
 /// icon-only button's box: a square with no inline padding.
-fn close_button(theme: &FluentTheme, cx: &App) -> Button {
+///
+/// A compact drawer in a compact application closes with a small button and
+/// its 12px cross, as every small control there does.
+fn close_button(density: FluentSize, theme: &FluentTheme, cx: &App) -> Button {
     let colors = &theme.colors;
     let (hover, pressed) = (
         colors.neutral_foreground_2_brand_hover,
         colors.neutral_foreground_2_brand_pressed,
     );
-    // A medium button's height, which `Button` writes as a literal too.
-    let edge = px(32.);
+    let size = if is_compact(density, cx) {
+        FluentSize::Small
+    } else {
+        FluentSize::Medium
+    };
+    let slot = IconSlot::of(size, cx);
+    let icon = dismiss_icon(IconName::Dismiss24, size, cx);
+    let edge = size.control_height();
     Button::new(part::CLOSE)
         .with_appearance(ButtonAppearance::Subtle)
-        .medium()
+        .with_size(size)
         .accessibility_label(TextOverrides::current(cx).label(Msg::Close, "Close"))
         .w(edge)
         .min_w(edge)
@@ -1025,12 +1036,10 @@ fn close_button(theme: &FluentTheme, cx: &App) -> Button {
         .hover_child({
             let rest = colors.neutral_foreground_2;
             move |hovered| {
-                svg()
-                    .path(Icon::new(IconName::Dismiss24).path())
+                Icon::new(icon)
+                    .into_svg(slot, if hovered { hover } else { rest })
                     .id("glyph")
-                    .size(FluentSize::Medium.icon_size())
-                    .flex_none()
-                    .text_color(if hovered { hover } else { rest })
+                    .test_support()
                     .group_pressed(BUTTON_GROUP, move |style| style.text_color(pressed))
                     .into_any_element()
             }
@@ -1147,7 +1156,7 @@ impl RenderOnce for Drawer {
         // would be.
         let close_button = (self.closable && self.title_action.is_none()).then(|| {
             let close = close.clone();
-            close_button(theme, cx)
+            close_button(density, theme, cx)
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     close(window, cx);

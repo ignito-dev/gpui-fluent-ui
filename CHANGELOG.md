@@ -23,6 +23,14 @@
 - Tab no longer scrolls a control out of view when it is in a part taller than
   its page, dialog or drawer, such as a dialog with one long form. The control
   itself comes into view. Tab in a popup leaves the page under it where it is.
+- In an application made small with `change_control_size`, icons fit their small
+  controls: 16px instead of 20px, and 12px crosses on tags, fields,
+  message bars, find bars, drawers and dialogs. Buttons stay as large as they were.
+- A `Button` icon follows the same rule. One drawn for a smaller size, such as
+  `IconName::Dismiss12`, keeps that size there. `Icon::with_edge` still sets an
+  exact size. See [Icon](docs/components/icon.md#in-a-compact-application).
+- The close button of a `Dialog` or `Drawer` is 24px in such an application, and
+  a small `Switch` is 24px tall instead of 32px.
 
 ## 0.2.1-alpha (2026-12-22)
 

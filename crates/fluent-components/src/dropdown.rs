@@ -29,13 +29,14 @@ use gpui_kit::{
 };
 
 pub(crate) use crate::field_look::FieldLook;
+use crate::icon::{IconSlot, dismiss_icon};
 use crate::input::InputAppearance;
 use crate::live_status::in_foreground_at_layer;
 use crate::menu::HitboxSlot;
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{BuiltinText as Msg, TextOverrides};
-use crate::{FluentSize, Sizable, Text, TextRole, TextTone};
+use crate::{FluentSize, Icon, Sizable, Text, TextRole, TextTone};
 
 /// The element ids of a dropdown's parts.
 ///
@@ -1557,16 +1558,17 @@ impl RenderOnce for Dropdown {
                 .aria_label(
                     TextOverrides::current(cx).label(Msg::ClearSelection, "Clear selection"),
                 )
+                .flex()
                 .flex_none()
                 .size(metrics.icon)
                 .ms(metrics.icon_margin, cx)
                 .me(metrics.end, cx)
                 .cursor_pointer()
                 .child(
-                    svg()
-                        .path(IconName::Dismiss.path())
-                        .size(metrics.icon)
-                        .text_color(icon_color),
+                    Icon::new(dismiss_icon(IconName::Dismiss, size, cx))
+                        .into_svg(IconSlot::at(metrics.icon, size, cx), icon_color)
+                        .id("glyph")
+                        .test_support(),
                 )
                 .on_click(move |_: &ClickEvent, window, cx| {
                     cx.stop_propagation();

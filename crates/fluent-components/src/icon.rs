@@ -1,15 +1,131 @@
 //! Icon: one glyph of the bundled Fluent System Icons, and where an icon
 //! goes beside a label.
 
-use fluent_assets::IconAsset;
+use fluent_assets::{IconAsset, IconName};
 use fluent_theme::ActiveFluentTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Svg, Window,
-    svg,
+    px, svg,
 };
 
 use crate::pointer::HoverStyle as _;
+use crate::size::is_compact;
 use crate::{FluentSize, Sizable};
+
+/// The edge an icon has in a compact application: Fluent draws its icons
+/// again at 16px, and pairs them with the 12px text of a small control.
+const COMPACT_EDGE: Pixels = px(16.);
+
+/// The sizes Fluent draws its icons at, which end an icon's file name.
+const DRAWN_SIZES: [u16; 8] = [10, 12, 16, 20, 24, 28, 32, 48];
+
+/// The square a control keeps for an icon, and how the icon fills it.
+///
+/// This is the one place that knows how the application's density changes
+/// icons. In a compact application, one whose
+/// [`control_size`](crate::control_size) is [`FluentSize::Small`], a small
+/// control's icons are 16px in place of 20px, and a drawing Fluent made for a
+/// smaller size keeps that size, centred in the square. Everywhere else an
+/// icon fills the edge its control gives it, which is what a slot made from
+/// [`Pixels`] does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct IconSlot {
+    edge: Pixels,
+    /// The most of the square an icon fills, which is all of it but in a
+    /// [`room`](Self::room).
+    icon: Pixels,
+    /// Set where a smaller drawing keeps its size: what that size is
+    /// multiplied by, which is 1 but beside text that has been enlarged.
+    drawn: Option<f32>,
+}
+
+impl IconSlot {
+    /// The slot of a control of `size`, at the size's own
+    /// [`icon_size`](FluentSize::icon_size) unless the application is compact.
+    pub(crate) fn of(size: FluentSize, cx: &App) -> Self {
+        Self::at(size.icon_size(), size, cx)
+    }
+
+    /// The slot of a control of `size` that draws its icons at an `edge` of
+    /// its own.
+    pub(crate) fn at(edge: Pixels, size: FluentSize, cx: &App) -> Self {
+        Self::scaled(edge, 1., size, cx)
+    }
+
+    /// The slot of a control of `size` whose icons grow with its text: `edge`
+    /// is a font size of the theme, which the text scale is already in.
+    pub(crate) fn beside_text(edge: Pixels, size: FluentSize, cx: &App) -> Self {
+        Self::scaled(edge, cx.fluent().text_scale(), size, cx)
+    }
+
+    fn scaled(edge: Pixels, scale: f32, size: FluentSize, cx: &App) -> Self {
+        if is_compact(size, cx) {
+            let edge = edge.min(COMPACT_EDGE * scale);
+            Self {
+                edge,
+                icon: edge,
+                drawn: Some(scale),
+            }
+        } else {
+            edge.into()
+        }
+    }
+
+    /// The same icon centred in a larger square of `edge`, for a control whose
+    /// other parts are laid out by it.
+    pub(crate) fn room(self, edge: Pixels) -> Self {
+        Self {
+            edge: self.edge.max(edge),
+            ..self
+        }
+    }
+
+    /// Whether this is the slot of a small control in a compact application.
+    pub(crate) fn is_compact(self) -> bool {
+        self.drawn.is_some()
+    }
+
+    /// The edge of the square.
+    pub(crate) fn edge(self) -> Pixels {
+        self.edge
+    }
+}
+
+impl From<Pixels> for IconSlot {
+    fn from(edge: Pixels) -> Self {
+        Self {
+            edge,
+            icon: edge,
+            drawn: None,
+        }
+    }
+}
+
+/// The cross a control of `size` closes or clears with: the 12px drawing in a
+/// compact application, where a larger one outweighs the text beside it, and
+/// `otherwise` everywhere else.
+pub(crate) fn dismiss_icon(otherwise: IconName, size: FluentSize, cx: &App) -> IconName {
+    if is_compact(size, cx) {
+        IconName::Dismiss12
+    } else {
+        otherwise
+    }
+}
+
+/// The size Fluent drew the icon at `path` for, which its file name ends
+/// with: `icons/checkmark-12-filled.svg`,
+/// `fluent-icons/people_team_20_regular.svg`. A name without a size is a
+/// 20px drawing, but for the caption buttons', which are 10px.
+fn drawn_size(path: &str) -> Pixels {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let size = name
+        .rsplit(['-', '_', '.'])
+        .filter_map(|word| word.parse().ok())
+        .find(|size| DRAWN_SIZES.contains(size));
+    let unnamed = if name.starts_with("window-") { 10 } else { 20 };
+    px(f32::from(size.unwrap_or(unnamed)))
+}
 
 /// Which side of a label a glyph is on.
 ///
@@ -31,11 +147,28 @@ pub enum IconPosition {
 /// The glyph is a square whose edge comes from its size tier, painted in the
 /// theme's primary foreground unless a colour is set. Inside a control, set the
 /// colour from the control's own resolved state so the glyph follows it.
+///
+/// # In a compact application
+///
+/// Once [`change_control_size`](crate::change_control_size) has set
+/// [`FluentSize::Small`], icons follow it in every small control, and so does
+/// an icon that is given [`small()`](Sizable::small) itself:
+///
+/// - an icon is drawn at 16px in place of 20px;
+/// - a drawing Fluent made for a smaller size, such as
+///   [`IconName::Dismiss12`], keeps that size, centred in the square its
+///   control keeps for a 16px one;
+/// - an edge set with [`with_edge`](Self::with_edge) always wins.
+///
+/// An icon with no size of its own that is not in a control stays 20px.
 #[derive(Clone, Debug, IntoElement)]
 #[must_use]
 pub struct Icon {
     /// The asset path, resolved once from the icon it was made from.
     path: SharedString,
+    /// Whether the path is one of Fluent's, whose name says what size the
+    /// drawing was made for.
+    fluent: bool,
     edge: Option<Pixels>,
     tier: FluentSize,
     color: Option<Hsla>,
@@ -45,7 +178,10 @@ pub struct Icon {
 impl Icon {
     /// The glyph `name`, at the medium tier's size.
     pub fn new(name: impl IconAsset) -> Self {
-        Self::from_path(name.path())
+        Self {
+            fluent: true,
+            ..Self::from_path(name.path())
+        }
     }
 
     /// An icon loaded from an application-supplied SVG asset `path`, at the
@@ -57,9 +193,14 @@ impl Icon {
     /// serve `path` — for example, by implementing a composite `AssetSource`
     /// that serves your own SVGs and delegates fallback lookups to
     /// `gpui_fluent_ui::assets::Assets`.
+    ///
+    /// The path says nothing about the size the drawing was made for: the icon
+    /// always fills the edge its control draws icons at. Set
+    /// [`with_edge`](Self::with_edge) for a smaller one.
     pub fn from_path(path: impl Into<SharedString>) -> Self {
         Self {
             path: path.into(),
+            fluent: false,
             edge: None,
             tier: FluentSize::Medium,
             color: None,
@@ -84,9 +225,33 @@ impl Icon {
         self.path.clone()
     }
 
-    /// The edge the glyph is drawn at where `fallback` is the control's own.
-    pub(crate) fn edge_or(&self, fallback: Pixels) -> Pixels {
-        self.edge.unwrap_or(fallback)
+    /// Whether the path is one of Fluent's (`Icon::new`), as opposed to an
+    /// application-supplied path (`Icon::from_path`).
+    pub(crate) fn is_fluent(&self) -> bool {
+        self.fluent
+    }
+
+    /// Rebuilds a plain icon from a stored path and origin, without any edge,
+    /// colour or style refinement of its own.
+    pub(crate) fn from_stored(path: SharedString, fluent: bool) -> Self {
+        Self {
+            fluent,
+            ..Self::from_path(path)
+        }
+    }
+
+    /// The edge of the square the glyph takes up where `slot` is the
+    /// control's own.
+    pub(crate) fn edge_or(&self, slot: IconSlot) -> Pixels {
+        self.edge.unwrap_or(slot.edge)
+    }
+
+    /// The edge of the drawing itself in `slot`.
+    fn drawn_edge(&self, slot: IconSlot) -> Pixels {
+        self.edge.unwrap_or_else(|| match slot.drawn {
+            Some(scale) if self.fluent => slot.icon.min(drawn_size(&self.path) * scale),
+            _ => slot.icon,
+        })
     }
 
     /// The glyph as a bare element, for a control that has to restyle it
@@ -94,14 +259,25 @@ impl Icon {
     ///
     /// GPUI paints a glyph in the colour set on the glyph itself, not one
     /// inherited from an ancestor, so a control whose foreground changes on
-    /// hover has to put that change on the glyph too. `fallback` is the edge
-    /// and colour used where the icon sets none.
-    pub(crate) fn into_svg(self, fallback_edge: Pixels, fallback_color: Hsla) -> Svg {
+    /// hover has to put that change on the glyph too. `slot` and
+    /// `fallback_color` are the square and the colour used where the icon sets
+    /// none.
+    ///
+    /// The element always takes up the whole slot, whatever size the drawing
+    /// in it is, so that icons stay in line and a second glyph stays on the
+    /// first. A smaller drawing is held in the middle by its margin, so what
+    /// it is put in has to be a flex container: in a block one the margin
+    /// would collapse.
+    pub(crate) fn into_svg(self, slot: impl Into<IconSlot>, fallback_color: Hsla) -> Svg {
         use gpui_kit::base::StyledExt as _;
 
+        let slot = slot.into();
+        let edge = self.drawn_edge(slot);
+        let margin = (slot.edge - edge) / 2.;
         svg()
             .path(self.path)
-            .size(self.edge.unwrap_or(fallback_edge))
+            .size(edge)
+            .when(self.edge.is_none() && margin > px(0.), |svg| svg.m(margin))
             .flex_none()
             .text_color(self.color.unwrap_or(fallback_color))
             .refine_style(&self.style)
@@ -129,7 +305,9 @@ impl<T: IconAsset> From<T> for Icon {
 
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let edge = self.tier.icon_size();
+        // On its own an icon is as large as its drawing: there is no slot for
+        // it to be in the middle of.
+        let edge = self.drawn_edge(IconSlot::of(self.tier, cx));
         let color = crate::row::ink().unwrap_or(cx.fluent().colors.neutral_foreground_1);
         self.into_svg(edge, color)
     }
@@ -177,4 +355,44 @@ where
 /// An [`Icon`], for composing inline.
 pub fn icon(name: impl IconAsset) -> Icon {
     Icon::new(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use fluent_assets::Assets;
+    use gpui_kit::AssetSource as _;
+
+    use super::*;
+
+    /// The name of every bundled drawing says what its file does.
+    #[test]
+    fn a_bundled_icons_path_says_what_size_it_was_drawn_for() {
+        for name in IconName::ALL {
+            let path = name.path();
+            let file = Assets
+                .load(&path)
+                .expect("the assets are served")
+                .expect("the icon is bundled");
+            let file = std::str::from_utf8(&file).expect("an SVG is text");
+            let width: f32 = file
+                .split_once("width=\"")
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .and_then(|(width, _)| width.parse().ok())
+                .expect("the SVG has a width");
+            assert_eq!(drawn_size(&path), px(width), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_full_set_path_ends_with_its_size_and_style() {
+        for (path, size) in [
+            ("fluent-icons/people_team_20_regular.svg", 20.),
+            ("fluent-icons/dismiss_12_filled.svg", 12.),
+            // A number that is part of the icon's name is not its size.
+            ("fluent-icons/number_10_24_regular.svg", 24.),
+            ("fluent-icons/clock_12_16_regular.svg", 16.),
+        ] {
+            assert_eq!(drawn_size(path), px(size), "{path}");
+        }
+    }
 }

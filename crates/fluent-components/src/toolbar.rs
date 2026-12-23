@@ -33,6 +33,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     Divider, FluentSize, Icon, Sizable, Text, TextRole,
@@ -758,11 +759,12 @@ struct Metrics {
     radius: Pixels,
     focus_radius: Pixels,
     border: Pixels,
-    glyph: Pixels,
+    glyph: IconSlot,
 }
 
 impl Metrics {
-    fn new(size: FluentSize, icon_only: bool, theme: &FluentTheme) -> Self {
+    fn new(size: FluentSize, icon_only: bool, cx: &App) -> Self {
+        let theme = cx.fluent();
         let spacing = &theme.spacing.horizontal;
         let (height, padding_x, min_width) = match size {
             FluentSize::Small => (px(24.), spacing.s, px(64.)),
@@ -785,7 +787,7 @@ impl Metrics {
                 FluentSize::Large => theme.radius.large,
             },
             border: theme.stroke.thin,
-            glyph: size.icon_size(),
+            glyph: IconSlot::of(size, cx),
         }
     }
 }
@@ -808,7 +810,7 @@ impl RenderOnce for ToolbarButton {
         let checked = kind.checked();
         let size = crate::size::resolve_control_size(self.size, cx);
         let palette = Palette::new(self.appearance, checked, theme);
-        let metrics = Metrics::new(size, icon_only, theme);
+        let metrics = Metrics::new(size, icon_only, cx);
         let vertical = self.vertical;
         let role = TextRole::for_control(size);
         let text = role.token(theme);
@@ -879,7 +881,7 @@ impl RenderOnce for ToolbarButton {
             Glyph::Element(element) => div()
                 .id(part::ICON)
                 .test_support()
-                .size(metrics.glyph)
+                .size(metrics.glyph.edge())
                 .flex_none()
                 .flex()
                 .items_center()
@@ -939,7 +941,8 @@ impl RenderOnce for ToolbarButton {
                 if vertical {
                     // Fluent's padding centres a 20px line in the height,
                     // and the label adds its own line under the glyph.
-                    let padding_y = (metrics.height - metrics.glyph - metrics.border * 2.) / 2.;
+                    let padding_y =
+                        (metrics.height - metrics.glyph.edge() - metrics.border * 2.) / 2.;
                     button.flex_col().py(padding_y)
                 } else {
                     button.flex_row_dir(cx).h(metrics.height).gap(metrics.gap)

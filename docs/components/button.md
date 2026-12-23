@@ -59,7 +59,7 @@ impl Render for Document {
 | --- | --- | --- |
 | Appearance | `with_appearance(ButtonAppearance)`, or `primary()`, `outline()`, `subtle()`, `transparent()` | `Secondary` (default): a neutral fill with a stroke. `Primary`: the brand colour, for the one commit action of a decision area. `Outline`: a stroke with no fill. `Subtle`: no fill or stroke until hovered. `Transparent`: no fill or stroke at all; the pointer turns the label brand-coloured |
 | Shape | `with_shape(ButtonShape)`, or `circular()` | `Rounded` (default): the medium corner radius. `Circular`: a pill, or a circle when the button is icon-only. `Square`: square corners |
-| Size | `small()`, `medium()`, `large()`, or `with_size(FluentSize)` (`Sizable`) | 24px, 32px (default) and 40px high, with 12px, 14px and 16px labels. The glyph is 20px, or 24px in a large button |
+| Size | `small()`, `medium()`, `large()`, or `with_size(FluentSize)` (`Sizable`) | 24px, 32px (default) and 40px high, with 12px, 14px and 16px labels. The glyph is 20px, or 24px in a large button. In a [compact application](icon.md#in-a-compact-application) a small button's is 16px, or 12px for a drawing such as `Dismiss12` |
 | Label | `label(impl Into<SharedString>)` | The text, which is also the button's name |
 | Glyph | `icon(impl Into<Icon>)` | An `IconName` or an `Icon`. With no label the button is icon-only: a square of the size's height |
 | Any element as the glyph | `icon_element(impl IntoElement)` | An element in the glyph's place, centred in a square of the glyph's size, such as a `Spinner` or an `Avatar`. It takes the place of `icon` |

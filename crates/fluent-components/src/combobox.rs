@@ -32,11 +32,12 @@ use crate::dropdown::{
     ListboxGroup, ListboxOption, Navigation, OptionDescriptor, PickHandler, filtered, flat,
     in_foreground, measure, next_selection, option_status_id,
 };
+use crate::icon::{IconSlot, dismiss_icon};
 use crate::input::InputAppearance;
 use crate::live_status::{PoliteStatusSpec, polite_status_anchor};
 use crate::pointer::Hover;
 use crate::{BuiltinText as Msg, TextOverrides};
-use crate::{FluentSize, Sizable, TextRole};
+use crate::{FluentSize, Icon, Sizable, TextRole};
 use fluent_tokens::TextStyleToken;
 
 /// The element ids of a combobox's parts.
@@ -688,15 +689,16 @@ impl RenderOnce for Combobox {
                 .aria_label(
                     TextOverrides::current(cx).label(Msg::ClearSelection, "Clear selection"),
                 )
+                .flex()
                 .flex_none()
                 .size(metrics.icon)
                 .ms(metrics.icon_margin, cx)
                 .cursor_pointer()
                 .child(
-                    svg()
-                        .path(IconName::Dismiss.path())
-                        .size(metrics.icon)
-                        .text_color(icon_color),
+                    Icon::new(dismiss_icon(IconName::Dismiss, size, cx))
+                        .into_svg(IconSlot::at(metrics.icon, size, cx), icon_color)
+                        .id("glyph")
+                        .test_support(),
                 )
                 .on_click(move |_: &ClickEvent, window, cx| {
                     // The button handled the click: a clickable row the

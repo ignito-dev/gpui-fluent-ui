@@ -16,6 +16,7 @@ use gpui_kit::{
 use smallvec::SmallVec;
 
 use crate::focus::{focus_outline, is_focus_visible};
+use crate::icon::IconSlot;
 use crate::raster::sized_painted;
 use crate::raster::{paint_svg, svg_fill};
 use crate::{FluentSize, Icon, Sizable};
@@ -492,7 +493,15 @@ impl RenderOnce for AccordionItem {
         let inline = context.inline;
         // The glyphs' slots: 20px, `fontSizeBase500`, with `spacingHorizontalS`
         // towards the label.
-        let glyph_edge = theme.font_size.base_500;
+        let icon_slot = IconSlot::beside_text(
+            theme.font_size.base_500,
+            match context.size {
+                AccordionSize::Small => FluentSize::Small,
+                _ => FluentSize::Medium,
+            },
+            cx,
+        );
+        let glyph_edge = icon_slot.edge();
         let gap = spacing.s;
         // A glyph given in the chevron's place is the one for the item's
         // state, drawn as it is: Fluent's `expandIcon` slot replaces the
@@ -559,7 +568,7 @@ impl RenderOnce for AccordionItem {
                 .items_center()
                 .h(glyph_edge)
                 .pe(gap, cx)
-                .child(icon.into_svg(glyph_edge, color))
+                .child(icon.into_svg(icon_slot, color).id("glyph").test_support())
         });
 
         // The label is drawn as text, which makes no node of its own, so the

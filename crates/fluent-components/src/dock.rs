@@ -77,6 +77,7 @@ pub use gpui_kit::base::dock::{
 };
 
 use crate::documenttabs::{DocumentTab, DocumentTabs, DocumentTabsAppearance, DocumentTabsState};
+use crate::icon::IconSlot;
 use crate::{Button, FluentSize, Icon, MenuList, Sizable, Tooltip, TooltipRelationship};
 
 /// The element ids of the dock's parts.
@@ -1037,9 +1038,10 @@ impl Render for DragPreview {
             .line_height(text.line_height)
             .font_weight(theme.font_weight.semibold)
             .children(self.icon.clone().map(|icon| {
-                div()
-                    .flex_none()
-                    .child(icon.into_svg(icon_edge, colors.compound_brand_foreground_1))
+                div().flex().flex_none().child(icon.into_svg(
+                    IconSlot::at(icon_edge, size, cx),
+                    colors.compound_brand_foreground_1,
+                ))
             }))
             .child(
                 div()

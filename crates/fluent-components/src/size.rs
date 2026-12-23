@@ -82,6 +82,9 @@ impl FluentSize {
     /// Fluent draws 20px glyphs in small and medium controls and 24px in large
     /// ones, so a glyph stays legible as the control grows without the icon
     /// becoming the tallest thing in the row.
+    ///
+    /// This is the tier's own number. In a compact application a small
+    /// control's icons are 16px: see [`Icon`](crate::Icon#in-a-compact-application).
     pub fn icon_size(self) -> Pixels {
         match self {
             Self::Small | Self::Medium => gpui_kit::px(20.),
@@ -117,7 +120,14 @@ impl Global for ControlSize {}
 /// - Desktop controls: `DocumentTabs`, the dock (through `DockSkin`), `FindBar`,
 ///   `StatusBar`, `SettingsCard`, `SettingsExpander`.
 ///
-/// `Drawer` follows the density for spacing and keeps its own extent.
+/// `Dialog` and `Drawer` follow the density for their close button, and
+/// `Drawer` also for its spacing. Each keeps its own extent.
+///
+/// At [`FluentSize::Small`] the application is compact: the icons of its small
+/// controls are 16px in place of 20px, and the crosses that close or clear
+/// something 12px. See [`Icon`](crate::Icon#in-a-compact-application) for the
+/// rule and for how an icon of your own follows it.
+///
 /// `Avatar`, `AvatarGroup`, `Persona`, `Badge`, `CounterBadge`, `PresenceBadge`,
 /// `Spinner`, `ProgressBar`, `Rating`, `RatingDisplay`, `SwatchPicker`, [`Icon`](crate::Icon),
 /// `Card` and `Popover` keep their own sizes.
@@ -133,6 +143,15 @@ pub fn control_size(cx: &App) -> FluentSize {
 pub fn change_control_size(size: FluentSize, cx: &mut App) {
     cx.set_global(ControlSize(size));
     cx.refresh_windows();
+}
+
+/// Whether a control of `size` is a small control of a compact application,
+/// one whose [`control_size`] is [`FluentSize::Small`].
+///
+/// A small control of any other application, and a control of another size in
+/// a compact one, look as Fluent draws them.
+pub(crate) fn is_compact(size: FluentSize, cx: &App) -> bool {
+    size == FluentSize::Small && control_size(cx) == FluentSize::Small
 }
 
 /// Resolves a control's size on its own scale `T`:

@@ -23,6 +23,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px,
 };
 
+use crate::icon::{IconSlot, dismiss_icon};
 use crate::{FluentSize, Icon, Input, InputAppearance, InputEnter, Sizable};
 
 /// The element ids of a search box's parts, inside its field's frame.
@@ -378,9 +379,10 @@ impl RenderOnce for SearchBox {
                 .size(metrics.glyph)
                 .cursor_pointer()
                 .child(
-                    Icon::new(IconName::Dismiss)
-                        .with_edge(metrics.glyph)
-                        .with_color(glyph_color),
+                    Icon::new(dismiss_icon(IconName::Dismiss, size, cx))
+                        .into_svg(IconSlot::at(metrics.glyph, size, cx), glyph_color)
+                        .id("glyph")
+                        .test_support(),
                 )
                 .on_click(move |event, window, cx| {
                     if !can_clear {

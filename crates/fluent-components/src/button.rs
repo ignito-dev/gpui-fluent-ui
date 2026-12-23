@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 #[cfg(feature = "splitbutton")]
 use crate::splitbutton::{self, Half};
@@ -117,6 +118,9 @@ pub struct Button {
     id: ElementId,
     appearance: ButtonAppearance,
     size: Option<FluentSize>,
+    /// The size of the control the button is a part of, where that is what
+    /// its icons follow in a compact application.
+    icon_tier: Option<FluentSize>,
     shape: ButtonShape,
     label: Option<SharedString>,
     wrap_label: bool,
@@ -169,6 +173,7 @@ impl Button {
             id: id.into(),
             appearance: ButtonAppearance::default(),
             size: None,
+            icon_tier: None,
             shape: ButtonShape::default(),
             label: None,
             wrap_label: false,
@@ -525,6 +530,13 @@ impl Button {
     /// Whether this is a menu button.
     pub fn is_menu_button(&self) -> bool {
         self.menu_button
+    }
+
+    /// Has the button's icons follow the density of the control it is a part
+    /// of, which is of `size`, where the button keeps a size of its own.
+    pub(crate) fn icon_tier(mut self, size: FluentSize) -> Self {
+        self.icon_tier = Some(size);
+        self
     }
 
     /// Makes this one half of a `SplitButton`: square
@@ -918,7 +930,6 @@ pub(crate) struct Metrics {
     /// The corner radius while the button has keyboard focus.
     pub(crate) focus_radius: Pixels,
     pub(crate) border: Pixels,
-    pub(crate) icon_edge: Pixels,
 }
 
 impl Metrics {
@@ -969,7 +980,6 @@ impl Metrics {
                 _ => radius,
             },
             border: theme.stroke.thin,
-            icon_edge: size.icon_size(),
         }
     }
 }
@@ -1054,6 +1064,7 @@ impl RenderOnce for Button {
         let icon_only = self.is_icon_only() || menu_half;
         let mut palette = Palette::new(self.appearance, self.selected.is_some(), theme);
         let mut metrics = Metrics::new(size, self.shape, icon_only, theme);
+        let icon_slot = IconSlot::at(size.icon_size(), self.icon_tier.unwrap_or(size), cx);
         if let Some(min_width) = self.min_width.filter(|_| !icon_only) {
             metrics.min_width = min_width;
         }
@@ -1275,7 +1286,7 @@ impl RenderOnce for Button {
             let shown = if hovered { under_pointer } else { at_rest };
             // The hover colour goes over the icon's own, as a hover style
             // does, so an icon given a colour of its own still takes it.
-            icon.into_svg(metrics.icon_edge, state.glyph)
+            icon.into_svg(icon_slot, state.glyph)
                 .when(hovered, |glyph| glyph.text_color(glyph_hover))
                 // Following a press needs element state, which needs an id.
                 .id(id)
@@ -1305,7 +1316,13 @@ impl RenderOnce for Button {
         let element = if self.loading {
             Some(
                 Spinner::new(part::SPINNER)
-                    .with_spinner_size(SpinnerSize::Tiny)
+                    // The one that fits the square, 16px in a compact
+                    // application and 20px otherwise.
+                    .with_spinner_size(if icon_slot.edge() < px(20.) {
+                        SpinnerSize::ExtraTiny
+                    } else {
+                        SpinnerSize::Tiny
+                    })
                     // A spinner needs a name, and GPUI cannot keep it out of
                     // the tree as a browser does a button's children: it
                     // takes the button's, which says what is in progress.
@@ -1326,7 +1343,7 @@ impl RenderOnce for Button {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(metrics.icon_edge)
+                    .size(icon_slot.edge())
                     .child(element)
                     .into_any_element(),
             ),
@@ -1337,12 +1354,13 @@ impl RenderOnce for Button {
             (None, Some(icon), Some(selected)) if swaps_under_pointer => {
                 // Both glyphs are in the tree and one is painted: the pointer
                 // state that chooses between them is known only at paint.
-                let edge = icon.edge_or(metrics.icon_edge);
+                let edge = icon.edge_or(icon_slot);
                 Some(
                     div()
                         .id(part::ICON)
                         .test_support()
                         .relative()
+                        .flex()
                         .flex_none()
                         .size(edge)
                         .child(glyph(icon, part::ICON_AT_REST, true, false))

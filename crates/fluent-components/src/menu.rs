@@ -45,6 +45,7 @@ use gpui_kit::{
 
 use crate::chrome::is_window_chrome;
 use crate::focus::{focus_outline, is_focus_visible};
+use crate::icon::IconSlot;
 use crate::icon::glyph_pair;
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
@@ -4975,7 +4976,7 @@ fn draw_item_row(
 
     // The icon column, drawn or only kept.
     let icon_hover = look.icon_hover;
-    let icon_edge = look.icon;
+    let icon_slot = IconSlot::at(look.icon, look.size, cx);
     let has_icon = icon.is_some();
     let icon = (shape != Shape::SplitTrigger && (columns.icons || has_icon)).then(|| {
         div()
@@ -4985,19 +4986,27 @@ fn draw_item_row(
             .flex_none()
             .items_center()
             .justify_center()
-            .size(icon_edge)
+            .size(icon_slot.edge())
             .when_some(icon, |this, icon| {
                 // An item whose submenu is open keeps a hovered item's glyph.
                 let shown = if lit { icon_hover } else { foreground };
                 let recolor = move |hovered: StyleRefinement| hovered.text_color(icon_hover);
                 match hover_icon.filter(|_| interactive) {
                     // One glyph, recoloured under the pointer.
-                    None => this.child(icon.into_svg(icon_edge, shown).hover_on(hovered, recolor)),
+                    None => this.child(
+                        icon.into_svg(icon_slot, shown)
+                            .id("glyph")
+                            .test_support()
+                            .hover_on(hovered, recolor),
+                    ),
                     // Two, of which the filled one shows under the pointer.
                     Some(hover_icon) => {
                         let (regular, filled) = glyph_pair(
-                            icon.into_svg(icon_edge, shown),
-                            hover_icon.into_svg(icon_edge, shown),
+                            icon.into_svg(icon_slot, shown).id("glyph").test_support(),
+                            hover_icon
+                                .into_svg(icon_slot, shown)
+                                .id("glyph-filled")
+                                .test_support(),
                             hovered,
                             lit,
                             recolor,
@@ -5106,11 +5115,11 @@ fn draw_item_row(
             .test_support()
             .relative()
             .flex_none()
-            .size(icon_edge)
-            .child(Icon::new(chevron_outline).into_svg(icon_edge, outline))
+            .size(look.icon)
+            .child(Icon::new(chevron_outline).into_svg(look.icon, outline))
             .child(
                 Icon::new(chevron_filled)
-                    .into_svg(icon_edge, filled)
+                    .into_svg(look.icon, filled)
                     .absolute()
                     .top_0()
                     .left_0(),

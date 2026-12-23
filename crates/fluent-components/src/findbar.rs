@@ -30,6 +30,7 @@ use gpui_kit::{
     Styled, Subscription, Window, accesskit, actions, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::icon::{IconSlot, dismiss_icon};
 use crate::localization::{BuiltinText as Msg, TextOverrides};
 use crate::paint::border_on;
 use crate::size::resolve_control_size;
@@ -819,7 +820,11 @@ fn expand_button(open: bool, rtl: bool, size: FluentSize) -> Button {
 
 /// The leading non-interactive search glyph shown in the chevron's slot when
 /// replace is disabled, keeping the find field on the same alignment spine.
-pub(crate) fn leading_search_icon(slot_edge: Pixels, color: gpui_kit::Hsla) -> impl IntoElement {
+pub(crate) fn leading_search_icon(
+    slot_edge: Pixels,
+    icon: IconSlot,
+    color: gpui_kit::Hsla,
+) -> impl IntoElement {
     div()
         .id(part::LEADING_ICON)
         .test_support()
@@ -828,7 +833,7 @@ pub(crate) fn leading_search_icon(slot_edge: Pixels, color: gpui_kit::Hsla) -> i
         .items_center()
         .justify_center()
         .size(slot_edge)
-        .child(Icon::new(IconName::Search).with_color(color))
+        .child(Icon::new(IconName::Search).into_svg(icon, color))
 }
 
 impl RenderOnce for FindBar {
@@ -966,7 +971,13 @@ impl RenderOnce for FindBar {
                 }),
             )
         } else {
-            leading_search_icon(button_edge, c.neutral_foreground_3).into_any_element()
+            leading_search_icon(
+                button_edge,
+                // The find bar's own glyph is 20px at every size.
+                IconSlot::at(FluentSize::Medium.icon_size(), effective_size, cx),
+                c.neutral_foreground_3,
+            )
+            .into_any_element()
         };
 
         let enabled_options: Vec<FindOption> = FindOption::ALL
@@ -1169,8 +1180,12 @@ impl RenderOnce for FindBar {
             .child(control(
                 part::CLOSE,
                 &label(&labels.close, Msg::Close, "Close"),
-                glyph_button(part::CLOSE, IconName::Dismiss, effective_size)
-                    .on_click(on_press(Request::Close)),
+                glyph_button(
+                    part::CLOSE,
+                    dismiss_icon(IconName::Dismiss, effective_size, cx),
+                    effective_size,
+                )
+                .on_click(on_press(Request::Close)),
             ));
 
         let find_row = div()

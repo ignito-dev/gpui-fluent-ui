@@ -27,6 +27,7 @@ use gpui_kit::{
     canvas, div, prelude::FluentBuilder as _, px, size, transparent_black,
 };
 
+use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     FluentSize, Icon, Menu, MenuItem, MenuTrigger, Sizable, Text, TextRole,
@@ -412,7 +413,13 @@ struct Metrics {
     gap: Pixels,
     radius: Pixels,
     text: TextRole,
-    icon_edge: Pixels,
+    icon: IconSlot,
+    /// The least height of a tab: that of one with nothing but Fluent's own
+    /// icon, which a compact application's smaller one does not make lower.
+    min_height: Option<Pixels>,
+    /// What a tab with nothing but an icon has more of at either side, for the
+    /// same reason.
+    icon_inset: Pixels,
     content_padding: Pixels,
     /// The selection indicator's thickness.
     indicator: Pixels,
@@ -423,12 +430,8 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(
-        size: FluentSize,
-        vertical: bool,
-        appearance: TabListAppearance,
-        theme: &FluentTheme,
-    ) -> Self {
+    fn new(size: FluentSize, vertical: bool, appearance: TabListAppearance, cx: &App) -> Self {
+        let theme = cx.fluent();
         let h = &theme.spacing.horizontal;
         let v = &theme.spacing.vertical;
         let circular = appearance.is_circular();
@@ -455,10 +458,12 @@ impl Metrics {
                 FluentSize::Large => v.l,
             }
         };
+        let border = if circular { theme.stroke.thin } else { px(0.) };
+        let icon = IconSlot::of(size, cx);
         Self {
             padding_x,
             padding_y,
-            border: if circular { theme.stroke.thin } else { px(0.) },
+            border,
             gap: match size {
                 FluentSize::Small => h.xxs,
                 FluentSize::Medium | FluentSize::Large => h.s_nudge,
@@ -473,7 +478,10 @@ impl Metrics {
                 FluentSize::Small | FluentSize::Medium => TextRole::Body1,
                 FluentSize::Large => TextRole::Body2,
             },
-            icon_edge: size.icon_size(),
+            icon,
+            min_height: (icon.edge() < size.icon_size())
+                .then(|| size.icon_size() + (padding_y + border) * 2.),
+            icon_inset: (size.icon_size() - icon.edge()) / 2.,
             content_padding: h.xxs,
             indicator: match (vertical, size) {
                 (false, FluentSize::Small) => theme.stroke.thick,
@@ -758,7 +766,7 @@ impl RenderOnce for TabList {
         let (metrics, slow_duration, decelerate_max) = {
             let theme = cx.fluent();
             (
-                Metrics::new(size, self.vertical, self.appearance, theme),
+                Metrics::new(size, self.vertical, self.appearance, cx),
                 theme.duration.slow,
                 theme.curve.decelerate_max,
             )
@@ -858,8 +866,15 @@ impl RenderOnce for TabList {
             .iter()
             .map(|tab| context.tab(tab.to_measure(), 0, 0, true).into_any_element())
             .chain(std::iter::once(
-                MoreTab::new(SharedString::default(), context.disabled, 0, 0, true)
-                    .into_any_element(),
+                MoreTab::new(
+                    SharedString::default(),
+                    context.size,
+                    context.disabled,
+                    0,
+                    0,
+                    true,
+                )
+                .into_any_element(),
             ))
             .collect();
         let label = self
@@ -1046,7 +1061,7 @@ impl RenderOnce for TabView {
         // the tab has keyboard focus. A tab drawn to be measured has none.
         let focus_handle = (!measuring).then(|| tab_focus_handle(&id, window, cx));
         let theme = cx.fluent();
-        let metrics = &Metrics::new(size, vertical, appearance, theme);
+        let metrics = &Metrics::new(size, vertical, appearance, cx);
         let interactive = !disabled;
         let palette = Palette::new(appearance, selected, disabled, theme);
         #[cfg(feature = "dialog")]
@@ -1071,13 +1086,14 @@ impl RenderOnce for TabView {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics.icon_edge)
+                .size(metrics.icon.edge())
                 .child(
                     shown_icon
-                        .into_svg(metrics.icon_edge, palette.rest.icon)
+                        .into_svg(metrics.icon, palette.rest.icon)
                         // Over the icon's own colour, as a hover style is.
                         .when(hovered, |glyph| glyph.text_color(palette.hover.icon))
                         .id("glyph")
+                        .test_support()
                         .when(interactive, |glyph| {
                             glyph.group_pressed(TAB_GROUP, |style| {
                                 style.text_color(palette.pressed.icon)
@@ -1232,6 +1248,11 @@ impl RenderOnce for TabView {
             .size_full()
         });
 
+        let padding_x = if tab.label.is_some() {
+            metrics.padding_x
+        } else {
+            metrics.padding_x + metrics.icon_inset
+        };
         let accessibility_label = tab.accessibility_label.or(tab.label);
         let rest = palette.rest;
         let (hover, pressed) = (palette.hover, palette.pressed);
@@ -1246,8 +1267,9 @@ impl RenderOnce for TabView {
             .flex_row_dir(cx)
             .when(vertical, |this| this.justify_flex_start())
             .gap(metrics.gap)
-            .px(metrics.padding_x)
+            .px(padding_x)
             .py(metrics.padding_y)
+            .when_some(metrics.min_height, |this, height| this.min_h(height))
             .rounded(metrics.radius)
             .border(metrics.border)
             .border_color(border_on(rest.background, rest.border))
@@ -1315,6 +1337,8 @@ impl RenderOnce for TabView {
 #[derive(IntoElement)]
 struct MoreTab {
     label: SharedString,
+    /// The list's size, which its icon follows in a compact application.
+    size: FluentSize,
     disabled: bool,
     /// The tab's one-based place in the list.
     position: usize,
@@ -1329,6 +1353,7 @@ struct MoreTab {
 impl MoreTab {
     fn new(
         label: SharedString,
+        size: FluentSize,
         disabled: bool,
         position: usize,
         count: usize,
@@ -1336,6 +1361,7 @@ impl MoreTab {
     ) -> Self {
         Self {
             label,
+            size,
             disabled,
             position,
             count,
@@ -1376,7 +1402,7 @@ impl RenderOnce for MoreTab {
         let c = &theme.colors;
         // A medium button: Fluent's story gives the list's button no size.
         let edge = FluentSize::Medium.control_height();
-        let glyph_edge = FluentSize::Medium.icon_size();
+        let glyph_slot = IconSlot::at(FluentSize::Medium.icon_size(), self.size, cx);
         let border = theme.stroke.thin;
         let radius = theme.radius.medium;
         let rest = if interactive {
@@ -1399,7 +1425,7 @@ impl RenderOnce for MoreTab {
         let glyph = |name: IconName, id: &'static str, at_rest: bool| {
             let shown = if hovered { !at_rest } else { at_rest };
             Icon::new(name)
-                .into_svg(glyph_edge, rest)
+                .into_svg(glyph_slot, rest)
                 .when(hovered, |glyph| glyph.text_color(hover))
                 .id(id)
                 .when(!shown, |glyph| glyph.invisible())
@@ -1416,8 +1442,9 @@ impl RenderOnce for MoreTab {
         };
         let icon = div()
             .relative()
+            .flex()
             .flex_none()
-            .size(glyph_edge)
+            .size(glyph_slot.edge())
             .child(glyph(IconName::MoreHorizontal, "glyph", true))
             .child(
                 glyph(IconName::MoreHorizontalFilled, "glyph-under-pointer", false)
@@ -1694,6 +1721,7 @@ impl Element for OverflowTabs {
         if !overflowed.is_empty() {
             let more = MoreTab::new(
                 (self.label)(overflowed.len()),
+                context.size,
                 context.disabled,
                 count,
                 count,

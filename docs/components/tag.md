@@ -92,7 +92,7 @@ On all three:
 
 | What | Builder | Values |
 | --- | --- | --- |
-| Size | `with_tag_size(TagSize)`, or `small()`, `medium()`, `large()` (`Sizable`) | `ExtraSmall`: 20px, set by name only. `Small`: 24px. `Medium` (default): 32px. Tags have no large: `large()` is medium |
+| Size | `with_tag_size(TagSize)`, or `small()`, `medium()`, `large()` (`Sizable`) | `ExtraSmall`: 20px, set by name only. `Small`: 24px. `Medium` (default): 32px. Tags have no large: `large()` is medium. A small tag's cross is 16px, or 12px in a [compact application](icon.md#in-a-compact-application) |
 | Appearance | `with_appearance(TagAppearance)` | `Filled` (default): a neutral fill. `Outline`: a stroke and no fill. `Brand`: a fill tinted with the brand colour |
 | Disabled | `disabled(bool)` | Painted as unavailable; a tag cannot be dismissed or pressed |
 | Name | `accessibility_label(impl Into<SharedString>)` | |

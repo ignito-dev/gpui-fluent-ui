@@ -26,6 +26,7 @@ use gpui_kit::{
     px, transparent_black,
 };
 
+use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::size::resolve_control_size;
 use crate::{BuiltinText as Msg, TextOverrides};
@@ -933,6 +934,7 @@ struct DragPreview {
     px: Pixels,
     text_size: Pixels,
     line_height: Pixels,
+    icon_slot: IconSlot,
 }
 
 impl Render for DragPreview {
@@ -960,7 +962,7 @@ impl Render for DragPreview {
             .children(
                 self.icon
                     .clone()
-                    .map(|icon| icon.into_svg(TAB_ICON_EDGE, colors.neutral_foreground_1)),
+                    .map(|icon| icon.into_svg(self.icon_slot, colors.neutral_foreground_1)),
             )
             .child(
                 div()
@@ -1489,6 +1491,7 @@ impl RenderOnce for DocumentTabs {
         // arrive later, when a cached strip would otherwise be replayed.
         let view = window.current_view();
         let metrics = TabMetrics::new(resolve_control_size(self.size, cx), cx.fluent());
+        let icon_slot = IconSlot::at(TAB_ICON_EDGE, metrics.effective_size, cx);
         let appearance = self.appearance;
         let close_button_always =
             self.close_button_overlay_mode == DocumentTabsCloseButtonOverlayMode::Always;
@@ -1675,8 +1678,9 @@ impl RenderOnce for DocumentTabs {
                         .justify_center()
                         .size(TAB_ICON_EDGE)
                         .child(
-                            icon.into_svg(TAB_ICON_EDGE, tab_icon_color)
+                            icon.into_svg(icon_slot, tab_icon_color)
                                 .id("glyph")
+                                .test_support()
                                 .group_pressed(TAB_GROUP, move |style| {
                                     style.text_color(icon_pressed)
                                 }),
@@ -2376,6 +2380,7 @@ impl RenderOnce for DocumentTabs {
                                 px: metrics.drag_px,
                                 text_size: metrics.text_size,
                                 line_height: metrics.line_height,
+                                icon_slot,
                             })
                         })
                         .on_drop(move |drag: &DraggedTab, window, cx| {
