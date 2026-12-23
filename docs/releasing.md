@@ -9,20 +9,20 @@ The examples below use `0.1.0-alpha.1`. Substitute the version you're releasing.
 Confirm the following registry pins in the root `Cargo.toml`.
 
 ```toml
-gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }
-gpui-base = { version = "=1.0.0", default-features = false }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "x11"] }
+gpui-base = { version = "=1.1.0", default-features = false }
 ```
 
 GPUI Kit accepts any later 1.x `gpui-base`, so its own pin isn't enough: an
 app has no copy of this workspace's `Cargo.lock`. Move both pins together.
 
-In GPUI Kit 1.0.0, the `gpui-pre` feature selects standalone `gpui` 0.3.0.
+In GPUI Kit 1.1.0, the `gpui-pre` feature selects standalone `gpui` 0.3.0.
 The separate `gpui-pre-macros` 0.3.16 dependency is expected. The Windows
 snapshot harness directly pins `gpui_renderer_d3d11` to `=0.3.0` and must
 resolve the same renderer as GPUI.
 
 ```sh
-cargo info gpui-kit@1.0.0 --registry crates-io
+cargo info gpui-kit@1.1.0 --registry crates-io
 for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
     cargo tree --locked --workspace --all-features --target "$target" --prefix none \
         > "/tmp/gpui-fluent-release-tree-$target.txt"
@@ -32,7 +32,7 @@ done
 ```
 
 Check that `Cargo.lock` contains no Git sources. Each desktop tree should
-resolve one `gpui-kit` 1.0.0, one `gpui-base` 1.0.0 and one `gpui` 0.3.0. Investigate any `gpui-pre`
+resolve one `gpui-kit` 1.1.0, one `gpui-base` 1.1.0 and one `gpui` 0.3.0. Investigate any `gpui-pre`
 runtime or second Windows renderer. The lockfile can also record dependencies
 for mobile targets. Review duplicates of `image`, `jiff` and
 `ashpd` in each target tree.
@@ -83,7 +83,8 @@ cargo test --locked -p fluent-gallery --test gate
 cargo test --locked -p fluent-gallery -p fluent-planner --test layout
 cargo test --locked -p fluent-planner --test ui --test source
 cargo test --locked -p fluent-gallery --test reference --test gate_pixels \
-  --test upstream_pictures --test component_pictures --test hover_agreement
+  --test upstream_pictures --test component_pictures --test hover_agreement \
+  --test layers --test caret
 # Linux and macOS only. Use the PowerShell command below on Windows.
 FLUENT_APPROVED_IMAGES_DIR=/path/to/gpui-fluent-approved-images \
   FLUENT_REQUIRE_APPROVED_IMAGES=1 \

@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking change:** the library is built on GPUI Kit 1.1.0 and pins `gpui-kit`
+  and `gpui-base` to `=1.1.0`. An app that names either in its own `Cargo.toml`
+  must move that to `=1.1.0` in the same step, or Cargo finds no version that
+  suits both. An app that added `gpui-base = "=1.0.0"` to hold an earlier
+  version of this library back can remove the line. GPUI is still 0.3.0.
+- **Behaviour change:** on Windows and Linux, Shift+Delete in a text field cuts
+  the selection instead of deleting it, and does nothing when nothing is
+  selected; it used to delete the next character. Ctrl+Insert copies and
+  Shift+Insert pastes. Nothing changes on macOS.
+- **Behaviour change:** a modal `Dialog` is drawn at a higher priority than
+  before: 1010, and 1000 more for each one opened from another. What an app
+  draws over dialogs itself, with GPUI's `deferred` and a priority under that, is
+  now under them.
+- The caret in Arabic and Hebrew text is where the next letter goes: at the
+  right of the first letter and the left of the last. A click and the ends of a
+  selection follow.
+- Text that an input method is still composing stays in the field when the focus
+  leaves it by Tab or a click, instead of remaining marked.
+- **Known issue:** in a left-to-right field with an Arabic or Hebrew placeholder,
+  the caret is at the right of the placeholder until something is typed. It is
+  where it should be in a right-to-left layout.
+- A modal dialog opened from inside a `Popover` is drawn over the popover, and an
+  overlay `Drawer` opened from a dialog the application made of Base's `Dialog`
+  over that dialog. They were drawn under.
+- The focus ring of a table header, a `DataGrid` cell or an item of a `MenuList`,
+  and the grip that resizes a column, show inside a `Popover`, an `InfoLabel`, a
+  `TeachingPopover` and an application's own Base `Dialog`. They were hidden
+  behind it.
+- In the code editor, indenting several lines leaves the empty ones empty and
+  skips a line the selection only reaches the start of, and outdenting takes out
+  a partial indent or a leading tab.
+- A space typed after the number in a `SpinButton` no longer gives the next step
+  a decimal place more.
+
 ## 0.2.3-alpha (2026-12-23)
 
 - **Fixes dialogs in new apps.** The library now pins `gpui-base` to `=1.0.0`,

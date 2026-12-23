@@ -23,7 +23,7 @@ workflow run. Archive names start with `gpui-fluent-apps-<tag>-`.
 | Windows (x86_64) | `x86_64-pc-windows-msvc.zip` | `windows-2025` |
 
 These binaries are **unsigned**. macOS Gatekeeper and Windows SmartScreen
-may warn when you launch them. Platform requirements follow GPUI Kit 1.0
+may warn when you launch them. Platform requirements follow GPUI Kit 1.1
 and GPUI 0.3.0. Linux needs a Vulkan driver.
 
 ## Check the download

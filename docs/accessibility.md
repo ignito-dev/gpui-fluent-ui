@@ -3,7 +3,7 @@
 Use this guide to set the accessible name, role and state of a control,
 test keyboard navigation and check platform-specific limitations.
 Under `~/.cargo/registry/src/index.crates.io-*/`, `gpui/` refers to
-`gpui-0.3.0/src/` and `base/` to `gpui-base-1.0.0/src/`.
+`gpui-0.3.0/src/` and `base/` to `gpui-base-1.1.0/src/`.
 
 ## What GPUI offers
 
@@ -128,7 +128,7 @@ limits of `a11y_synthetic_children` below: the same holds for this wrapper).
 
 **Input.** Base's editor owns the focus and can carry the field's facts:
 `InputState::set_accessibility(InputAccessibility)`
-(`base/input/base/state.rs:670-717`, `1290`) puts the role, name, placeholder
+(`base/input/base/state.rs:681-728`, `1329`) puts the role, name, placeholder
 and live text on the editor, with the action that sets the text
 (`state.rs:6208-6243`). `Input` now calls it on every render and makes its
 frame presentational, so one text field is announced, and it is the focused
@@ -149,7 +149,7 @@ the role, the name, `checked()`, `indeterminate()` and `disabled()`. A
 Switch and RadioGroup do, and its label's `*` is drawn only.
 
 **Dialog.** Base sets `Role::Dialog`, the name from the title, and the modal
-flag (`base/dialog.rs:616`). The title is drawn with a presentational `Text`:
+flag (`base/dialog.rs:665`). The title is drawn with a presentational `Text`:
 it is the dialog's name. The description is a `Text` under
 `dialog::part::DESCRIPTION`, a label read after the name, and a `Text` among
 the dialog's children is one too.
@@ -174,7 +174,7 @@ component sets it itself with the setters above.
 | ColorArea, ColorSlider, AlphaSlider, ColorPicker | the area: two `Role::Slider`s, horizontal and vertical; each slider: `Role::Slider`; the picker: no node of its own | The area's two sliders are named by `x_accessibility_label` and `y_accessibility_label`, as Fluent's two hidden range inputs are named by the application, and carry numeric value (the percentage of saturation or brightness), min 0, max 100, step 1, orientation, an optional `accessibility_value_text`, and the increment, decrement and set-value actions. The saturation is the tab stop until Up or Down is pressed, then the brightness, as Fluent moves `tabIndex`; arrows move both, Home, End and the page keys the focused one. A colour or alpha slider is Base's: named by `accessibility_label`, with a value from 0 to 360 (hue) or 100, and Base's keys and actions. Fluent's unnamed `role="group"` round a slider's input gives no node. The picker's own parts are named "Saturation", "Brightness", "Hue" and "Alpha". The thumbs and the gradients are decoration. | Base `Slider` for the two rails; you for the area, which no Base part moves on two axes |
 | Switch | `Role::Switch` | `aria_toggled`. A switch that is `required` says "Required" as its `aria_description`: GPUI has no required flag (see the gaps), and the label's `*` is drawn only. | Base `Switch`, plus you for the description |
 | Slider | `Role::Slider` | numeric value, min, max, step, orientation, and the increment, decrement and set-value actions | Base `Slider` |
-| SpinButton | `Role::SpinButton` | The focused editor is the spin button's node, with its name and its value as text. Base's `InputAccessibility` cannot carry a numeric value, minimum, maximum or step (`base/input/base/state.rs:670-677`), so an **enabled** SpinButton does not report them: a gap until Base grows those fields. Disabled, the frame speaks for the control and carries all four with the disabled flag. The step buttons are named "Increment" and "Decrement", are not tab stops, and the one at a bound is disabled. | A local frame on Base `InputState` and `Button`; Base `NumberInput` puts numeric attributes on its outer wrapper rather than the focused editor, and its Up/Down bindings lose to the editor's |
+| SpinButton | `Role::SpinButton` | The focused editor is the spin button's node, with its name and its value as text. Base's `InputAccessibility` cannot carry a numeric value, minimum, maximum or step (`base/input/base/state.rs:681-688`), so an **enabled** SpinButton does not report them: a gap until Base grows those fields. Disabled, the frame speaks for the control and carries all four with the disabled flag. The step buttons are named "Increment" and "Decrement", are not tab stops, and the one at a bound is disabled. | A local frame on Base `InputState` and `Button`; Base `NumberInput` puts numeric attributes on its outer wrapper rather than the focused editor, and its Up/Down bindings lose to the editor's |
 | Dropdown | `Role::ComboBox` | `aria_expanded`, `aria_value` (the chosen text), name from Base `Select`. The list is yours: `Role::ListBox`, each option `Role::ListBoxOption` with `aria_selected`, position and size of set, and `aria_active_descendant()` on the highlighted option while focus stays on the trigger. | Base `Select`, plus you |
 | Combobox | `Role::EditableComboBox` on the text field | The editor exposes the name, current text, placeholder and expanded state; Base's outer `Role::ComboBox` frame also carries the name, committed selection value, expanded state, and `Expand`/`Collapse` actions. When disabled, only the `Select` frame exposes the role, name and chosen value. The list is built as for Dropdown; while open, focused and foreground, a shared polite `Role::Status` live region hosted by Fluent's `Root` announces highlighted options on keyboard open, navigation and committed filtering (NVDA 2025.3.3 verified). `ElementSnapshot` has no reader for the active option or its position in the set. | Base `Combobox` and `InputState`, plus a local list shared with Dropdown |
 | TagPicker | `Role::EditableComboBox` on the editable field | As for Combobox, with the query as the field value, the chosen tags in a `Role::Toolbar`, and polite `Role::Status` live-region announcements of highlighted options on keyboard navigation and committed filtering. The read-only field and select-only button keep `Role::ComboBox`. When disabled, the frame reports the chosen names. | Base `Combobox`, `InputState` and `Select`, plus TagGroup and a local list |
@@ -321,7 +321,7 @@ There is a way through for an element this project builds:
 `a11y_synthetic_children` (`gpui/elements/div.rs:1431`) hands a builder whose
 `parent_node()` is the element's own `accesskit::Node`
 (`gpui/window/a11y.rs:365`), and any AccessKit setter can be called on it.
-Base marks its dialog modal this way (`base/dialog.rs:616`):
+Base marks its dialog modal this way (`base/dialog.rs:665`):
 
 ```rust
 div().id("field").role(Role::Group)
@@ -334,13 +334,13 @@ Three limits, all real:
 - An element holds one such closure. A second call replaces the first.
 - It runs only while assistive technology is connected, and `ElementSnapshot`
   does not see what it wrote: the snapshot reads `write_a11y_info` alone
-  (`base/test_support.rs:511-514`). A flag set this way cannot be checked by a
+  (`base/test_support.rs:518-521`). A flag set this way cannot be checked by a
   headless test. Say so in the component's tests instead of asserting it.
 
 **The same flags on a Base text field.** The editor's node belongs to Base,
 and `InputAccessibility` carries a role, a name, a placeholder, an id,
 an expanded state and whether the value is exposed, and nothing else
-(`base/input/base/state.rs:670-677`). An invalid, required or read-only Input,
+(`base/input/base/state.rs:681-688`). An invalid, required or read-only Input,
 Textarea, SpinButton or Combobox therefore cannot say so on the focused
 element, and none of them has a description to put it in. Until Base grows
 those fields, put the fact in words: for a control it sets up, Field appends
@@ -375,7 +375,7 @@ announced with the text.
 a role, and GPUI's own `Text` element is a `Label` only when it has an id
 (`gpui/elements/text.rs:183`). Fluent `Text` supplies both. A text made from a
 string is a `Role::Label` whose value is the string, as GPUI Kit's own `Label`
-is (`gpui-component-1.0.0/src/label.rs:236-242`); AccessKit reads a label's
+is (`gpui-component-1.1.0/src/label.rs:257-263`); AccessKit reads a label's
 text from its value (`accesskit_consumer-0.38.0/src/node.rs:727-730`). On Linux
 the node is an AT-SPI `label` named by the string, which was read from a
 running gallery; in AccessKit's source it is a UI Automation `Text`
@@ -452,8 +452,8 @@ case where a control handles Tab itself.
 
 **Tab in a Textarea.** Base binds Tab to IndentInline and Shift+Tab to
 OutdentInline, and every multi-line input answers both by indenting
-(`base/input/base/state.rs:236-237`, `:6263-6264`;
-`base/input/editor/indent.rs:238-273`), with no option to change that. A
+(`base/input/base/state.rs:240-241`, `:6436-6437`;
+`base/input/editor/indent.rs:253-288`), with no option to change that. A
 Fluent `Textarea` does not leave it so: inside its frame the two bindings are
 unbound (`textarea.rs`, `init`), so Tab and Shift+Tab fall through to the
 window root's focus traversal, as they do from a single-line `Input`. Tab

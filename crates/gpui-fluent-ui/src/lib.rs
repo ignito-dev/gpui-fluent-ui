@@ -89,7 +89,7 @@
 //!
 //! `gpui-fluent-ui` re-exports `gpui-kit` and Base, and Base's types are in the
 //! components' signatures, so the `gpui-kit` it is built on is part of its
-//! API. Version 0.2.3-alpha pins `gpui-kit` and `gpui-base` to `=1.0.0` and
+//! API. This version pins `gpui-kit` and `gpui-base` to `=1.1.0` and
 //! uses GPUI 0.3.0.
 //!
 //! During the alpha, APIs can change between prereleases. Pin the exact

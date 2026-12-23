@@ -111,6 +111,12 @@ Tab focuses the input and a click does too. Editing, selection, the caret
 and undo are Base's. Focus is shown by a thick brand-coloured underline
 along the bottom of the field, not by a ring.
 
+Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, or the same letters with
+Command on macOS. On Windows and Linux so do Ctrl+Insert, Shift+Delete and
+Shift+Insert. Shift+Delete with nothing selected does nothing there; on macOS
+it deletes the next character, as Delete does. A masked field gives none of
+its text to the clipboard.
+
 In a [list row](list.md#keyboard-and-accessibility), plain Up and Down
 in a single-line field return to the list at any caret position, and
 Shift+Up and Shift+Down stay in the field. Outside a row, Shift+Up and
