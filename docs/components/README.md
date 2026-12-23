@@ -116,7 +116,27 @@ What is nearest to the keyboard comes first:
    surface as a control in view with the same letter, the key moves between them
    all.
 
-The application's own binding of the keystroke wins over all of these.
+On the page and in the menu bar, the application's own binding of the
+keystroke comes before all of these. In an open dialog, drawer or popover it
+comes after them, so a shortcut of the main window does not take a letter from
+the dialog over it:
+
+- A modal surface, or one that traps focus, answers for all its controls. One
+  that leaves the page in reach answers while it has focus, for its controls in
+  view.
+- The binding still comes first if it belongs to what has focus in the surface:
+  if only that handles its action, or if its key context is found only there. So
+  Alt+C remains Match case in a `FindBar` in a dialog.
+- A binding of several keys that has begun is gone through with.
+- An `on_key_down` listener in the surface does not hear a key that works one of
+  its controls.
+- The key does nothing more until it is released, also if it closed the
+  dialog.
+
+An application that takes Alt and a letter in its own `intercept_keystrokes`
+must not also give a control that letter: every interceptor hears the key, so
+both would act.
+
 Ctrl+Alt, which is AltGr on many keyboards, and a keystroke that types a
 character are left alone. On macOS, Option and a letter type a character.
 Controls ignore `access_key` there. A menu still accepts a letter on its own

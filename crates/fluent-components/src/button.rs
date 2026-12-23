@@ -597,8 +597,10 @@ impl Button {
     /// itself, so `'A'` is the second word's in "Replace All", and a key alone
     /// in brackets, as in "開く(O)...", comes before both. An open
     /// dialog, drawer or popover with focus has its keys to itself or before
-    /// the page's, and a `MenuBar`'s come last. The
-    /// application's own binding of the keystroke wins over all of them.
+    /// the page's, and a `MenuBar`'s come last. The keys of the page and the
+    /// bar come after the application's own bindings of the keystroke. Those of
+    /// an open surface come before them, unless what has focus inside it
+    /// handles the binding itself.
     ///
     /// It needs GPUI Kit's `Root` as the window's root, and does nothing on
     /// macOS, where Option and a letter type a character. Nothing is

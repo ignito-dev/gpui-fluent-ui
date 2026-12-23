@@ -1754,7 +1754,8 @@ impl RenderOnce for TagPicker {
                             cx.stop_propagation();
                         })
                 } else {
-                    let this = crate::row::guard_composing(this, &input, &[LIST_CONTEXT]);
+                    let this =
+                        crate::row::guard_composing(this, &input, &[LIST_CONTEXT], window, cx);
                     let this = crate::row::guard_composing_confirm(this, &input);
                     // The editor keeps Up and Down for its caret and goes no
                     // further, so they are taken before it: they open the

@@ -865,7 +865,7 @@ impl RenderOnce for Textarea {
             // Where Tab is handed back to focus traversal: see `init`.
             .when(disabled, |frame| frame.key_context(CONTEXT))
             .when(!disabled, |frame| {
-                crate::row::guard_composing(frame, &self.state, &[CONTEXT])
+                crate::row::guard_composing(frame, &self.state, &[CONTEXT], window, cx)
             })
             .focused(focused)
             .disabled(disabled)
