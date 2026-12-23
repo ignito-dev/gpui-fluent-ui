@@ -139,6 +139,8 @@ struct States {
     palette: Entity<CommandPaletteState>,
     hosts: [base::DialogHandle; 3],
     dialog: base::DialogHandle,
+    /// The modal dialog opened over everything else.
+    over: base::DialogHandle,
 }
 
 impl States {
@@ -161,6 +163,7 @@ impl States {
             }),
             hosts: std::array::from_fn(|_| base::DialogHandle::new(true)),
             dialog: base::DialogHandle::new(false),
+            over: base::DialogHandle::new(false),
         }
     }
 }
@@ -564,19 +567,13 @@ fn every_popup_is_drawn_over_what_it_is_opened_from() {
     );
 }
 
-/// A popup held open whose surface is the fill.
-fn marked_popover(id: &'static str) -> AnyElement {
-    Popover::new(id)
-        .open(true)
-        .overlay_closable(false)
-        .trigger(Button::new((ElementId::from(id), "trigger")).label("Marked"))
-        .child(div().w(px(500.)).h(px(360.)).bg(rgb(FILL)))
-        .into_any_element()
-}
-
-/// A modal dialog is drawn over every popup that was open before it, on the
-/// page and in the dialog under it.
-fn a_modal_dialog_is_drawn_over_the_popups_under_it() {
+/// A modal dialog is drawn over what was open before it and stays open under
+/// it: a tooltip held visible, a drawer and a non-modal dialog, on the page
+/// and in the dialog under it. A menu, a list or a popover closes as the
+/// dialog opens, so there is none to be over.
+///
+/// The dialog has the same pixels with the surface under it and without.
+fn a_modal_dialog_is_drawn_over_what_stays_open_under_it() {
     let mut harness = Harness::new().expect("the harness starts");
     let mut wrong = Vec::new();
     for host in [
@@ -586,55 +583,107 @@ fn a_modal_dialog_is_drawn_over_the_popups_under_it() {
         Host::NestedModal,
         Host::NonModal,
     ] {
-        let result = with_window(
-            &mut harness,
-            move |states, _, cx| {
-                div()
-                    .child(host.draw(marked_popover("marked"), states, cx))
-                    .child(
-                        Dialog::new("over", &states.dialog)
-                            .title("Over everything")
-                            .child(div().h(px(120.))),
-                    )
-                    .into_any_element()
-            },
-            |session, states| {
-                let before = session.capture()?;
-                let states = states.clone();
-                session.drive(move |window, cx, _| states.dialog.open(window, cx))?;
-                settle(session)?;
-                let after = session.capture()?;
-                keep(&after, format!("over-{host:?}"))?;
-                let id: ElementId = dialog::part::SURFACE.into();
-                let earlier: Vec<_> = boxes(&before, &id).map(|found| &found.path).collect();
-                let opened = boxes(&after, &id)
-                    .find(|found| !earlier.contains(&&found.path))
-                    .map(|found| found.rect);
-                let Some(rect) = opened else {
-                    anyhow::bail!("the dialog did not open");
-                };
-                ensure!(
-                    filled_share(&before, rect) > 0.2,
-                    "the popup was not where the dialog opens"
-                );
-                let share = filled_share(&after, rect);
-                ensure!(
-                    share == 0.,
-                    "{:.1}% of the dialog is behind the popup",
-                    share * 100.
-                );
-                // The scrim is over the popup as well: none of its colour is
-                // left as it was anywhere in the window.
-                let window = filled_share(&after, Rect::new(0., 0., VIEWPORT.0, VIEWPORT.1));
-                ensure!(window == 0., "the popup shows through the scrim undimmed");
-                Ok(())
-            },
-        );
-        if let Err(error) = result {
-            wrong.push(format!("over a popup from {host:?}: {error:#}"));
+        for under in [Popup::Tooltip, Popup::Drawer, Popup::NonModal] {
+            let result = with_window(
+                &mut harness,
+                move |states, _, cx| {
+                    let under = div().pl(px(200.)).child(under.draw(states));
+                    div()
+                        .child(host.draw(under.into_any_element(), states, cx))
+                        .child(
+                            Dialog::new("over", &states.over)
+                                .title("Over everything")
+                                .child(div().h(px(420.))),
+                        )
+                        .into_any_element()
+                },
+                |session, states| modal_over(session, states, host, under),
+            );
+            if let Err(error) = result {
+                wrong.push(format!("over a {under:?} from {host:?}: {error:#}"));
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Opens `under` and then the dialog, and says what is wrong with what is
+/// drawn.
+fn modal_over(
+    session: &mut Session<'_>,
+    states: &Rc<States>,
+    host: Host,
+    under: Popup,
+) -> Result<()> {
+    /// The box of the one surface with the id `id` that `earlier` has not.
+    fn opened(earlier: &Capture, now: &Capture, id: &ElementId) -> Result<Rect> {
+        let earlier: Vec<_> = boxes(earlier, id).map(|found| &found.path).collect();
+        let mut opened = boxes(now, id).filter(|found| !earlier.contains(&&found.path));
+        match (opened.next(), opened.next()) {
+            (Some(found), None) => Ok(found.rect),
+            (found, _) => {
+                anyhow::bail!("{} surfaces, not one", if found.is_some() { 2 } else { 0 })
+            }
+        }
+    }
+
+    let start = session.capture()?;
+    under.open(session, states)?;
+    settle(session)?;
+    let before = session.capture()?;
+    let surface = opened(&start, &before, &under.surface())?;
+    session.drive({
+        let states = states.clone();
+        move |window, cx, _| states.over.open(window, cx)
+    })?;
+    settle(session)?;
+    let with = session.capture()?;
+    keep(&with, format!("over-{host:?}-{under:?}"))?;
+    let dialog = opened(&before, &with, &dialog::part::SURFACE.into())?;
+    ensure!(
+        boxes(&with, &under.surface()).any(|found| found.rect == surface),
+        "it did not stay open under the dialog"
+    );
+    let (left, right) = (surface.x.max(dialog.x), surface.right().min(dialog.right()));
+    let (top, bottom) = (
+        surface.y.max(dialog.y),
+        surface.bottom().min(dialog.bottom()),
+    );
+    ensure!(
+        right - left > 20. && bottom - top > 10.,
+        "the dialog does not open where it is: the test shows nothing"
+    );
+    session.drive({
+        let states = states.clone();
+        move |window, cx, _| {
+            states.shown.set(false);
+            states.dialog.close(window, cx);
+            window.refresh();
+        }
+    })?;
+    settle(session)?;
+    let without = session.capture()?;
+    ensure!(
+        !boxes(&without, &under.surface()).any(|found| found.rect == surface),
+        "it did not close"
+    );
+    let differ = pixels_that_differ(&with, &without, dialog);
+    ensure!(differ == 0, "{differ} pixels of the dialog are not its own");
+    Ok(())
+}
+
+/// How many pixels of `rect`, inside its rounded corners, `one` and `other`
+/// do not have in common.
+fn pixels_that_differ(one: &Capture, other: &Capture, rect: Rect) -> u32 {
+    const CORNER: i32 = 12;
+    let mut count = 0;
+    for y in rect.y as i32 + CORNER..rect.bottom() as i32 - CORNER {
+        for x in rect.x as i32 + CORNER..rect.right() as i32 - CORNER {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            count += u32::from(one.pixel(x, y) != other.pixel(x, y));
+        }
+    }
+    count
 }
 
 /// The red of the darkest pixel of the title bar from `left` to `right`.
@@ -838,7 +887,7 @@ fn pixels_of(capture: &Capture, rect: Rect, color: Rgba<u8>) -> u32 {
 fn main() -> std::process::ExitCode {
     fluent_snapshot::runner::main(fluent_snapshot::capture_tests![
         every_popup_is_drawn_over_what_it_is_opened_from,
-        a_modal_dialog_is_drawn_over_the_popups_under_it,
+        a_modal_dialog_is_drawn_over_what_stays_open_under_it,
         the_window_buttons_are_drawn_over_every_scrim,
         a_focus_ring_is_drawn_in_every_surface,
         a_focus_ring_is_drawn_in_every_menu,
