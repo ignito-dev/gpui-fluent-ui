@@ -352,7 +352,7 @@ jobs:
           ## Important notices
 
           - The binaries are **unsigned**. macOS Gatekeeper or Windows SmartScreen may warn before opening them.
-          - OS requirements follow GPUI Kit 1.0 and GPUI 0.3.0. Linux requires a Vulkan driver.
+          - OS requirements follow GPUI Kit 1.1 and GPUI 0.3.0. Linux requires a Vulkan driver.
           EOF
 
           assets=(

@@ -19,8 +19,8 @@ menubar keyboard.unreached MenuItem@*  # a menu bar is no Tab stop, in Windows' 
 home keyboard.unreached MenuItem@sticker/menubar/*  # as the menubar line above: the MenuBar sticker on the home page is reached by Alt and F10, not Tab
 menubar keyboard.unreached Button@fluent-menubar-collapsed  # the collapsed menu bar's one button, reached by Alt and F10 as the names are
 #
-# GPUI Kit Base (gpui-base 1.0.0).
-* state.value SpinButton@input-state  # Base InputAccessibility (input/base/state.rs:670-677) has no numeric value or step for the focused spin button
+# GPUI Kit Base (gpui-base 1.1.0).
+* state.value SpinButton@input-state  # Base InputAccessibility (input/base/state.rs:681-688) has no numeric value or step for the focused spin button
 * state.range SpinButton@input-state  # as state.value: InputAccessibility has no min or max
 #
 # A key the control keeps, with another way out. The walk reads these lines:

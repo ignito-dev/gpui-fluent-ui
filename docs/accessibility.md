@@ -130,7 +130,7 @@ limits of `a11y_synthetic_children` below: the same holds for this wrapper).
 `InputState::set_accessibility(InputAccessibility)`
 (`base/input/base/state.rs:681-728`, `1329`) puts the role, name, placeholder
 and live text on the editor, with the action that sets the text
-(`state.rs:6208-6243`). `Input` now calls it on every render and makes its
+(`state.rs:6338-6375`). `Input` now calls it on every render and makes its
 frame presentational, so one text field is announced, and it is the focused
 one. A masked field is `Role::PasswordInput` and gives no value;
 `Input::with_role` gives the field another role, which is how `SearchBox` is a
