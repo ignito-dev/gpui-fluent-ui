@@ -13,6 +13,10 @@
 - Access keys are underlined where a label has them alone in brackets, as in
   "開く(O)...". The items of a menu prefer a capital as controls do, so `'A'` is
   the second word's in "Replace All".
+- The scrolled list of a `Select`, `Dropdown`, `Combobox`, `TagPicker` or
+  `AutoSuggestBox` keeps its padding at the first and last option, no longer
+  cuts the ring of the option the keyboard is on, and follows the keyboard
+  through groups.
 
 ## 0.2.1-alpha (2026-12-22)
 

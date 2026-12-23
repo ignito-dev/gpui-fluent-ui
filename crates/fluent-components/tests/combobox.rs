@@ -10,7 +10,10 @@ mod common;
 
 use std::{cell::RefCell, rc::Rc};
 
-use common::{SMALL_WINDOW, announced, mount, on};
+use common::{
+    SMALL_WINDOW, announced, assert_list_at_end, assert_list_at_start, assert_option_ring_is_whole,
+    mount, on,
+};
 use fluent_components::combobox::part;
 use fluent_components::{Combobox, ComboboxState, ListboxOption};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
@@ -246,6 +249,33 @@ fn down_opens_the_list_on_the_selected_option(cx: &mut TestAppContext) {
             shown_options(window),
             ["Apple", "Banana", "Blueberry", "Cherry"]
         );
+    });
+}
+
+#[gpui_kit::test]
+fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut TestAppContext) {
+    let mounted = mount_combobox(cx, &["f29"], |combobox| {
+        combobox
+            .options((0..30).map(|at| ListboxOption::new(format!("f{at}"), format!("Fruit {at}"))))
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        assert_eq!(active(&mounted, cx).as_deref(), Some("f29"));
+        assert_list_at_end(window, part::LISTBOX, "f29", "opened", cx);
+        for (key, last) in [("up", "apple"), ("down", "f29")] {
+            while active(&mounted, cx).as_deref() != Some(last) {
+                press(window, key, cx);
+                let on = active(&mounted, cx).expect("an option is active");
+                assert_option_ring_is_whole(window, part::LISTBOX, &on, key, cx);
+            }
+            if last == "apple" {
+                assert_list_at_start(window, part::LISTBOX, last, key, cx);
+            } else {
+                assert_list_at_end(window, part::LISTBOX, last, key, cx);
+            }
+        }
     });
 }
 

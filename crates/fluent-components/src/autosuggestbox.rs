@@ -54,7 +54,7 @@ impl AutoSuggestBoxState {
                 InputEvent::Change => {
                     this.close();
                     this.requesting = committed(&input, cx);
-                    this.navigation.scroll.set_offset(Default::default());
+                    this.navigation.scroll.reset();
                 }
                 InputEvent::Blur => this.close(),
                 _ => return,

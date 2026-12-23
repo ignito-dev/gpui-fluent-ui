@@ -1,7 +1,11 @@
 //! Free text, explicit acceptance and keyboard ownership.
 mod common;
 
-use common::{SMALL_WINDOW, activate, announced_statuses, assert_single_status, mount, on};
+use common::{
+    SMALL_WINDOW, activate, announced_statuses, assert_list_at_end, assert_list_at_start,
+    assert_option_ring_is_whole, assert_single_status, mount, on,
+};
+use fluent_components::dropdown::part;
 use fluent_components::{AutoSuggestBox, AutoSuggestBoxState, ListboxOption};
 use gpui_kit::test::{TestInput, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
@@ -125,6 +129,40 @@ fn navigation_keeps_the_query_and_explicit_acceptance_precedes_submit(cx: &mut T
     f.press(cx, "enter");
     assert_eq!(*f.events.borrow(), ["edit p", "choose p", "submit Pear p"]);
     f.status(cx, None);
+}
+
+#[gpui_kit::test]
+fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut TestAppContext) {
+    let state: Rc<RefCell<Option<Entity<AutoSuggestBoxState>>>> = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, move |window, cx| {
+        let state = state
+            .borrow_mut()
+            .get_or_insert_with(|| cx.new(|cx| AutoSuggestBoxState::new(window, cx)))
+            .clone();
+        vec![
+            AutoSuggestBox::new("fruit", &state)
+                .accessibility_label("Fruit")
+                .suggestions(
+                    (0..30).map(|at| ListboxOption::new(format!("f{at}"), format!("Fruit {at}"))),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.press("tab", cx);
+        window.render_frame(cx);
+        // Up in a closed list opens it on the last suggestion.
+        window.press("up", cx);
+        window.render_frame(cx);
+        assert_list_at_end(window, part::LISTBOX, "f29", "opened", cx);
+        for at in (0..29).rev() {
+            window.press("up", cx);
+            window.render_frame(cx);
+            assert_option_ring_is_whole(window, part::LISTBOX, &format!("f{at}"), "up", cx);
+        }
+        assert_list_at_start(window, part::LISTBOX, "f0", "at the first", cx);
+    });
 }
 
 #[gpui_kit::test]

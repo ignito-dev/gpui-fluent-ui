@@ -14,7 +14,10 @@ use std::{
     time::Duration,
 };
 
-use common::{SMALL_WINDOW, announced, announced_node, mount, on};
+use common::{
+    SMALL_WINDOW, announced, announced_node, assert_list_at_end, assert_list_at_start,
+    assert_option_ring_is_whole, mount, on,
+};
 use fluent_components::dropdown::part;
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
@@ -261,6 +264,53 @@ fn the_active_option_stops_at_either_end(cx: &mut TestAppContext) {
         assert_eq!(active(&mounted, cx).as_deref(), Some("leek"));
         press(window, "home", cx);
         assert_eq!(active(&mounted, cx).as_deref(), Some("apple"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_scrolled_list_of_groups_shows_each_option_and_the_first_label(cx: &mut TestAppContext) {
+    let mounted = mount(cx, SMALL_WINDOW, {
+        let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+        move |window, cx| {
+            let state = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let dropdown = (0..3).fold(Dropdown::new(ID, &state), |dropdown, group| {
+                dropdown.group(
+                    ListboxGroup::new(format!("Group {group}")).options((0..12).map(|at| {
+                        let at = group * 12 + at;
+                        ListboxOption::new(format!("o{at}"), format!("Option {at}"))
+                    })),
+                )
+            });
+            vec![dropdown.accessibility_label("Option").into_any_element()]
+        }
+    });
+    on(cx, mounted, |window, cx| {
+        window.render_frame(cx);
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        assert_list_at_start(window, part::LISTBOX, "group-0", "opened", cx);
+        let ring = |window: &Window, at: usize, cx: &App| {
+            assert_option_ring_is_whole(window, part::LISTBOX, &format!("o{at}"), "", cx)
+        };
+        for at in 1..36 {
+            press(window, "down", cx);
+            ring(window, at, cx);
+        }
+        assert_list_at_end(window, part::LISTBOX, "group-2", "at the last", cx);
+        for at in (0..35).rev() {
+            press(window, "up", cx);
+            ring(window, at, cx);
+        }
+        assert_list_at_start(window, part::LISTBOX, "group-0", "back at the first", cx);
+        press(window, "end", cx);
+        assert_list_at_end(window, part::LISTBOX, "group-2", "End", cx);
+        ring(window, 35, cx);
+        press(window, "home", cx);
+        assert_list_at_start(window, part::LISTBOX, "group-0", "Home", cx);
+        ring(window, 0, cx);
     });
 }
 

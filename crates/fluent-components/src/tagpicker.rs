@@ -35,15 +35,14 @@ use gpui_kit::base::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, ElementId, Entity, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
-    Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, Window, canvas, div, prelude::FluentBuilder as _, px,
-    svg,
+    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Subscription, Window, canvas, div, prelude::FluentBuilder as _, px, svg,
 };
 
 use crate::dropdown::{
     ChangeHandler, DismissHandler, FIELD_MIN_WIDTH, FieldLook, FirstOption, LIST_CONTEXT,
-    LastOption, ListboxOption, Navigation, OptionDescriptor, OptionMetrics, PickHandler,
-    in_foreground, measure, option_status_id, typed_text,
+    LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics,
+    PickHandler, in_foreground, measure, option_status_id, typed_text,
 };
 use crate::input::InputAppearance;
 use crate::live_status::{PoliteStatusSpec, polite_status_anchor};
@@ -1802,7 +1801,7 @@ struct List {
     active: Option<SharedString>,
     keyboard: bool,
     label: Option<SharedString>,
-    scroll: ScrollHandle,
+    scroll: ListScroll,
     width: Pixels,
     /// Trigger hitbox for outside-press exemption.
     trigger_hitbox: HitboxSlot,
@@ -1923,19 +1922,19 @@ impl List {
                 },
             ))
             .child(
-                div()
-                    .id("listbox-scroll")
-                    .test_support()
-                    .role(Role::ListBox)
-                    .when_some(self.label, |this, label| this.aria_label(label))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .max_h(room)
-                    .flex()
-                    .flex_col()
-                    .gap(theme.spacing.vertical.xxs)
-                    .p(theme.spacing.horizontal.xs)
-                    .children(entries),
+                self.scroll.scroller(
+                    div()
+                        .id("listbox-scroll")
+                        .test_support()
+                        .role(Role::ListBox)
+                        .when_some(self.label, |this, label| this.aria_label(label))
+                        .max_h(room)
+                        .flex()
+                        .flex_col()
+                        .gap(theme.spacing.vertical.xxs)
+                        .p(theme.spacing.horizontal.xs)
+                        .children(entries),
+                ),
             )
             // Fluent outlines the list in the transparent stroke, which only
             // high contrast paints. A CSS outline follows the box's corners
@@ -2101,6 +2100,11 @@ impl List {
                 ))
             })
             .a11y_disabled(disabled);
-        pointer.track(row).into_any_element()
+        let row = pointer.track(row).into_any_element();
+        if active {
+            self.scroll.active_row(row)
+        } else {
+            row
+        }
     }
 }

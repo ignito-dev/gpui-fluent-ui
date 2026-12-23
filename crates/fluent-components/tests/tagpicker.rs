@@ -15,7 +15,10 @@ use std::{
     rc::Rc,
 };
 
-use common::{SMALL_WINDOW, announced, mount, on};
+use common::{
+    SMALL_WINDOW, announced, assert_list_at_end, assert_list_at_start, assert_option_ring_is_whole,
+    mount, on,
+};
 use fluent_assets::IconName;
 use fluent_components::menu::part as menu_part;
 use fluent_components::tagpicker::part;
@@ -446,6 +449,43 @@ fn the_list_hangs_below_the_control_and_is_as_wide(cx: &mut TestAppContext) {
 }
 
 // -- The select-only button -------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut TestAppContext) {
+    for select_only in [false, true] {
+        let context = &format!("select only: {select_only}");
+        // After the group of four, "Team", with its label.
+        let mounted = mount_picker(cx, &[], move |picker| {
+            picker.select_only(select_only).options(
+                (0..30).map(|at| TagPickerOption::new(format!("p{at}"), format!("Person {at}"))),
+            )
+        });
+
+        on(cx, mounted.window, |window, cx| {
+            press(window, "tab", cx);
+            press(window, "down", cx);
+            assert_list_at_start(window, part::LISTBOX, part::OPTION_GROUP, context, cx);
+            for (key, last) in [("down", "p29"), ("up", "alex")] {
+                while active(&mounted, cx).as_deref() != Some(last) {
+                    press(window, key, cx);
+                    let on = active(&mounted, cx).expect("an option is active");
+                    assert_option_ring_is_whole(window, part::LISTBOX, &on, context, cx);
+                }
+                if last == "p29" {
+                    assert_list_at_end(window, part::LISTBOX, last, context, cx);
+                } else {
+                    assert_list_at_start(window, part::LISTBOX, part::OPTION_GROUP, context, cx);
+                }
+            }
+            if select_only {
+                press(window, "end", cx);
+                assert_list_at_end(window, part::LISTBOX, "p29", context, cx);
+                press(window, "home", cx);
+                assert_list_at_start(window, part::LISTBOX, part::OPTION_GROUP, context, cx);
+            }
+        });
+    }
+}
 
 #[gpui_kit::test]
 fn a_select_only_picker_is_a_button_that_opens_and_walks_the_list(cx: &mut TestAppContext) {
