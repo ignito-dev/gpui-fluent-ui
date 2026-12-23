@@ -6,13 +6,15 @@ mod common;
 use common::{SMALL_WINDOW, bounds_of, mount, on};
 use fluent_components::{
     Accordion, AccordionItem, Breadcrumb, BreadcrumbItem, Button, Combobox, ComboboxState,
-    DataGrid, DataGridColumn, DataGridState, Dialog, DialogHandle, Drawer, Dropdown, DropdownState,
-    FindBar, FindState, FluentSize, Hamburger, Icon, IconName, InputState, InteractionTag,
-    ListboxOption, MenuItem, MenuList, MessageBar, Nav, NavCategory, NavItem, NavRowAction,
-    NavSubItem, SearchBox, SettingsCard, Sizable as _, StatusBar, StatusItem, Switch,
+    CommandPalette, CommandPaletteState, DataGrid, DataGridColumn, DataGridState, Dialog,
+    DialogHandle, DocumentTab, DocumentTabs, DocumentTabsState, Drawer, DrawerModalType, Dropdown,
+    DropdownState, FindBar, FindState, FluentSize, Hamburger, Icon, IconName, InputState,
+    InteractionTag, ListboxOption, Menu, MenuItem, MenuList, MessageBar, Nav, NavCategory, NavItem,
+    NavRowAction, NavSubItem, SearchBox, SettingsCard, Sizable as _, StatusBar, StatusItem, Switch,
     SwitchLabelPosition, Tab, TabList, Table, TableCellLayout, TableColumn, TableRow, Tag, Toolbar,
-    ToolbarButton, Tree, TreeItem, TreeItemLayout, TreeState, breadcrumb, change_control_size,
-    combobox, dialog, drawer, dropdown, findbar, messagebar, nav, searchbox, switch, tablist, tag,
+    ToolbarButton, Tooltip, Tree, TreeItem, TreeItemLayout, TreeState, accordion, breadcrumb,
+    button, change_control_size, combobox, commandpalette, dialog, documenttabs, drawer, dropdown,
+    findbar, menu, messagebar, nav, searchbox, settingscard, switch, tablist, tag, tooltip,
 };
 use fluent_theme::FluentTheme;
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
@@ -129,6 +131,12 @@ fn a_buttons_icon_follows_a_compact_application(cx: &mut TestAppContext) {
         // Another size in the same application is drawn as ever.
         assert_eq!(within(window, "medium", GLYPH).size, square(20.));
         assert_eq!(within(window, "large", GLYPH).size, square(24.));
+        // A loading small button takes the 16px spinner in a compact app.
+        let loading = bounds_of(window, "loading");
+        let spinner = within(window, "loading", button::part::ICON);
+        assert_eq!(loading.size, square(24.));
+        assert_eq!(spinner.size, square(16.));
+        assert_centred(spinner, loading, "loading");
     });
 }
 
@@ -714,15 +722,33 @@ fn icons_beside_text_follow_a_compact_application(cx: &mut TestAppContext) {
             ("i-save", 16.),
             ("n-new", 16.),
             ("hamburger-control", 16.),
+            ("a-save", 16.),
+            ("a-cross", 12.),
             ("r-save", 16.),
             ("r-cross", 12.),
             ("grid-control", 16.),
             ("s-sync", 16.),
-            ("card-control", 16.),
         ] {
             let glyph = within(window, scope, GLYPH);
             assert_eq!(glyph.size, square(edge), "{scope}");
         }
+        // In a SettingsCard the 12px drawing sits centred in its 16px slot.
+        let card_slot = within(window, "card-control", settingscard::part::ICON);
+        let card_svg = window
+            .within("card-control")
+            .within(settingscard::part::ICON)
+            .find("svg")
+            .bounds();
+        assert_eq!(card_slot.size, square(16.));
+        assert_eq!(card_svg.size, square(12.));
+        assert_centred(card_svg, card_slot, "card-control");
+        // An Accordion header's chevron is also 16px in a compact app.
+        assert_eq!(
+            within(window, "a-save", accordion::part::EXPAND_ICON)
+                .size
+                .height,
+            px(16.)
+        );
         // In a nav an icon keeps the middle of the square its label is after.
         for (id, edge) in [("n-save", 16.), ("n-cross", 12.), ("n-files", 16.)] {
             let slot = within(window, id, nav::part::ICON);
@@ -887,5 +913,337 @@ fn a_menu_of_its_own_size_keeps_its_icons(cx: &mut TestAppContext) {
             within(window, "item", fluent_components::menu::part::ICON).size,
             square(20.)
         );
+        assert_eq!(
+            window
+                .within("item")
+                .within(menu::part::ICON)
+                .find(GLYPH)
+                .bounds()
+                .size,
+            square(20.)
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn two_small_icons_in_a_button_or_menu_item_stay_centred(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let window = mount(cx, SMALL_WINDOW, |_, _| {
+            vec![
+                Button::new("pair")
+                    .subtle()
+                    .icon(IconName::Dismiss12)
+                    .selected_icon(IconName::Dismiss12)
+                    .accessibility_label("Close")
+                    .into_any_element(),
+                MenuList::new()
+                    .has_icons(true)
+                    .entry(
+                        MenuItem::new("m-pair", "Close")
+                            .icon(IconName::Dismiss12)
+                            .hover_icon(IconName::Dismiss12),
+                    )
+                    .entry(MenuItem::new("m-save", "Save").icon(IconName::Save))
+                    .into_any_element(),
+            ]
+        });
+        cx.update(|cx| LayoutDirection::set_global(direction, cx));
+        set_density(cx, window, FluentSize::Small);
+        on(cx, window, |window, _| {
+            let case = format!("{direction:?}");
+            let slot = within(window, "pair", button::part::ICON);
+            let rest = within(window, "pair", button::part::ICON_AT_REST);
+            let pointer = within(window, "pair", button::part::ICON_UNDER_POINTER);
+            assert_eq!(slot.size, square(16.), "{case}");
+            assert_eq!(rest.size, square(12.), "{case}");
+            assert_eq!(pointer.size, square(12.), "{case}");
+            assert_centred(rest, slot, &format!("button rest {case}"));
+            assert_centred(pointer, slot, &format!("button pointer {case}"));
+
+            let m_slot = within(window, "m-pair", menu::part::ICON);
+            let m_rest = window
+                .within("m-pair")
+                .within(menu::part::ICON)
+                .find(GLYPH)
+                .bounds();
+            let m_filled = window
+                .within("m-pair")
+                .within(menu::part::ICON)
+                .find("glyph-filled")
+                .bounds();
+            assert_eq!(m_slot.size, square(16.), "{case}");
+            assert_eq!(m_rest.size, square(12.), "{case}");
+            assert_eq!(m_filled.size, square(12.), "{case}");
+            assert_centred(m_rest, m_slot, &format!("menu rest {case}"));
+            assert_centred(m_filled, m_slot, &format!("menu filled {case}"));
+            assert_eq!(
+                window
+                    .within("m-save")
+                    .within(menu::part::ICON)
+                    .find(GLYPH)
+                    .bounds()
+                    .size,
+                square(16.),
+                "{case}"
+            );
+            // Labels stay aligned in LTR and RTL alike.
+            let a = within(window, "m-pair", menu::part::CONTENT);
+            let b = within(window, "m-save", menu::part::CONTENT);
+            if direction == LayoutDirection::Rtl {
+                assert_eq!(a.right(), b.right(), "{case}");
+            } else {
+                assert_eq!(a.left(), b.left(), "{case}");
+            }
+        });
+        cx.update(|cx| {
+            LayoutDirection::set_global(LayoutDirection::Ltr, cx);
+            change_control_size(FluentSize::Medium, cx);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn nav_row_button_keeps_its_icon_centre_in_a_compact_app(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let window = mount(cx, SMALL_WINDOW, |_, _| {
+            vec![boxed(
+                "nav",
+                Nav::new("nav-control")
+                    .small()
+                    .selected_value("row")
+                    .entry(
+                        NavItem::new("row", "Same")
+                            .icon(IconName::Save)
+                            .action(NavRowAction::new("act", "New").icon(IconName::Add)),
+                    )
+                    .w(px(240.)),
+            )]
+        });
+        cx.update(|cx| LayoutDirection::set_global(direction, cx));
+        settle(cx, window);
+        let normal = on(cx, window, |window, _| within(window, "act", GLYPH));
+        assert_eq!(normal.size, square(20.));
+
+        set_density(cx, window, FluentSize::Small);
+        on(cx, window, |window, _| {
+            let compact = within(window, "act", GLYPH);
+            assert_eq!(compact.size, square(16.), "{direction:?}");
+            assert!(
+                (compact.center().x - normal.center().x).abs() < px(0.01)
+                    && (compact.center().y - normal.center().y).abs() < px(0.01),
+                "{direction:?}: row button icon shifted from {:?} to {:?}",
+                normal.center(),
+                compact.center()
+            );
+        });
+        cx.update(|cx| {
+            LayoutDirection::set_global(LayoutDirection::Ltr, cx);
+            change_control_size(FluentSize::Medium, cx);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn changing_size_updates_open_dialog_drawer_menu_and_tooltip(cx: &mut TestAppContext) {
+    let window = mount(cx, TALL_WINDOW, |window, cx| {
+        let dialog_handle = window
+            .use_keyed_state("d-handle", cx, |_, _| DialogHandle::new(true))
+            .read(cx)
+            .clone();
+        vec![
+            Tooltip::new("tip", "Save")
+                .visible(true)
+                .trigger(
+                    Button::new("tip-btn")
+                        .icon(IconName::Save)
+                        .accessibility_label("Save"),
+                )
+                .into_any_element(),
+            Menu::new("open-menu")
+                .open(true)
+                .trigger(
+                    Button::new("menu-trigger")
+                        .icon(IconName::Save)
+                        .accessibility_label("Menu"),
+                )
+                .entry(MenuItem::new("open-cross", "Close").icon(IconName::Dismiss12))
+                .into_any_element(),
+            Drawer::new("open-drawer")
+                .with_modal_type(DrawerModalType::NonModal)
+                .open(true)
+                .title("Details")
+                .closable(true)
+                .into_any_element(),
+            Dialog::new("open-dialog", &dialog_handle)
+                .non_modal()
+                .title("Rename")
+                .closable(true)
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    // At Medium everything starts at normal sizes.
+    on(cx, window, |window, _| {
+        assert_eq!(bounds_of(window, "tip-btn").size, square(32.));
+        assert_eq!(within(window, "tip-btn", GLYPH).size, square(20.));
+        assert_eq!(
+            window
+                .within("open-cross")
+                .within(menu::part::ICON)
+                .find(GLYPH)
+                .bounds()
+                .size,
+            square(20.)
+        );
+        assert_eq!(bounds_of(window, dialog::part::CLOSE).size, square(32.));
+        assert_eq!(bounds_of(window, drawer::part::CLOSE).size, square(32.));
+        assert!(bounds_of(window, tooltip::part::SURFACE).size.width > px(0.));
+    });
+
+    // Switch live to Small while all four overlays are open.
+    set_density(cx, window, FluentSize::Small);
+    on(cx, window, |window, _| {
+        assert_eq!(bounds_of(window, "tip-btn").size, square(24.));
+        assert_eq!(within(window, "tip-btn", GLYPH).size, square(16.));
+        assert_eq!(
+            window
+                .within("open-cross")
+                .within(menu::part::ICON)
+                .find(GLYPH)
+                .bounds()
+                .size,
+            square(12.)
+        );
+        assert_eq!(bounds_of(window, dialog::part::CLOSE).size, square(24.));
+        assert_eq!(
+            window.within(dialog::part::CLOSE).find(GLYPH).bounds().size,
+            square(12.)
+        );
+        assert_eq!(bounds_of(window, drawer::part::CLOSE).size, square(24.));
+        assert_eq!(
+            window.within(drawer::part::CLOSE).find(GLYPH).bounds().size,
+            square(12.)
+        );
+        assert!(bounds_of(window, tooltip::part::SURFACE).size.width > px(0.));
+    });
+
+    // Switch back to Medium live.
+    set_density(cx, window, FluentSize::Medium);
+    on(cx, window, |window, _| {
+        assert_eq!(bounds_of(window, "tip-btn").size, square(32.));
+        assert_eq!(within(window, "tip-btn", GLYPH).size, square(20.));
+        assert_eq!(
+            window
+                .within("open-cross")
+                .within(menu::part::ICON)
+                .find(GLYPH)
+                .bounds()
+                .size,
+            square(20.)
+        );
+        assert_eq!(bounds_of(window, dialog::part::CLOSE).size, square(32.));
+        assert_eq!(bounds_of(window, drawer::part::CLOSE).size, square(32.));
+    });
+}
+
+#[gpui_kit::test]
+fn document_tabs_command_palette_and_fractional_scales_follow_compact_rules(
+    cx: &mut TestAppContext,
+) {
+    let window = mount(cx, TALL_WINDOW, |window, cx| {
+        let tabs = window
+            .use_keyed_state("dt-state", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let palette = window
+            .use_keyed_state("cp-state", cx, |window, cx| {
+                let state = cx.new(|cx| CommandPaletteState::new(window, cx));
+                state.update(cx, |s, cx| s.open(window, cx));
+                state
+            })
+            .read(cx)
+            .clone();
+        vec![
+            DocumentTabs::new("dt", &tabs)
+                .tabs(vec![
+                    DocumentTab::new("t1", "Notes").icon(IconName::Save),
+                    DocumentTab::new("t2", "Cross").icon(IconName::Dismiss12),
+                ])
+                .w(px(400.))
+                .into_any_element(),
+            Switch::new("sw").label("Sync").into_any_element(),
+            CommandPalette::new("cp", &palette).into_any_element(),
+        ]
+    });
+
+    for text_scale in [1., 1.25, 1.5, 2.] {
+        cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx));
+        set_density(cx, window, FluentSize::Small);
+        on(cx, window, |window, _| {
+            let case = format!("scale {text_scale}");
+            let t1_glyph = window
+                .within(documenttabs::part::tab("t1"))
+                .find(GLYPH)
+                .bounds();
+            let t2_glyph = window
+                .within(documenttabs::part::tab("t2"))
+                .find(GLYPH)
+                .bounds();
+            assert_eq!(t1_glyph.size, square(16.), "{case}");
+            assert_eq!(t2_glyph.size, square(12.), "{case}");
+            assert_eq!(
+                within(window, commandpalette::part::QUERY, GLYPH).size,
+                square(16.),
+                "{case}"
+            );
+            let sw = bounds_of(window, "sw");
+            let track = within(window, "sw", switch::part::INDICATOR);
+            let label = within(window, "sw", switch::part::LABEL);
+            assert_eq!(
+                sw.size.height,
+                px(24.).max(px((16. * text_scale).round())),
+                "{case}"
+            );
+            assert!(
+                (track.center().y - sw.center().y).abs() < px(0.5)
+                    && (track.center().y - label.center().y).abs() < px(0.5),
+                "{case}: track {:?}, label {:?}, switch {:?}",
+                track.center(),
+                label.center(),
+                sw.center()
+            );
+        });
+    }
+    cx.update(|cx| {
+        FluentTheme::update(|theme| theme.set_text_scale(1.), cx);
+        change_control_size(FluentSize::Medium, cx);
+    });
+}
+
+#[gpui_kit::test]
+fn breadcrumb_overflow_menu_preserves_bundled_smaller_icons(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Breadcrumb::new("bc")
+                .max_displayed_items(1)
+                .item(BreadcrumbItem::new("one", "One").icon(IconName::Dismiss12))
+                .item(BreadcrumbItem::new("two", "Two").icon(IconName::Dismiss12))
+                .item(BreadcrumbItem::new("three", "Three"))
+                .into_any_element(),
+        ]
+    });
+    set_density(cx, window, FluentSize::Small);
+    on(cx, window, |window, cx| {
+        window.click(breadcrumb::part::OVERFLOW, cx);
+    });
+    settle(cx, window);
+    on(cx, window, |window, _| {
+        let icon = window
+            .within("two")
+            .within(menu::part::ICON)
+            .find(GLYPH)
+            .bounds();
+        assert_eq!(icon.size, square(12.));
     });
 }
