@@ -575,6 +575,49 @@ pub fn statuses_in_last_frame(window: &Window) -> Vec<(String, String, Value)> {
         .collect()
 }
 
+/// The nodes message bars and toasts are announced from, after an ordinary
+/// draw: each one's AccessKit id and what is said of it, in order of its text.
+pub fn announcements(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<(String, Value)> {
+    let activated = on(cx, handle, |window, _| {
+        window.debug_a11y_tree_json().is_some()
+    });
+    if !activated {
+        gpui_kit::VisualTestContext::from_window(handle, cx).simulate_accessibility_activation();
+    }
+    let json = on(cx, handle, |window, cx| {
+        window.draw(cx).clear(cx);
+        window
+            .debug_a11y_tree_json()
+            .expect("a tree was sent to assistive technology")
+    });
+    let tree: Value = serde_json::from_str(&json).expect("the tree is JSON");
+    let mut found: Vec<(String, Value)> = tree["nodes"]
+        .as_object()
+        .expect("the tree has nodes")
+        .values()
+        .filter(|node| {
+            node["element_id"]
+                .as_str()
+                .is_some_and(|id| id.contains("fluent-announcement"))
+        })
+        .map(|node| {
+            let id = node["accesskit_id"].as_str().unwrap_or_default();
+            (id.to_string(), node["aria"].clone())
+        })
+        .collect();
+    found.sort_by_key(|(_, aria)| aria["label"].as_str().map(str::to_owned));
+    found
+}
+
+/// Checks that `node` is announced as `role` and says `text`, in the label
+/// Windows and Linux read out and in the value macOS does.
+#[track_caller]
+pub fn assert_announcement((_, aria): &(String, Value), role: &str, text: &str) {
+    assert_eq!(aria["role"], role, "{aria}");
+    assert_eq!(aria["label"], text, "{aria}");
+    assert_eq!(aria["value"], text, "{aria}");
+}
+
 /// Every `Role::Status` node in the tree sent to assistive technology after an
 /// ordinary draw (no forced `window.refresh()`).
 ///

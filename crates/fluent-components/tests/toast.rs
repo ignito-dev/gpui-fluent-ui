@@ -8,10 +8,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use common::{MARGIN, SMALL_WINDOW, bounds_of, mount, on};
+use common::{MARGIN, SMALL_WINDOW, announcements, assert_announcement, bounds_of, mount, on};
 use fluent_components::toast::part;
 use fluent_components::{
-    Toast, ToastId, ToastIntent, ToastPlacement, Toaster, ToasterState, dispatch_toast,
+    Toast, ToastId, ToastIntent, ToastPlacement, ToastPoliteness, Toaster, ToasterState,
+    dispatch_toast,
 };
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
@@ -461,6 +462,61 @@ fn delete_dismisses_the_focused_toast_and_escape_dismisses_all(cx: &mut TestAppC
     on(cx, window, |window, cx| window.press("escape", cx));
     draw(cx, window);
     assert!(titles(cx, &toaster).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_toast_is_announced_once_with_its_title_and_its_body(cx: &mut TestAppContext) {
+    let (window, toaster) = mount_toaster(cx, ToasterState::new);
+    assert!(announcements(cx, window).is_empty());
+    dispatch(cx, window, &toaster, Toast::new("Copied").persistent());
+    // From its first frame, while it is still coming in.
+    let entering = announcements(cx, window);
+    assert_eq!(entering.len(), 1);
+    assert_announcement(&entering[0], "Status", "Copied");
+    pass(cx, window, ENTERED);
+    draw(cx, window);
+    assert_eq!(announcements(cx, window), entering);
+
+    let error = dispatch(
+        cx,
+        window,
+        &toaster,
+        Toast::new("Error")
+            .body("It did not save.")
+            .with_intent(ToastIntent::Error)
+            .dismissible(true)
+            .persistent(),
+    );
+    pass(cx, window, ENTERED);
+    let both = announcements(cx, window);
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0], entering[0]);
+    assert_announcement(&both[1], "Alert", "Error It did not save.");
+
+    // The one left is not announced again when the other goes.
+    toaster.update(cx, |toaster, cx| toaster.dismiss(&error, cx));
+    pass(cx, window, ENTERED);
+    draw(cx, window);
+    assert_eq!(announcements(cx, window), entering);
+}
+
+#[gpui_kit::test]
+fn a_toast_on_its_own_is_announced_as_it_is_asked_to_be(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Toast::new("First").with_id("first").into_any_element(),
+            Toast::new("Second")
+                .with_id("second")
+                .body("With a body.")
+                .with_politeness(ToastPoliteness::Assertive)
+                .into_any_element(),
+        ]
+    });
+    let found = announcements(cx, window);
+    assert_eq!(found.len(), 2);
+    assert_announcement(&found[0], "Status", "First");
+    assert_announcement(&found[1], "Alert", "Second With a body.");
+    assert_eq!(announcements(cx, window), found);
 }
 
 #[gpui_kit::test]

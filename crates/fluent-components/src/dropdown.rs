@@ -1786,7 +1786,7 @@ impl RenderOnce for Dropdown {
 
 #[cfg(test)]
 mod tests {
-    use crate::live_status::write_polite_status;
+    use crate::live_status::write_live_status;
     use gpui_kit::{Role, SharedString, accesskit};
 
     use super::{ListboxOption, Navigation, OptionDescriptor, format_option_announcement};
@@ -1794,19 +1794,23 @@ mod tests {
     #[test]
     fn polite_status_sets_live_label_and_value_and_omits_them_when_empty() {
         let mut active = accesskit::Node::new(Role::Status);
-        write_polite_status(&mut active, Some("Ana Lopez, 1 of 6"));
+        write_live_status(
+            &mut active,
+            accesskit::Live::Polite,
+            Some("Ana Lopez, 1 of 6"),
+        );
         assert_eq!(active.live(), Some(accesskit::Live::Polite));
         assert_eq!(active.label(), Some("Ana Lopez, 1 of 6"));
         assert_eq!(active.value(), Some("Ana Lopez, 1 of 6"));
 
         let mut silent = accesskit::Node::new(Role::Status);
-        write_polite_status(&mut silent, None);
+        write_live_status(&mut silent, accesskit::Live::Polite, None);
         assert_eq!(silent.live(), None);
         assert_eq!(silent.label(), None);
         assert_eq!(silent.value(), None);
 
         let mut blank = accesskit::Node::new(Role::Status);
-        write_polite_status(&mut blank, Some(""));
+        write_live_status(&mut blank, accesskit::Live::Polite, Some(""));
         assert_eq!(blank.live(), None);
         assert_eq!(blank.label(), None);
         assert_eq!(blank.value(), None);

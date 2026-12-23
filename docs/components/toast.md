@@ -146,7 +146,9 @@ once.
 ## Keyboard and accessibility
 
 A toast is `Role::Status` when it is polite and `Role::Alert` when it is
-assertive, named by its title and described by its body. In a toaster, each
+assertive, named by its title and described by its body. A screen reader
+announces the title and then the body when the toast appears, and again only
+when that text changes. In a toaster, each
 toast is a tab stop, the oldest first; focus in one pauses every timer. The
 dismiss link is `Role::Link`, named by its text or by `dismiss_label`, and is
 the first stop inside its toast, before the footer's links. What `media` and

@@ -41,12 +41,12 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Global, Hsla,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Task, WeakEntity,
-    Window, WindowId, actions, div, prelude::FluentBuilder as _, px,
+    Window, WindowId, accesskit, actions, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::link::LinkBackgroundAppearance;
-use crate::messagebar::{StatusGlyph, status_glyph};
+use crate::messagebar::{ANNOUNCEMENT, StatusGlyph, announced_text, status_glyph};
 use crate::{Link, Text, TextRole};
 
 actions!(
@@ -585,6 +585,22 @@ impl From<ToastIntent> for StatusGlyph {
 
 impl RenderOnce for Toast {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // In a toaster this is below its container's id.
+        let announcement = crate::live_status::announcement(
+            ElementId::from((
+                self.id
+                    .as_ref()
+                    .map_or(ElementId::from(SURFACE), part::container),
+                ANNOUNCEMENT,
+            )),
+            match self.politeness() {
+                ToastPoliteness::Polite => accesskit::Live::Polite,
+                ToastPoliteness::Assertive => accesskit::Live::Assertive,
+            },
+            announced_text(&self.title, self.body.as_ref()),
+            window,
+            cx,
+        );
         let rtl = LayoutDirection::global(cx).is_rtl();
         let colors = Colors::new(self.appearance, self.intent, cx.fluent());
         let in_toaster = self.dismiss_in_toaster.is_some();
@@ -844,6 +860,7 @@ impl RenderOnce for Toast {
             .children(body)
             .children(subtitle)
             .children(footer)
+            .child(announcement)
             .refine_style(&self.style)
             .test_support()
     }

@@ -6,17 +6,20 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use common::{SMALL_WINDOW, bounds_of, mount, on, painted_boxes};
+use common::{
+    SMALL_WINDOW, activate, announcements, assert_announcement, bounds_of, mount, on, painted_boxes,
+};
 use fluent_components::messagebar::part;
 use fluent_components::{
-    Button, Link, MessageBar, MessageBarGroup, MessageBarGroupAnimation, MessageBarGroupState,
-    MessageBarIntent, MessageBarLayout, Sizable as _, link,
+    Button, Dialog, DialogHandle, Link, MessageBar, MessageBarGroup, MessageBarGroupAnimation,
+    MessageBarGroupState, MessageBarIntent, MessageBarLayout, Sizable as _, link,
 };
 use gpui_kit::base::LayoutDirection;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement as _, Pixels, Role,
-    Styled as _, TestAppContext, Window, px,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
+    Pixels, Render, Role, StyleRefinement, Styled as _, TestAppContext, VisualTestContext, Window,
+    div, px,
 };
 
 const BAR: &str = "bar";
@@ -172,6 +175,222 @@ fn info_is_a_status_and_the_other_intents_are_alerts(cx: &mut TestAppContext) {
         let found = on(cx, window, |window, _| window.find(BAR).role());
         assert_eq!(found, Some(role), "{intent:?}");
     }
+}
+
+/// A view of its own that shows one bar, or none.
+struct Report {
+    body: Option<&'static str>,
+    renders: usize,
+}
+
+impl Report {
+    fn new() -> Self {
+        Self {
+            body: Some("The disk is full."),
+            renders: 0,
+        }
+    }
+}
+
+impl Render for Report {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        div().children(self.body.map(|body| {
+            MessageBar::new(BAR, body)
+                .title("Not saved")
+                .with_intent(MessageBarIntent::Error)
+                .link(Link::new(LINK, "Details"))
+                .action(Button::new(ACTION).label("Try again"))
+                .on_dismiss(|_, _, _| {})
+        }))
+    }
+}
+
+fn change(cx: &mut TestAppContext, report: &Entity<Report>, f: impl FnOnce(&mut Report)) {
+    report.update(cx, |report, cx| {
+        f(report);
+        cx.notify();
+    });
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_with_its_title_and_its_body(cx: &mut TestAppContext) {
+    for (intent, role) in [
+        (MessageBarIntent::Info, "Status"),
+        (MessageBarIntent::Success, "Alert"),
+        (MessageBarIntent::Warning, "Alert"),
+        (MessageBarIntent::Error, "Alert"),
+    ] {
+        for layout in [
+            MessageBarLayout::Singleline,
+            MessageBarLayout::Multiline,
+            MessageBarLayout::Auto,
+        ] {
+            let (window, _) = mount_bar(cx, wide(), layout, move |bar| bar.with_intent(intent));
+            let before = on(cx, window, |window, _| bounds_of(window, BAR));
+            let found = announcements(cx, window);
+            // Not its link or its buttons, which a live bar would announce.
+            assert_eq!(found.len(), 1, "{intent:?}: {found:?}");
+            assert_announcement(&found[0], role, "Sync update Review the latest changes.");
+            // It takes no room, and the bar is what it was.
+            assert_eq!(
+                on(cx, window, |window, _| bounds_of(window, BAR)),
+                before,
+                "{intent:?}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_bar_says_its_body_once(cx: &mut TestAppContext) {
+    type Build = fn() -> MessageBar;
+    let bars: [(Build, &str); 4] = [
+        (|| MessageBar::new(BAR, "Offline."), "Offline."),
+        (
+            || MessageBar::new(BAR, "Offline.").accessibility_label("Network"),
+            "Network Offline.",
+        ),
+        (
+            || {
+                MessageBar::new(BAR, "Offline.")
+                    .title("Sync")
+                    .accessibility_label("Network")
+            },
+            "Network Offline.",
+        ),
+        (
+            || MessageBar::new(BAR, "Offline.").accessibility_label("Network: Offline."),
+            "Network: Offline.",
+        ),
+    ];
+    for (bar, text) in bars {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| vec![bar().into_any_element()]);
+        let found = announcements(cx, window);
+        assert_eq!(found.len(), 1);
+        assert_announcement(&found[0], "Status", text);
+    }
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_when_it_appears_and_when_its_text_changes(cx: &mut TestAppContext) {
+    let report = cx.new(|_| Report::new());
+    change(cx, &report, |report| report.body = None);
+    let window = mount(cx, SMALL_WINDOW, {
+        let report = report.clone();
+        move |_, _| vec![report.clone().into_any_element()]
+    });
+    assert!(announcements(cx, window).is_empty());
+
+    change(cx, &report, |report| {
+        report.body = Some("The disk is full.")
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Alert", "Not saved The disk is full.");
+
+    // Drawn again without a change, the node is the same one and says the
+    // same, which no platform announces.
+    change(cx, &report, |_| {});
+    assert_eq!(announcements(cx, window), first);
+
+    change(cx, &report, |report| {
+        report.body = Some("The disk is gone.")
+    });
+    let changed = announcements(cx, window);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].0, first[0].0);
+    assert_announcement(&changed[0], "Alert", "Not saved The disk is gone.");
+
+    change(cx, &report, |report| report.body = None);
+    assert!(announcements(cx, window).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_bar_in_a_cached_view_is_not_announced_again(cx: &mut TestAppContext) {
+    let report = cx.new(|_| Report::new());
+    let window = mount(cx, SMALL_WINDOW, {
+        let report = report.clone();
+        move |_, _| {
+            vec![
+                report
+                    .clone()
+                    .cached(StyleRefinement::default().size_full())
+                    .into_any_element(),
+            ]
+        }
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    let renders = report.read_with(cx, |report, _| report.renders);
+    // A frame that reuses the view keeps the node, so that the next one that
+    // draws the view does not bring it back as new.
+    assert_eq!(announcements(cx, window), first);
+    assert_eq!(report.read_with(cx, |report, _| report.renders), renders);
+    change(cx, &report, |_| {});
+    assert_eq!(announcements(cx, window), first);
+    assert!(report.read_with(cx, |report, _| report.renders) > renders);
+}
+
+#[gpui_kit::test]
+fn a_bar_is_not_announced_again_after_a_dialog_or_another_window(cx: &mut TestAppContext) {
+    let dialog = DialogHandle::new(false);
+    let report = cx.new(|_| Report::new());
+    let window = mount(cx, SMALL_WINDOW, {
+        let (report, dialog) = (report.clone(), dialog.clone());
+        move |_, _| {
+            vec![
+                report.clone().into_any_element(),
+                Dialog::new("confirm", &dialog)
+                    .title("Save?")
+                    .into_any_element(),
+            ]
+        }
+    });
+    activate(cx, window);
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+
+    on(cx, window, |window, cx| dialog.open(window, cx));
+    assert_eq!(announcements(cx, window), first);
+    on(cx, window, |window, cx| dialog.close(window, cx));
+    cx.run_until_parked();
+    assert_eq!(announcements(cx, window), first);
+
+    VisualTestContext::from_window(window, cx).deactivate_window();
+    assert_eq!(announcements(cx, window), first);
+    activate(cx, window);
+    assert_eq!(announcements(cx, window), first);
+}
+
+#[gpui_kit::test]
+fn two_bars_are_announced_apart(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            MessageBar::new("first", "Offline.").into_any_element(),
+            MessageBar::new("second", "Paused.")
+                .with_intent(MessageBarIntent::Warning)
+                .into_any_element(),
+        ]
+    });
+    let found = announcements(cx, window);
+    assert_eq!(found.len(), 2);
+    assert_announcement(&found[0], "Status", "Offline.");
+    assert_announcement(&found[1], "Alert", "Paused.");
+    assert_ne!(found[0].0, found[1].0);
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_without_fluents_root(cx: &mut TestAppContext) {
+    cx.update(fluent_components::init);
+    let window = cx.open_window(SMALL_WINDOW, |_, _| Report::new());
+    let report = window.root(cx).unwrap();
+    let window = window.into();
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Alert", "Not saved The disk is full.");
+    change(cx, &report, |_| {});
+    assert_eq!(announcements(cx, window), first);
 }
 
 #[gpui_kit::test]
@@ -650,4 +869,27 @@ fn default_dismiss_label_tracks_application_language(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert_eq!(window.find(part::DISMISS).label(), Some("Dismiss"));
     });
+}
+
+#[gpui_kit::test]
+fn a_bar_pushed_into_a_group_is_announced_and_the_others_are_not(cx: &mut TestAppContext) {
+    let (window, group) = mount_group(cx, false, |cx| {
+        MessageBarGroupState::new(cx).with_bar("first", |_, _| MessageBar::new("first", "Offline."))
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    group.update(cx, |group, cx| {
+        group.push(
+            "second",
+            |_, _| MessageBar::new("second", "Paused.").title("Sync"),
+            cx,
+        )
+    });
+    let both = announcements(cx, window);
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0], first[0]);
+    assert_announcement(&both[1], "Status", "Sync Paused.");
+    // Nor is either of them while the new one comes in.
+    pass(cx, window, Duration::from_millis(500));
+    assert_eq!(announcements(cx, window), both);
 }

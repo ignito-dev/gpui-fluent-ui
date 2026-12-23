@@ -184,8 +184,8 @@ component sets it itself with the setters above.
 | Popover | `Role::Dialog` on the surface | Trigger: `Button::expanded` through `Selectable::open`, handling `AccessibleAction::Expand` and `Collapse` (scoped to the rendered trigger). Give the surface a name. | Base `Popover`, plus you |
 | TabList | `Role::TabList`, `Role::Tab` | `aria_selected`, 0-based `aria_position_in_set` on each tab, container `aria_size_of_set` on `TabList` (via Base's `Tab::set_position`), orientation, disabled. An overflowing list's "more" tab is a `Role::Tab` too, last in the set, named by `overflow_label` ("5 more tabs"), says `aria_expanded`, and handles `AccessibleAction::Expand` and `Collapse`; its menu is a `Menu` whose `Role::MenuItem`s are the hidden tabs. A hidden tab has no node, and the set is the tabs shown and the "more" tab. | Base `Tabs`, `Tab`, plus you |
 | TeachingPopover | `Role::Dialog` on the surface (Base's), holding a `Role::Group` named by the title; the dots a `Role::TabList` of `Role::Tab`s | Trigger: `Button::expanded` through `Selectable::open`, handling `AccessibleAction::Expand` and `Collapse` (scoped to the rendered trigger). The group is named by `accessibility_label`, or the title, or the first page's. The dismiss button is named "Dismiss"; a footer button by its label, which is drawn presentational. Each dot says `aria_selected` and its 0-based `aria_position_in_set`, with `aria_size_of_set` on the `TabList`, and is named "Page n". The glyph and the media are decoration. | Base `Popover` and `Tabs`, plus you |
-| MessageBarGroup | none: the group adds no node | Each bar is announced as it is alone (`Role::Status` for info, `Role::Alert` for the other intents). A dismissed bar keeps its node while it fades out, then has none. | You |
-| Toast | `Role::Status` when polite, `Role::Alert` when assertive (by intent unless `with_politeness` says), on the toast or, in a toaster, on its container, which is a tab stop | Named by its title and described by its body's text; the subtitle is a label inside it. The dismiss link is a Base `Link` (`Role::Link`), named by its text or `dismiss_label`, and the toast's first stop. What `media` and `body_child` build announces itself as it would anywhere: a `Spinner` as a progress indicator, a `ProgressBar` with its value. | You |
+| MessageBarGroup | none: the group adds no node | Each bar is announced as it is alone (`Role::Status` for info, `Role::Alert` for the other intents). A dismissed bar keeps its node while it fades out, then has none. The text, its name and then its body, is announced from a live node of its own with the same role. | You |
+| Toast | `Role::Status` when polite, `Role::Alert` when assertive (by intent unless `with_politeness` says), on the toast or, in a toaster, on its container, which is a tab stop | Named by its title and described by its body's text, and announced with both from a live node of its own with the same role; the subtitle is a label inside it. The dismiss link is a Base `Link` (`Role::Link`), named by its text or `dismiss_label`, and the toast's first stop. What `media` and `body_child` build announces itself as it would anywhere: a `Spinner` as a progress indicator, a `ProgressBar` with its value. | You |
 | Divider | none | A divider's text is the caller's element: a `Text` is read, a plain string is not (give it an id with `gpui_kit::text!`). Not `Role::Splitter`: a divider resizes nothing. | |
 | Card | none for a plain card; a clickable card is a Base `Button` at the root (`Role::Button`), a selectable one adds `Button::selected` | A plain card's `Text`s are read as text. A clickable card with an `accessibility_label` is that name, and the text in it is not read again; with no label it is named by the text it holds, which AccessKit reads from the labels left in it. | You |
 | Avatar | `Role::Image` | name: the person's name, or the `accessibility_label`. Initials are not read separately. `aria_description` holds the presence in words and "active" or "inactive", as Fluent reads both after the name (`@fluentui/react-avatar` 9.11.11 `useAvatar.js:122-147`): "away, active". An avatar with no name is decoration and has no node. | You |
@@ -367,6 +367,10 @@ committed filtering. `Dropdown` and `Select` have no live-region announcements.
 To add similar announcements to a custom control, use
 [`PoliteStatus`](components/politestatus.md).
 
+`MessageBar` and `Toast` use the same host. Their own nodes are not live: a live
+node's children are live too in AccessKit, so the buttons in them would be
+announced with the text.
+
 **Static text.** This one GPUI can express, with an id: a node needs an id and
 a role, and GPUI's own `Text` element is a `Label` only when it has an id
 (`gpui/elements/text.rs:183`). Fluent `Text` supplies both. A text made from a
@@ -409,10 +413,10 @@ dialog, a drawer, a card, a popover or a page, a toast's subtitle, a Persona's
 other lines, a tree row's description, and a Nav section header, which is a
 heading of level 2 as Fluent's `h2` is.
 
-A string that is not in a `Text` is still not read: `div().child("words")`
-has no id. A MessageBar's and a toast's body reach a screen reader only as
-the alert's description, which UI Automation gives as `FullDescription`
-(`accesskit_windows-0.34.0/src/node.rs:1310`).
+A string that is not in a `Text` is still not read: `div().child("words")` has
+no id. A MessageBar's and a toast's body are read when they are announced, and
+after that are the alert's description, which UI Automation gives as
+`FullDescription` (`accesskit_windows-0.34.0/src/node.rs:1310`).
 
 **Opening something through the platform's API.** GPUI answers Click, Focus
 and Blur by default (`gpui/window.rs:8069-8131`) and nothing for Expand or
