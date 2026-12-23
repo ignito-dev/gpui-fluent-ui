@@ -35,12 +35,12 @@ categories = ["gui"]
 # desktop platform. Pinned exactly because the library re-exports its types.
 # The feature is still called `gpui-pre`, but it now selects the official
 # standalone `gpui` 0.3.0 crates (GPUI Kit #4576).
-gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }
-# GPUI Kit 1.0.0 accepts any 1.x `gpui-base`, and a new minor version can change
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "x11"] }
+# GPUI Kit 1.1.0 accepts any 1.x `gpui-base`, and a new minor version can change
 # behaviour the components rely on. Every library crate that depends on
 # `gpui-kit` also depends on this, so an app gets the version tested here.
 # Move both together.
-gpui-base = { version = "=1.0.0", default-features = false }
+gpui-base = { version = "=1.1.0", default-features = false }
 fluent-tokens = { path = "crates/fluent-tokens", version = "0.2.3-alpha" }
 fluent-theme = { path = "crates/fluent-theme", version = "0.2.3-alpha", default-features = false }
 fluent-assets = { path = "crates/fluent-assets", version = "0.2.3-alpha", default-features = false }
