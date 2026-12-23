@@ -40,6 +40,9 @@ use crate::root::{window_content_insets, window_corner_radii};
 use crate::size::is_compact;
 use crate::{Button, ButtonAppearance, FluentSize, InputState, Sizable as _, Text, TextRole};
 
+/// The key context Base binds Escape and Enter in.
+const KEY_CONTEXT: &str = "Dialog";
+
 /// The element ids of a dialog's parts.
 ///
 /// With `test-support` each part is observed under its id, so a UI test or
@@ -2635,6 +2638,13 @@ impl RenderOnce for Dialog {
                 // Fluent declines Base's action so Enter reaches the focused
                 // control and any application wrappers first; an opt-in
                 // default action runs in the bubble phase below.
+                //
+                // Base also takes an Enter that nothing in the dialog acted
+                // on, and stops it (`gpui-base-1.1.0/src/dialog.rs:100`). It
+                // does so only where it binds the keys itself, so its key
+                // context is off and the element around it has it instead:
+                // Escape still closes the dialog through Base's `Cancel`.
+                .close_on_escape(false)
                 .on_ok(|_, _, cx| {
                     cx.propagate();
                     false
@@ -2684,6 +2694,7 @@ impl RenderOnce for Dialog {
             return div()
                 .absolute()
                 .size_0()
+                .key_context(KEY_CONTEXT)
                 .capture_action(move |action: &Enter, window, cx| {
                     if !action.secondary && !action.shift {
                         push_dialog_enter_scope(open_change_id, &capture_focus, true, window, cx);
@@ -2733,7 +2744,7 @@ impl RenderOnce for Dialog {
             .role(Role::Dialog)
             .when_some(accessible_name, |this, name| this.aria_label(name))
             .track_focus(&focus_handle)
-            .key_context("Dialog")
+            .key_context(KEY_CONTEXT)
             .on_action(move |_: &Cancel, window, cx| {
                 escape_handle.close(window, cx);
             })

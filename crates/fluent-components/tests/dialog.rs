@@ -12672,3 +12672,111 @@ fn a_dialog_that_scrolls_draws_the_fluent_scrollbar(cx: &mut TestAppContext) {
         assert!(common::scrollbar_thumb(window, content, cx).is_some());
     });
 }
+
+/// A dialog whose default button counts its presses in `runs`, with `child`
+/// in it.
+fn dialog_that_counts(
+    id: &'static str,
+    handle: &DialogHandle,
+    runs: &Rc<Cell<usize>>,
+    child: impl gpui_kit::IntoElement,
+) -> Dialog {
+    let runs = runs.clone();
+    Dialog::new(id, handle)
+        .title(id)
+        .child(child)
+        .default_action(
+            Button::new((gpui_kit::ElementId::from(id), "default"))
+                .label("Continue")
+                .on_click(move |_, _, _| runs.set(runs.get() + 1)),
+        )
+}
+
+/// Enter in a field runs the default button of the dialog the field is in,
+/// not that of the dialog under it, which has Enter again once the one over
+/// it is closed.
+#[gpui_kit::test]
+fn enter_runs_the_default_button_of_the_top_dialog_only(cx: &mut TestAppContext) {
+    for inner_modal in [true, false] {
+        let (outer, inner) = (DialogHandle::new(true), DialogHandle::new(true));
+        let (outer_runs, inner_runs) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let fields: Rc<RefCell<Vec<Entity<InputState>>>> = Rc::default();
+        let window = mount(cx, VIEWPORT, {
+            let (outer, inner) = (outer.clone(), inner.clone());
+            let (outer_runs, inner_runs) = (outer_runs.clone(), inner_runs.clone());
+            let fields = fields.clone();
+            move |window, cx| {
+                let mut fields = fields.borrow_mut();
+                while fields.len() < 2 {
+                    fields.push(cx.new(|cx| InputState::new(window, cx)));
+                }
+                let field = Input::new(&fields[1]).id("inner-field");
+                let mut top = dialog_that_counts("inner", &inner, &inner_runs, field);
+                if !inner_modal {
+                    top = top.non_modal();
+                }
+                let content = div()
+                    .child(Input::new(&fields[0]).id("outer-field"))
+                    .child(top);
+                vec![dialog_that_counts("outer", &outer, &outer_runs, content).into_any_element()]
+            }
+        });
+        let press = |field: usize, window: &mut Window, cx: &mut App| {
+            window.render_frame(cx);
+            let focus = fields.borrow()[field].read(cx).focus_handle(cx);
+            focus.focus(window, cx);
+            window.render_frame(cx);
+            assert!(focus.is_focused(window), "focus is in field {field}");
+            window.press("enter", cx);
+        };
+        on(cx, window, |window, cx| press(1, window, cx));
+        assert_eq!(
+            (outer_runs.get(), inner_runs.get()),
+            (0, 1),
+            "the inner dialog is modal: {inner_modal}"
+        );
+
+        on(cx, window, |window, cx| {
+            inner.close(window, cx);
+            press(0, window, cx);
+        });
+        assert_eq!(
+            (outer_runs.get(), inner_runs.get()),
+            (1, 1),
+            "the inner dialog was modal: {inner_modal}"
+        );
+    }
+}
+
+/// A link that does something is what Enter presses while it has focus, and
+/// the default button is not pressed as well.
+#[gpui_kit::test]
+fn enter_on_a_link_follows_it_and_does_not_run_the_default_button(cx: &mut TestAppContext) {
+    let dialog = DialogHandle::new(true);
+    let (runs, follows) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let focus: Rc<RefCell<Option<FocusHandle>>> = Rc::default();
+    let window = mount(cx, VIEWPORT, {
+        let (dialog, runs, follows) = (dialog.clone(), runs.clone(), follows.clone());
+        let focus = focus.clone();
+        move |_, cx| {
+            let handle = focus
+                .borrow_mut()
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            let follows = follows.clone();
+            let link = Link::new("link", "Read more")
+                .track_focus(&handle)
+                .on_click(move |_, _, _| follows.set(follows.get() + 1));
+            vec![dialog_that_counts("dialog", &dialog, &runs, link).into_any_element()]
+        }
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let handle = focus.borrow().clone().expect("the link is drawn");
+        handle.focus(window, cx);
+        window.render_frame(cx);
+        assert!(handle.is_focused(window));
+        window.press("enter", cx);
+    });
+    assert_eq!((follows.get(), runs.get()), (1, 0));
+}
