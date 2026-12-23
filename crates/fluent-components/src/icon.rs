@@ -139,10 +139,9 @@ pub enum IconPosition {
     After,
 }
 
-/// An icon glyph: a bundled [`IconName`](fluent_assets::IconName), with the
-/// opt-in `all-icons` feature any `FluentIcon` of the full set (see
-/// [`IconAsset`]), or an application-supplied SVG path via
-/// [`Icon::from_path`].
+/// An icon glyph: a bundled [`IconName`], with the opt-in `all-icons` feature
+/// any `FluentIcon` of the full set (see [`IconAsset`]), or an
+/// application-supplied SVG path via [`Icon::from_path`].
 ///
 /// The glyph is a square whose edge comes from its size tier, painted in the
 /// theme's primary foreground unless a colour is set. Inside a control, set the
@@ -187,9 +186,8 @@ impl Icon {
     /// An icon loaded from an application-supplied SVG asset `path`, at the
     /// medium tier's size.
     ///
-    /// Use this for custom application icons not bundled in
-    /// [`IconName`](fluent_assets::IconName) or `FluentIcon` (with the opt-in
-    /// `all-icons` feature). The application's [`gpui_kit::AssetSource`] must
+    /// Use this for custom application icons not bundled in [`IconName`] or
+    /// `FluentIcon` (with the opt-in `all-icons` feature). The application's [`gpui_kit::AssetSource`] must
     /// serve `path` — for example, by implementing a composite `AssetSource`
     /// that serves your own SVGs and delegates fallback lookups to
     /// `gpui_fluent_ui::assets::Assets`.
