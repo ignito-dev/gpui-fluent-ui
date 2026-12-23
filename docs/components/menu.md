@@ -161,7 +161,34 @@ A supplied trigger stays independent of its `Menu`'s size.
   a larger menu tier).
 
 At both sizes, ungrouped rows are separated by Fluent's 2px gap (`spacingHorizontalXXS`),
-which belongs to no row.
+which belongs to no row. `MenuList::with_row_gap(Pixels)` sets another one, and
+`row_gap() -> Option<Pixels>` reads it back. With zero the rows touch, so a
+small menu has a row every 24px and a medium one every 32px, and no strip
+between two rows misses the pointer:
+
+```rust
+use gpui_fluent_ui::{
+    component::{MenuItem, MenuList, Sizable as _},
+    *,
+};
+
+fn dense_list() -> MenuList {
+    MenuList::new()
+        .small()
+        .with_row_gap(px(0.))
+        .entry(MenuItem::new("undo", "Undo"))
+        .entry(MenuItem::new("redo", "Redo"))
+}
+```
+
+- Submenus have the same gap unless they set their own. A negative gap counts as
+  zero.
+- The gap is between the entries of a list. A divider keeps its own margin, so
+  with no gap a small one has 2px above and below it instead of 4px. The rows of
+  a `MenuGroup` touch at any gap.
+- The focus ring is drawn over the rows it touches.
+- Menus the library makes, such as the all-tabs menu of `DocumentTabs` and the
+  overflow menu of `TabList`, keep the 2px.
 
 ## Width
 

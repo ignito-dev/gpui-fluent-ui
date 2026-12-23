@@ -2022,6 +2022,405 @@ mod maximum_width {
     }
 }
 
+mod row_gap {
+    use super::*;
+    use fluent_components::ContextMenu;
+    use fluent_theme::{FluentAppearance, FluentTheme};
+    use gpui_kit::base::LayoutDirection;
+    use gpui_kit::{AnyElement, Bounds, Pixels, ScrollDelta, size};
+
+    const TIERS: [(FluentSize, f32); 2] = [(FluentSize::Small, 24.), (FluentSize::Medium, 32.)];
+
+    /// Two commands, a divider, a group with a header, and one more command.
+    fn mixed(log: &Log) -> MenuList {
+        MenuList::new()
+            .entry(item(log, "first", "First"))
+            .entry(item(log, "second", "Second"))
+            .entry(MenuDivider::new().with_id("rule"))
+            .entry(
+                MenuGroup::new("group")
+                    .header("Show")
+                    .entry(item(log, "wrap", "Word wrap"))
+                    .entry(item(log, "ruler", "Ruler")),
+            )
+            .entry(item(log, "last", "Last"))
+    }
+
+    /// The distance between two boxes one above the other.
+    fn between(window: &Window, above: &'static str, below: &'static str) -> Pixels {
+        bounds_of(window, below).top() - bounds_of(window, above).bottom()
+    }
+
+    fn filled(window: &Window, id: &'static str, cx: &App) -> bool {
+        let row = bounds_of(window, id);
+        let fill = cx.fluent().colors.neutral_background_1_hover;
+        painted_boxes(window)
+            .iter()
+            .any(|b| b.bounds == row && b.has_background(fill))
+    }
+
+    #[gpui_kit::test]
+    fn it_is_two_pixels_unless_set(cx: &mut TestAppContext) {
+        assert_eq!(MenuList::new().row_gap(), None);
+        assert_eq!(MenuList::new().with_row_gap(px(4.)).row_gap(), Some(px(4.)));
+        assert_eq!(
+            MenuList::new().with_row_gap(px(-4.)).row_gap(),
+            Some(px(0.))
+        );
+        for (tier, row) in TIERS {
+            for (set, gap) in [(None, 2.), (Some(6.), 6.), (Some(0.), 0.), (Some(-3.), 0.)] {
+                let (window, _) = mount_menu(
+                    cx,
+                    move |log| match set {
+                        Some(gap) => mixed(log).with_row_gap(px(gap)),
+                        None => mixed(log),
+                    },
+                    move |menu| menu.with_size(tier),
+                );
+                on(cx, window, |window, cx| {
+                    open(window, cx);
+                    let case = format!("{tier:?} {set:?}");
+                    assert_eq!(bounds_of(window, "first").size.height, px(row), "{case}");
+                    assert_eq!(between(window, "first", "second"), px(gap), "{case}");
+                    assert_eq!(between(window, "group", "last"), px(gap), "{case}");
+                    // The rows of a group touch at any gap.
+                    assert_eq!(between(window, "wrap", "ruler"), px(0.), "{case}");
+                });
+            }
+        }
+    }
+
+    /// With no gap, the pointer is on one row wherever it is between the
+    /// first and the last, and a click there runs that row's command.
+    #[gpui_kit::test]
+    fn rows_that_touch_leave_no_dead_strip(cx: &mut TestAppContext) {
+        for (tier, row) in TIERS {
+            for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                let (window, log) = mount_menu(
+                    cx,
+                    |log| {
+                        MenuList::new()
+                            .with_row_gap(px(0.))
+                            .entry(item(log, "first", "First").persist_on_click(true))
+                            .entry(item(log, "second", "Second").persist_on_click(true))
+                            .entry(item(log, "third", "Third").persist_on_click(true))
+                    },
+                    move |menu| menu.with_size(tier),
+                );
+                on(cx, window, |window, cx| {
+                    window.set_scale_factor(scale);
+                    open(window, cx);
+                    let case = format!("{tier:?} {scale}x");
+                    let ids = ["first", "second", "third"];
+                    for (above, below) in [("first", "second"), ("second", "third")] {
+                        assert!(between(window, above, below).abs() < px(0.01), "{case}");
+                    }
+                    let first = bounds_of(window, "first");
+                    assert_eq!(first.size.height, window.pixel_snap(px(row)), "{case}");
+                    taken(&log);
+                    let end = bounds_of(window, "third").bottom();
+                    let mut y = first.top() + px(0.5 / scale);
+                    while y < end {
+                        window.pointer_move(point(first.center().x, y), None, cx);
+                        window.render_frame(cx);
+                        window.render_frame(cx);
+                        let lit: Vec<_> = ids
+                            .into_iter()
+                            .filter(|id| filled(window, id, cx))
+                            .collect();
+                        assert_eq!(lit.len(), 1, "{case} at {y:?}: {lit:?}");
+                        let row = bounds_of(window, lit[0]);
+                        assert!(
+                            row.top() <= y && y < row.bottom(),
+                            "{case} at {y:?}: {lit:?}"
+                        );
+                        y += px(1. / scale);
+                    }
+                    // The last pixel of one row and the first of the next.
+                    let edge = bounds_of(window, "second").top();
+                    for (y, id) in [
+                        (edge - px(0.5 / scale), "first"),
+                        (edge + px(0.5 / scale), "second"),
+                    ] {
+                        let at = point(first.center().x, y);
+                        window.pointer_move(at, None, cx);
+                        window.pointer_down(at, MouseButton::Left, cx);
+                        window.pointer_up(at, MouseButton::Left, cx);
+                        window.render_frame(cx);
+                        assert_eq!(taken(&log), [format!("click {id}")], "{case}");
+                    }
+                });
+            }
+        }
+    }
+
+    /// A divider and a group keep their own room, and lose only the gap.
+    #[gpui_kit::test]
+    fn dividers_and_groups_lose_only_the_gap(cx: &mut TestAppContext) {
+        for (tier, _) in TIERS {
+            let measure = |cx: &mut TestAppContext, gap: Option<f32>| {
+                let (window, _) = mount_menu(
+                    cx,
+                    move |log| match gap {
+                        Some(gap) => mixed(log).with_row_gap(px(gap)),
+                        None => mixed(log),
+                    },
+                    move |menu| menu.with_size(tier),
+                );
+                on(cx, window, |window, cx| {
+                    open(window, cx);
+                    [
+                        between(window, "second", "rule"),
+                        between(window, "rule", "group"),
+                        bounds_of(window, "rule").size.height,
+                        bounds_of(window, "group").size.height,
+                        between(window, "group", "last"),
+                        bounds_of(window, part::SURFACE).size.height,
+                    ]
+                })
+            };
+            let default = measure(cx, None);
+            let touching = measure(cx, Some(0.));
+            // Five entries have four gaps between them.
+            let lost = [2., 2., 0., 0., 2., 8.].map(px);
+            for (ix, (default, touching)) in default.into_iter().zip(touching).enumerate() {
+                assert_eq!(default - touching, lost[ix], "{tier:?}: {ix}");
+            }
+        }
+    }
+
+    /// The gaps of a menu and three nested submenus, and what they come to.
+    #[gpui_kit::test]
+    fn a_submenu_has_its_parents_unless_it_sets_its_own(cx: &mut TestAppContext) {
+        fn level(
+            ids: [&'static str; 2],
+            gap: Option<f32>,
+            child: Option<(MenuList, &'static str)>,
+        ) -> MenuList {
+            let mut list = MenuList::new()
+                .entry(MenuItem::new(ids[0], "One"))
+                .entry(MenuItem::new(ids[1], "Two"));
+            if let Some((child, opener)) = child {
+                list = list.entry(
+                    MenuItem::new(opener, "More")
+                        .submenu(child)
+                        .default_open(true),
+                );
+            }
+            match gap {
+                Some(gap) => list.with_row_gap(px(gap)),
+                None => list,
+            }
+        }
+        const ROWS: [[&str; 2]; 4] = [["a1", "a2"], ["b1", "b2"], ["c1", "c2"], ["d1", "d2"]];
+        for in_place in [false, true] {
+            for (set, expected) in [
+                ([None; 4], [2.; 4]),
+                ([Some(0.), None, None, None], [0.; 4]),
+                ([Some(0.), Some(2.), None, None], [0., 2., 2., 2.]),
+                ([None, Some(0.), None, Some(5.)], [2., 0., 0., 5.]),
+            ] {
+                let window = mount(cx, size(px(1200.), px(480.)), move |_, _| {
+                    let third = level(ROWS[3], set[3], None);
+                    let second = level(ROWS[2], set[2], Some((third, "to-third")));
+                    let first = level(ROWS[1], set[1], Some((second, "to-second")));
+                    let list = level(ROWS[0], set[0], Some((first, "to-first")));
+                    let menu: AnyElement = if in_place {
+                        div().flex().child(list.with_id("list")).into_any_element()
+                    } else {
+                        Menu::new("menu")
+                            .at(point(px(20.), px(40.)))
+                            .open(true)
+                            .list(list)
+                            .into_any_element()
+                    };
+                    vec![menu]
+                });
+                cx.update(|cx| cx.set_reduce_motion(true));
+                cx.run_until_parked();
+                on(cx, window, |window, cx| {
+                    for _ in 0..5 {
+                        window.render_frame(cx);
+                    }
+                    for ([above, below], expected) in ROWS.into_iter().zip(expected) {
+                        assert_eq!(
+                            between(window, above, below),
+                            px(expected),
+                            "{above} of {set:?}, in place {in_place}"
+                        );
+                    }
+                });
+            }
+        }
+    }
+
+    /// The focus ring is outside its row, over the rows it touches, and whole
+    /// at the first and the last row too.
+    #[gpui_kit::test]
+    fn the_focus_ring_lies_over_the_rows_it_touches(cx: &mut TestAppContext) {
+        for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
+            cx.update(|cx| FluentTheme::change(appearance, cx));
+            for (tier, _) in TIERS {
+                let (window, _) = mount_menu(
+                    cx,
+                    |log| {
+                        MenuList::new()
+                            .with_row_gap(px(0.))
+                            .entry(item(log, "first", "First"))
+                            .entry(item(log, "second", "Second"))
+                            .entry(item(log, "third", "Third"))
+                    },
+                    move |menu| menu.with_size(tier),
+                );
+                on(cx, window, |window, cx| {
+                    open_by_keyboard(window, cx);
+                    let color = cx.fluent().colors.stroke_focus_2;
+                    let surface = bounds_of(window, part::SURFACE);
+                    assert_eq!(between(window, "first", "second"), px(0.));
+                    for (key, id) in [("home", "first"), ("down", "second"), ("down", "third")] {
+                        window.press(key, cx);
+                        window.render_frame(cx);
+                        assert_menu_active(window, id);
+                        let case = format!("{appearance:?} {tier:?} {id}");
+                        let row = bounds_of(window, id);
+                        let painted = painted_boxes(window);
+                        let ring = painted
+                            .iter()
+                            .position(|b| {
+                                b.border_color == color && b.bounds.contains(&row.center())
+                            })
+                            .unwrap_or_else(|| panic!("{case}: no ring"));
+                        let bounds = painted[ring].bounds;
+                        assert!(
+                            bounds.top() < row.top() && bounds.bottom() > row.bottom(),
+                            "{case}: {bounds:?} round {row:?}"
+                        );
+                        assert!(
+                            surface.top() < bounds.top() && bounds.bottom() < surface.bottom(),
+                            "{case}: {bounds:?} in {surface:?}"
+                        );
+                        for other in ["first", "second", "third"] {
+                            let other = bounds_of(window, other);
+                            for (ix, b) in painted.iter().enumerate() {
+                                assert!(
+                                    b.bounds != other || ix < ring,
+                                    "{case}: {other:?} is painted over the ring"
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+    }
+
+    #[gpui_kit::test]
+    fn the_keyboard_goes_through_rows_that_touch(cx: &mut TestAppContext) {
+        for (tier, _) in TIERS {
+            let (window, log) = mount_menu(
+                cx,
+                |log| mixed(log).with_row_gap(px(0.)),
+                move |menu| menu.with_size(tier),
+            );
+            on(cx, window, |window, cx| {
+                open_by_keyboard(window, cx);
+                assert_menu_active(window, "first");
+                assert_eq!(between(window, "first", "second"), px(0.));
+                for (key, id) in [
+                    ("down", "second"),
+                    ("down", "wrap"),
+                    ("down", "ruler"),
+                    ("down", "last"),
+                    ("down", "first"),
+                    ("up", "last"),
+                    ("home", "first"),
+                    ("end", "last"),
+                    ("r", "ruler"),
+                ] {
+                    window.press(key, cx);
+                    window.render_frame(cx);
+                    assert_menu_active(window, id);
+                }
+                taken(&log);
+                window.press("enter", cx);
+                window.render_frame(cx);
+                assert_eq!(taken(&log), ["click ruler", "open false"]);
+            });
+        }
+    }
+
+    /// A menu longer than the window scrolls to the row the keyboard is on,
+    /// and shows all of it, in a menu and in one opened at the pointer.
+    #[gpui_kit::test]
+    fn a_scrolled_menu_shows_the_active_row_whole(cx: &mut TestAppContext) {
+        fn rows() -> MenuList {
+            MenuList::new()
+                .with_row_gap(px(0.))
+                .entry(MenuItem::new("top", "Top"))
+                .entries((0..40usize).map(|i| MenuItem::new(("row", i), format!("Command {i}"))))
+                .entry(MenuItem::new("bottom", "Bottom"))
+        }
+        fn visible(window: &Window, id: &'static str) -> Bounds<Pixels> {
+            let (popup, row) = (bounds_of(window, part::SURFACE), bounds_of(window, id));
+            assert!(
+                row.top() > popup.top() && row.bottom() < popup.bottom(),
+                "{id} {row:?} in {popup:?}"
+            );
+            row
+        }
+        for (tier, row) in TIERS {
+            for dir in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+                cx.update(|cx| dir.set_global(cx));
+                let (window, _) = mount_menu(cx, |_| rows(), move |menu| menu.with_size(tier));
+                on(cx, window, |window, cx| {
+                    open_by_keyboard(window, cx);
+                    for (key, id) in [("end", "bottom"), ("home", "top"), ("up", "bottom")] {
+                        window.press(key, cx);
+                        window.render_frame(cx);
+                        assert_menu_active(window, id);
+                        assert_eq!(visible(window, id).size.height, px(row));
+                    }
+                    let last = bounds_of(window, ("row", 39usize));
+                    assert_eq!(last.bottom(), bounds_of(window, "bottom").top());
+                    // The rows still touch when the wheel moves them.
+                    window.scroll(
+                        part::SURFACE,
+                        ScrollDelta::Pixels(point(px(0.), px(100.))),
+                        cx,
+                    );
+                    window.render_frame(cx);
+                    assert!(bounds_of(window, "bottom").top() > last.bottom());
+                    for i in 1..40usize {
+                        assert_eq!(
+                            bounds_of(window, ("row", i)).top(),
+                            bounds_of(window, ("row", i - 1)).bottom()
+                        );
+                    }
+                });
+            }
+        }
+
+        let window = mount(cx, SMALL_WINDOW, |_, _| {
+            vec![
+                ContextMenu::new("context")
+                    .target(Button::new("target").label("Target"))
+                    .list(rows())
+                    .into_any_element(),
+            ]
+        });
+        settle_window(cx, window);
+        on(cx, window, |window, cx| {
+            window.right_click("target", cx);
+            window.render_frame(cx);
+            assert_eq!(
+                bounds_of(window, ("row", 1usize)).top(),
+                bounds_of(window, ("row", 0usize)).bottom()
+            );
+        });
+    }
+}
+
 // --- motion ----------------------------------------------------------------
 
 #[gpui_kit::test]

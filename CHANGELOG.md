@@ -12,6 +12,9 @@
 - **Behaviour change:** Enter and Space on a focused document tab call
   `on_select` once, when the key is let go. They called it when the key went
   down, again when it was let go, and for each repeat of a held key.
+- Add `MenuList::with_row_gap`, which sets the gap between the rows of a menu and
+  its submenus. With zero, a small menu has a row every 24px. The default is
+  still 2px. See [Menu](docs/components/menu.md#sizes).
 
 ## 0.2.3-alpha (2026-12-23)
 
