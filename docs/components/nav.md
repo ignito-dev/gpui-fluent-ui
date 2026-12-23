@@ -237,11 +237,13 @@ or `tooltip(label)` names it otherwise (the second also shows the name as a
 tooltip, as the stories do). `expanded(bool)` says whether the pane it opens
 is open, for a hamburger outside the pane, and `on_click` says what it does.
 It is `Styled` and `Sizable`. Use `.small()` for a 24px square button with
-the same 20px glyph. An unsized hamburger follows the application density,
+the same 20px glyph, 16px in a compact application. An unsized hamburger follows the application density,
 including when passed as a custom header.
 
 An item, a sub-item, a category and an action take `icon(impl Into<Icon>)`,
-a bundled glyph painted in the row's colour, 20px as Fluent's nav icons are; `icon_element(impl
+a bundled glyph painted in the row's colour, 20px as Fluent's nav icons are, or
+16px in the same column in a small nav of a
+[compact application](icon.md#in-a-compact-application); `icon_element(impl
 IntoElement)`, any element painted as it was built, such as an avatar;
 `disabled(bool)`; and `accessibility_label`. An item, a sub-item and a
 category also take `selected_icon`, the glyph shown while the row is

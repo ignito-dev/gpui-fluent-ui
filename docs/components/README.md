@@ -35,6 +35,11 @@ tags. Lists with a caller-specified row height keep that height. The
 [`control_size` API](../../crates/fluent-components/src/size.rs) lists the
 components that follow application density and those with independent sizes.
 
+Icons get smaller with the controls: 16px in place of 20px, and 12px for the
+crosses that close or clear something. [Icon](icon.md#in-a-compact-application)
+has the rule, which also holds for the icons you give a `Button`. A `.small()`
+control in an application that is not compact keeps Fluent's 20px.
+
 ## Access keys
 
 An access key is a letter that works a control with Alt from anywhere in the

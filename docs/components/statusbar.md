@@ -89,7 +89,7 @@ impl Render for Workspace {
 | Size | `Sizable` (`small()`, `medium()`, `large()`, `with_size(FluentSize)`) | Unset by default (follows `control_size`); Small uses a 28px strip with tighter item padding/gaps and opens small menus; Large maps to Medium |
 | The bar's name | `accessibility_label(impl Into<SharedString>)` | "Status bar" by default |
 | Text | `StatusItem::new(id, text)` | caption1 in `colorNeutralForeground2` |
-| A glyph | `StatusItem::icon(IconName)` | 12px on a text item, 20px on a pressable item, before the text |
+| A glyph | `StatusItem::icon(IconName)` | 12px on a text item, 20px on a pressable item (16px in a small bar of a [compact application](icon.md#in-a-compact-application)), before the text |
 | A button | `StatusItem::on_click(Fn(&ClickEvent, &mut Window, &mut App))` | a subtle small button |
 | A menu | `StatusItem::menu(MenuList)` | a subtle small button that opens the menu above the bar |
 | Minimum width | `StatusItem::with_min_width(Pixels)` | holds a readout to at least that width so changing text length does not shift neighbours; text keeps its existing alignment and longer text still expands past the minimum. The item does not shrink below it, so keep minimums for the few readouts that need them |
@@ -154,7 +154,7 @@ the [`MenuList`](menu.md#sizes) has an explicit size.
   further in. Matching it would put the text item off the 4px grid.
 - **Icon sizes follow Fluent 2 iconography.** Informational text items draw a
   12px glyph (`caption1` size); interactive buttons draw the small button's
-  standard 20px glyph.
+  standard glyph: 20px, or 16px in a compact application.
 - **The separator is drawn here, not with `Divider`.** A vertical Divider is
   at least 20px tall (two 8px stubs and its own minimum); a status bar's
   separator is 12px.

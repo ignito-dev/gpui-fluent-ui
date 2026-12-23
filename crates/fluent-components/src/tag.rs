@@ -34,7 +34,7 @@ use gpui_kit::{
 use smallvec::SmallVec;
 
 use crate::focus::{is_focus_visible, outline, snapped_stroke};
-use crate::icon::glyph_pair;
+use crate::icon::{IconSlot, dismiss_icon, glyph_pair};
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
@@ -114,6 +114,17 @@ pub enum TagSize {
     /// 32px tall: the default.
     #[default]
     Medium,
+}
+
+impl TagSize {
+    /// The control tier whose icons the size draws: a tag smaller than small
+    /// is a small one.
+    fn tier(self) -> FluentSize {
+        match self {
+            Self::ExtraSmall | Self::Small => FluentSize::Small,
+            Self::Medium => FluentSize::Medium,
+        }
+    }
 }
 
 /// The three control tiers on the tag scale: small and medium are the tag
@@ -934,6 +945,7 @@ impl RenderOnce for Tag {
         let size = crate::size::resolve_size(self.size, TagSize::default(), TagSize::from, cx);
         let theme = cx.fluent();
         let metrics = Metrics::new(size, self.shape, theme);
+        let icon_slot = IconSlot::at(metrics.glyph, size.tier(), cx);
         let palette = Palette::primary(self.appearance, self.is_selected(), theme);
         let state = if self.disabled {
             palette.disabled
@@ -945,10 +957,15 @@ impl RenderOnce for Tag {
             div()
                 .id(id)
                 .test_support()
+                .flex()
                 .flex_none()
                 .ps(before, cx)
                 .pe(after, cx)
-                .child(icon.into_svg(metrics.glyph, state.foreground))
+                .child(
+                    icon.into_svg(icon_slot, state.foreground)
+                        .id("glyph")
+                        .test_support(),
+                )
         };
         let lead = match self.media {
             Some(avatar) => Some(media_slot(*avatar, &metrics, self.shape, cx).into_any_element()),
@@ -958,7 +975,7 @@ impl RenderOnce for Tag {
         };
         let dismiss = self.dismissible.then(|| {
             glyph(
-                Icon::new(IconName::Dismiss),
+                Icon::new(dismiss_icon(IconName::Dismiss, size.tier(), cx)),
                 part::DISMISS_ICON,
                 metrics.glyph_gap,
                 metrics.inline,
@@ -1439,6 +1456,7 @@ impl RenderOnce for InteractionTag {
         let size = crate::size::resolve_size(self.size, TagSize::default(), TagSize::from, cx);
         let theme = cx.fluent();
         let metrics = Metrics::new(size, self.shape, theme);
+        let icon_slot = IconSlot::at(metrics.glyph, size.tier(), cx);
         let selected = self.is_selected();
         let interactive = !self.disabled;
         // Each button draws everything the pointer changes on it from one
@@ -1582,18 +1600,20 @@ impl RenderOnce for InteractionTag {
             div()
                 .id(part::ICON)
                 .test_support()
+                .flex()
                 .flex_none()
                 .ps(metrics.inline, cx)
                 .pe(metrics.glyph_gap, cx)
                 .map(|slot| match hover_icon {
                     // One glyph, in the button's foreground.
                     None => slot.child(
-                        icon.into_svg(metrics.glyph, state.foreground)
+                        icon.into_svg(icon_slot, state.foreground)
                             // Over the icon's own colour, as a hover style is.
                             .when(primary_hovered, |glyph| {
                                 glyph.text_color(palette.hover.foreground)
                             })
                             .id("glyph")
+                            .test_support()
                             .when(interactive, |glyph| {
                                 glyph.group_pressed(PRIMARY_GROUP, |style| {
                                     style.text_color(palette.pressed.foreground)
@@ -1605,9 +1625,9 @@ impl RenderOnce for InteractionTag {
                     // primary button is hovered or pressed.
                     Some(hover_icon) => {
                         let (regular, filled) = glyph_pair(
-                            icon.into_svg(metrics.glyph, state.foreground),
+                            icon.into_svg(icon_slot, state.foreground),
                             hover_icon
-                                .into_svg(metrics.glyph, hover_glyph.0)
+                                .into_svg(icon_slot, hover_glyph.0)
                                 .id("glyph-filled")
                                 .group_pressed(PRIMARY_GROUP, move |style| {
                                     style.text_color(hover_glyph.1)
@@ -1619,6 +1639,8 @@ impl RenderOnce for InteractionTag {
                         slot.child(
                             div()
                                 .relative()
+                                .flex()
+                                .flex_none()
                                 .size(metrics.glyph)
                                 .child(regular)
                                 .child(filled),
@@ -1879,10 +1901,11 @@ impl RenderOnce for InteractionTag {
                     })
                     .when_some(cap_fill, |this, fill| this.child(fill))
                     .child(
-                        Icon::new(IconName::Dismiss)
-                            .into_svg(metrics.glyph, state.foreground)
+                        Icon::new(dismiss_icon(IconName::Dismiss, size.tier(), cx))
+                            .into_svg(icon_slot, state.foreground)
                             .when(hovered, |glyph| glyph.text_color(palette.hover.foreground))
                             .id("glyph")
+                            .test_support()
                             .when(interactive, |glyph| {
                                 glyph.group_pressed(SECONDARY_GROUP, |style| {
                                     style.text_color(palette.pressed.foreground)

@@ -223,9 +223,9 @@ global `Large` never grows them past 32px).
 | row height & icon buttons | 32px (`FluentSize::Medium.control_height()`) | 24px (`FluentSize::Small.control_height()`) | `Input::small()` and `Button::small()` |
 | inputs (find & replace) | `Input::medium()` (32px, `body_1`) | `Input::small()` (24px, `caption_1`) | Fluent UI React `Input` `size="small"` |
 | count / invalid status | `caption_1` (12/16, `tnum`) | `caption_1` (12/16, `tnum`) | Matches `Input::small()` inside height |
-| icon buttons & toggles | `Button::subtle().medium()` (32 × 32, 20px icons) | `Button::subtle().small()` (24 × 24, 20px icons) | Fluent UI React `Button` `size="small"` icon-only |
+| icon buttons & toggles | `Button::subtle().medium()` (32 × 32, 20px icons) | `Button::subtle().small()` (24 × 24, 20px icons; in a [compact application](icon.md#in-a-compact-application) 16px, and a 12px cross) | Fluent UI React `Button` `size="small"` icon-only |
 | Replace / Replace all buttons | `Button::medium()` (104 × 32, `body_1_strong`, 8px gap) | `Button::small()` (82 × 24, `caption_1`, `spacingHorizontalSNudge` 6px side padding, `spacingHorizontalXS` 4px gap) | `Button::small()` fitting 168px trailing column |
-| leading search glyph slot | 32 × 32, 20px `Search` | 24 × 24, 20px `Search` | Matches `Button::small()` icon-only |
+| leading search glyph slot | 32 × 32, 20px `Search` | 24 × 24, 20px `Search`, or 16px in a compact application | Matches `Button::small()` icon-only |
 | group separator | 1 × 20 (`FluentSize::Medium.icon_size()`) | 1 × 16 (`spacingVerticalL`) | Matches `Menu::small` split separator |
 | surface padding & row gap | `spacingHorizontalS` / `spacingVerticalS` (8px) | `spacingHorizontalSNudge` / `spacingVerticalSNudge` (6px) | Compact spacing step |
 | gap before trailing controls | `spacingHorizontalS` (8px) | `spacingHorizontalSNudge` (6px) | Compact spacing step |

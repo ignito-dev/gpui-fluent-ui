@@ -40,6 +40,7 @@ use gpui_kit::{
 };
 
 use crate::focus::{is_focus_visible, outline};
+use crate::icon::IconSlot;
 use crate::list::RowHost;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, svg_fill};
@@ -1810,11 +1811,12 @@ fn row_icon_svg(
     disabled: bool,
     hovered: bool,
     tones: [Tone; 3],
+    slot: IconSlot,
     theme: &FluentTheme,
 ) -> Stateful<Svg> {
     let colors = icon_colors(disabled, tones, theme);
     // The hover colour goes over the icon's own, as a hover style does.
-    icon.into_svg(theme.font_size.base_500, colors.rest)
+    icon.into_svg(slot, colors.rest)
         .when_some(colors.hover.filter(|_| hovered), |svg, color| {
             svg.text_color(color)
         })
@@ -2038,8 +2040,10 @@ fn row(
             row.disabled,
             row_hovered,
             [rest, hover, pressed],
+            IconSlot::beside_text(theme.font_size.base_500, context.size, cx),
             theme,
         )
+        .test_support()
         .into_any_element(),
         Glyph::Element(element) => crate::row::content(element, ink),
     };
@@ -2714,6 +2718,7 @@ mod tests {
                 false,
                 false,
                 row_tones,
+                theme.font_size.base_500.into(),
                 &theme,
             );
             if appearance.is_high_contrast() {
@@ -2750,6 +2755,7 @@ mod tests {
                 true,
                 false,
                 row_tones,
+                theme.font_size.base_500.into(),
                 &theme,
             );
             assert_eq!(
@@ -2895,6 +2901,7 @@ mod tests {
                 self.disabled,
                 !self.disabled && pointer.is_on(),
                 row_tones,
+                theme.font_size.base_500.into(),
                 &theme,
             );
             div().p(px(20.)).child(

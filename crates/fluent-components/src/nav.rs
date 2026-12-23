@@ -49,6 +49,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px,
 };
 
+use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     Badge, BadgeAppearance, BadgeColor, BadgeSize, Button, Divider, DividerAppearance, FluentSize,
@@ -804,7 +805,8 @@ impl RenderOnce for Hamburger {
             c.transparent_background_hover,
             c.transparent_background_pressed,
         );
-        let (width, padding, radius) = match crate::size::resolve_control_size(self.size, cx) {
+        let size = crate::size::resolve_control_size(self.size, cx);
+        let (width, padding, radius) = match size {
             FluentSize::Small => {
                 let width = FluentSize::Small.control_height();
                 (width, (width - ICON_BOX) / 2., theme.radius.small)
@@ -823,7 +825,7 @@ impl RenderOnce for Hamburger {
         let pointer = Hover::of(self.id.clone(), window);
         let hovered = pointer.is_on();
         let glyph = Icon::new(IconName::NavigationFilled)
-            .into_svg(ICON_BOX, rest)
+            .into_svg(IconSlot::of(size, cx).room(ICON_BOX), rest)
             .when(hovered, |glyph| glyph.text_color(hover))
             .id(part::GLYPH)
             .test_support()
@@ -1160,6 +1162,9 @@ enum RowKind {
 /// The lengths and colours of a nav's rows.
 struct Metrics {
     size: FluentSize,
+    /// The slot of a row's icon, always [`ICON_BOX`] wide and tall so that
+    /// labels start in one place.
+    icon: IconSlot,
     padding_y: Pixels,
     padding_start: Pixels,
     padding_end: Pixels,
@@ -1180,10 +1185,11 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(size: FluentSize, theme: &FluentTheme) -> Self {
+    fn new(size: FluentSize, icon: IconSlot, theme: &FluentTheme) -> Self {
         let c = &theme.colors;
         Self {
             size,
+            icon,
             // `useRootDefaultClassName` pads a row by `spacingVerticalMNudge`
             // above and below, and `useSmallStyles` by `spacingVerticalXS`.
             padding_y: match size {
@@ -1386,14 +1392,18 @@ fn row(
     // one, in the brand colour, while the row is selected.
     let glyph = match (selected, content.selected_icon, content.icon) {
         (true, Some(icon), _) => Some(
-            icon.into_svg(ICON_BOX, metrics.selected_icon)
+            icon.into_svg(metrics.icon.room(ICON_BOX), metrics.selected_icon)
+                .id("glyph")
+                .test_support()
                 .when_some(metrics.highlight_ink.filter(|_| row_hovered), |svg, ink| {
                     svg.text_color(ink)
                 })
                 .into_any_element(),
         ),
         (_, _, Some(Glyph::Icon(icon))) => Some(
-            icon.into_svg(ICON_BOX, metrics.foreground)
+            icon.into_svg(metrics.icon.room(ICON_BOX), metrics.foreground)
+                .id("glyph")
+                .test_support()
                 .when_some(metrics.highlight_ink.filter(|_| row_hovered), |svg, ink| {
                     svg.text_color(ink)
                 })
@@ -1454,6 +1464,7 @@ fn row(
             div()
                 .id(part::EXPAND_ICON)
                 .test_support()
+                .flex()
                 .flex_none()
                 .child(
                     Icon::new(if open {
@@ -1461,7 +1472,9 @@ fn row(
                     } else {
                         IconName::ChevronDown
                     })
-                    .into_svg(ICON_BOX, metrics.foreground)
+                    .into_svg(metrics.icon.room(ICON_BOX), metrics.foreground)
+                    .id("glyph")
+                    .test_support()
                     .when_some(metrics.highlight_ink.filter(|_| row_hovered), |svg, ink| {
                         svg.text_color(ink)
                     }),
@@ -1766,8 +1779,12 @@ fn row_button(
     } else {
         icon
     };
+    // The button's padding places Fluent's icon in the row; a compact
+    // application's smaller one keeps the same middle.
+    let inset = (ICON_BOX - metrics.icon.edge()) / 2.;
     Button::new(id)
         .with_size(FluentSize::Small)
+        .icon_tier(metrics.size)
         .transparent()
         .accessibility_label(label)
         .track_focus(focus)
@@ -1780,13 +1797,14 @@ fn row_button(
         .min_w(ROW_BUTTON_WIDTH)
         .h(metrics.row_height())
         .items_start()
-        .ps(ROW_BUTTON_PADDING_START, cx)
-        .pe(ROW_BUTTON_PADDING_END, cx)
-        .pt(if metrics.is_small() {
-            ROW_BUTTON_PADDING_TOP_SMALL
-        } else {
-            ROW_BUTTON_PADDING_TOP
-        })
+        .ps(ROW_BUTTON_PADDING_START + inset, cx)
+        .pe(ROW_BUTTON_PADDING_END - inset, cx)
+        .pt(inset
+            + if metrics.is_small() {
+                ROW_BUTTON_PADDING_TOP_SMALL
+            } else {
+                ROW_BUTTON_PADDING_TOP
+            })
         .pb(ROW_BUTTON_PADDING_BOTTOM)
 }
 
@@ -1938,7 +1956,7 @@ impl RenderOnce for Nav {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let view = window.current_view();
         let size = crate::size::resolve_control_size(self.size, cx);
-        let metrics = Metrics::new(size, cx.fluent());
+        let metrics = Metrics::new(size, IconSlot::at(ICON_BOX, size, cx), cx.fluent());
         let collapsed = self.collapsed;
         let nav_id = self.id.clone();
         // Remember the actual tab stop, including moves between a split
@@ -2242,7 +2260,7 @@ mod tests {
     #[test]
     fn selected_glyph_uses_readable_ink_in_contrast_themes() {
         let theme = FluentTheme::new(FluentAppearance::HighContrast);
-        let metrics = Metrics::new(FluentSize::Small, &theme);
+        let metrics = Metrics::new(FluentSize::Small, ICON_BOX.into(), &theme);
         assert_eq!(metrics.selected_icon, metrics.foreground);
         assert_ne!(metrics.selected_icon, metrics.background);
     }

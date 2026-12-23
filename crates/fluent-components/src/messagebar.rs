@@ -37,9 +37,10 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::icon::dismiss_icon;
 use crate::paint::border_on;
 use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, svg_fill};
-use crate::{Button, Icon, Link, Sizable as _};
+use crate::{Button, FluentSize, Link, Sizable as _};
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -648,7 +649,7 @@ impl RenderOnce for MessageBar {
 
         let dismiss = self.on_dismiss.map(|handler| {
             let button = Button::new(part::DISMISS)
-                .icon(Icon::new(IconName::Dismiss))
+                .icon(dismiss_icon(IconName::Dismiss, FluentSize::Small, cx))
                 .transparent()
                 .small()
                 .disabled(self.dismiss_disabled)

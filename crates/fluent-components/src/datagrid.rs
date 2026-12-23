@@ -72,6 +72,7 @@ use gpui_kit::{
 };
 
 use crate::focus::{focus_outline, layer_priority};
+use crate::icon::IconSlot;
 use crate::ids::KeptIds;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::row::focus::{self, Collection, Entry, Key, Next, Options, Previous, Scope};
@@ -1113,6 +1114,8 @@ fn listen<R>(render: impl FnOnce() -> R) -> (R, Option<SharedString>) {
 
 /// What a [`DataGridCellLayout`] puts before its text.
 enum Media {
+    /// A bundled icon, drawn as a glyph is.
+    Icon(Box<Icon>),
     /// A glyph, which the layout sizes and paints in the row's colour.
     Glyph(Box<Svg>),
     /// Anything else, which is the caller's to size and paint.
@@ -1141,7 +1144,7 @@ impl DataGridCellLayout {
     /// Puts a bundled glyph before the text, at the size the grid's tier
     /// draws one and in the row's colour.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
-        self.media = Some(Media::Glyph(Box::new(svg().path(icon.into().path()))));
+        self.media = Some(Media::Icon(Box::new(icon.into())));
         self
     }
 
@@ -1182,7 +1185,28 @@ impl RenderOnce for DataGridCellLayout {
         let theme = cx.fluent();
         let palette = self.palette;
         let row_hovered = self.row_hovered;
-        let edge = self.size.media_edge();
+        let tier = match self.size {
+            DataGridSize::ExtraSmall | DataGridSize::Small => FluentSize::Small,
+            DataGridSize::Medium => FluentSize::Medium,
+        };
+        let icon_slot = IconSlot::at(self.size.media_edge(), tier, cx);
+        let edge = icon_slot.edge();
+        let glyph = |glyph: Svg| {
+            glyph
+                // Following a press needs element state.
+                .id("glyph")
+                .test_support()
+                .flex_none()
+                .text_color(if row_hovered {
+                    palette.hover.foreground
+                } else {
+                    palette.rest.foreground
+                })
+                .group_pressed(ROW_GROUP, move |style| {
+                    style.text_color(palette.pressed.foreground)
+                })
+                .into_any_element()
+        };
         let media = self.media.map(|media| {
             div()
                 .id(part::MEDIA)
@@ -1191,20 +1215,11 @@ impl RenderOnce for DataGridCellLayout {
                 .flex_none()
                 .items_center()
                 .child(match media {
-                    Media::Glyph(glyph) => (*glyph)
-                        // Following a press needs element state.
-                        .id("glyph")
-                        .size(edge)
-                        .flex_none()
-                        .text_color(if row_hovered {
-                            palette.hover.foreground
-                        } else {
-                            palette.rest.foreground
-                        })
-                        .group_pressed(ROW_GROUP, move |style| {
-                            style.text_color(palette.pressed.foreground)
-                        })
-                        .into_any_element(),
+                    Media::Icon(icon) if icon_slot.is_compact() => {
+                        glyph(icon.into_svg(icon_slot, palette.rest.foreground))
+                    }
+                    Media::Icon(icon) => glyph(svg().path(icon.path()).size(edge)),
+                    Media::Glyph(drawing) => glyph(drawing.size(edge)),
                     Media::Element(element) => {
                         crate::row::content(element, crate::row::selection::RowInk::current())
                     }

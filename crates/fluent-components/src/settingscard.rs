@@ -32,6 +32,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, radians, svg,
 };
 
+use crate::icon::IconSlot;
 use crate::layout::SizeClass;
 use crate::pointer::{Hover, HoverStyle as _};
 use crate::size::resolve_control_size;
@@ -127,6 +128,12 @@ impl Metrics {
             // Reserve two lines even when the description is absent.
             min_height: padding_y * 2. + title.token(theme).line_height + caption,
         }
+    }
+
+    /// The slot of the card's icon, in the glyph's column.
+    fn icon_slot(&self, layout: &Layout, cx: &App) -> IconSlot {
+        let size = layout.expander_size.unwrap_or(layout.size);
+        IconSlot::beside_text(self.glyph, size, cx)
     }
 }
 
@@ -255,6 +262,7 @@ fn leading_parts(
     foreground: gpui_kit::Hsla,
     secondary: gpui_kit::Hsla,
     metrics: &Metrics,
+    icon_slot: IconSlot,
     rtl: bool,
 ) -> (Option<AnyElement>, AnyElement) {
     let glyph = match icon {
@@ -265,7 +273,7 @@ fn leading_parts(
                 .flex()
                 .flex_none()
                 .size(metrics.glyph)
-                .child(icon.into_svg(metrics.glyph, foreground))
+                .child(icon.into_svg(icon_slot, foreground))
                 .into_any_element(),
         ),
         None if keep_glyph_column => Some(
@@ -389,6 +397,7 @@ fn row(
         foreground,
         secondary,
         &metrics,
+        metrics.icon_slot(&layout, cx),
         rtl,
     );
     let control = content
@@ -510,6 +519,7 @@ fn split_clickable_row(
         foreground,
         secondary,
         &metrics,
+        metrics.icon_slot(&layout, cx),
         rtl,
     );
     let has_glyph = glyph.is_some();

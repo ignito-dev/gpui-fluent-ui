@@ -177,7 +177,8 @@ impl StatusItem {
         let theme = cx.fluent();
         let is_small = effective_size == FluentSize::Small;
         // Informational text items use a 12px glyph (caption1 size); pressable
-        // items are small subtle buttons and use Button's small 20px glyph.
+        // items are small subtle buttons and use Button's small 20px glyph,
+        // 16px where the bar itself is small in a compact application.
         let glyph_edge = theme.typography.caption_1.size;
         let item_px = if is_small {
             theme.spacing.horizontal.s_nudge
@@ -191,6 +192,7 @@ impl StatusItem {
             Button::new(id)
                 .subtle()
                 .with_size(FluentSize::Small)
+                .icon_tier(effective_size)
                 .when(is_small, |button| button.px(item_px))
                 // A status bar's items are as wide as their text by default,
                 // shrinking rather than overflowing when the bar is narrow,

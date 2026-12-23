@@ -730,6 +730,7 @@ impl RenderOnce for Breadcrumb {
                     Button::new(part::OVERFLOW)
                         .subtle()
                         .medium()
+                        .icon_tier(size)
                         .icon(IconName::MoreHorizontal)
                         .selected_icon(IconName::MoreHorizontalFilled)
                         .accessibility_label(self.overflow_label)

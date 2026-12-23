@@ -63,6 +63,42 @@ into an `Icon`, so a builder that takes `impl Into<Icon>` takes the name. A
 | Exact size | `with_edge(Pixels)` | An edge length in place of the size tier's |
 | Colour | `with_color(Hsla)` | In place of the theme's primary foreground |
 
+### In a compact application
+
+An application is compact once it has called
+`change_control_size(FluentSize::Small, cx)`. In each of its small controls,
+the library's own and any `Button` you give an icon:
+
+- an icon is 16px in place of 20px;
+- a drawing Fluent made for a smaller size keeps that size, centred in the
+  same square. `IconName::Dismiss12` is a 12px cross, and `Checkmark12Filled` a
+  12px check mark. A drawing made for a larger one, such as `Dismiss24`, is
+  scaled down to the square;
+- `with_edge` always wins. For icons in a `Table` or `DataGrid` cell, that is
+  true only here: at any other density they take the size of the cell.
+
+So a button that closes a row takes the cross that fits it, and stays 24px wide
+and tall:
+
+```rust
+use gpui_fluent_ui::{component::{Button, IconName}, *};
+
+fn close_button() -> impl IntoElement {
+    Button::new("close")
+        .subtle()
+        .icon(IconName::Dismiss12)
+        .accessibility_label("Close")
+}
+```
+
+The size in a drawing's name is what counts, so an icon made with `from_path`
+always fills the square. Nothing changes in a control given `medium()` or
+`large()`, or in a `small()` one where the application is not compact.
+
+An `Icon` of your own that is not in a control stays 20px. Give it `small()` to
+have it follow: it is 16px, or as large as its smaller drawing, in a compact
+application, and 20px in any other.
+
 `Icon` is `Styled`. `path()` is the asset path the icon loads.
 
 A glyph is painted in the colour set on it, never one inherited from the

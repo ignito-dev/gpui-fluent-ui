@@ -30,6 +30,7 @@ use gpui_kit::{
 use std::rc::Rc;
 
 use crate::focus::{focus_outline, is_focus_visible, snapped_stroke};
+use crate::icon::IconSlot;
 use crate::ids::{KeptIds, id_text, part_key};
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{Avatar, AvatarSize, Checkbox, FluentSize, Icon, IconName, Radio, Sizable};
@@ -488,11 +489,15 @@ impl RenderOnce for TableCellLayout {
         let palette = self
             .palette
             .unwrap_or_else(|| RowPalette::new(theme, TableRowAppearance::None));
-        let edge = if self.primary {
+        let icon_slot = if self.primary {
             // `mediaPrimary`: `fontSize: 24px`.
-            px(24.)
+            px(24.).into()
         } else {
-            self.size.media_edge()
+            let tier = match self.size {
+                TableSize::ExtraSmall | TableSize::Small => FluentSize::Small,
+                TableSize::Medium => FluentSize::Medium,
+            };
+            IconSlot::at(self.size.media_edge(), tier, cx)
         };
         let size = self.size;
         let row_hovered = self.row_hovered;
@@ -505,10 +510,13 @@ impl RenderOnce for TableCellLayout {
                 .items_center()
                 .child(match media {
                     Media::Icon(icon) => icon
-                        .into_svg(edge, palette.rest.foreground)
-                        .size(edge)
+                        .into_svg(icon_slot, palette.rest.foreground)
+                        .when(!icon_slot.is_compact(), |glyph| {
+                            glyph.size(icon_slot.edge())
+                        })
                         // Following a press needs element state.
                         .id("glyph")
+                        .test_support()
                         .text_color(if row_hovered {
                             palette.hover.foreground
                         } else {
