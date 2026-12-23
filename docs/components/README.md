@@ -55,10 +55,13 @@ The key acts as a click does and takes focus with it. A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 
-A control that is partly out of view in a `Page`, a `Dialog`, a `Drawer` or a
-region with [`reveal_tab_focus`](../layout.md#keyboard) is scrolled into view
-when the key is released. A control that is scrolled out of view altogether
-does not answer its key.
+The key also works for a control that is scrolled out of view in a `Page`, a
+`Dialog`, a `Drawer` or a region with
+[`reveal_tab_focus`](../layout.md#keyboard). It first scrolls the control into
+view and then acts on it, so nothing is activated unseen. A control that is
+partly out of view is scrolled into view when the key is released. A control
+that scrolling does not show, such as one in a collapsed box, does not answer.
+Nor does a row that a virtual list has not drawn or cuts off.
 
 What is nearest to the keyboard comes first:
 
@@ -66,6 +69,9 @@ What is nearest to the keyboard comes first:
 2. A popover, dialog or drawer with focus comes before the page.
 3. A modal dialog or drawer hides the page and the menu bar.
 4. The page comes before the menu bar, unless focus is in the bar.
+5. What is out of view comes last, after the menu bar. If it is on the same
+   surface as a control in view with the same letter, the key moves between them
+   all.
 
 The application's own binding of the keystroke wins over all of these.
 Ctrl+Alt, which is AltGr on many keyboards, and a keystroke that types a

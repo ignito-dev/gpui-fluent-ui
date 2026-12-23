@@ -80,7 +80,7 @@ pub use grid::{Across, Grid, GridLines, Span, balanced_rows};
 #[cfg(any(feature = "drawer", feature = "dialog"))]
 pub(crate) use keep::TabFocusPart;
 pub use keep::{KeptInView, reveal_tab_focus};
-pub(crate) use keep::{Reach, TabFocus};
+pub(crate) use keep::{Reach, TabFocus, Way, way_to};
 pub use overlay::{GridOverlay, is_grid_overlay_shown, show_grid_overlay};
 pub use page::{Page, READING_WIDTH, Section};
 pub use size_class::{SizeClass, region_width, rhythm};

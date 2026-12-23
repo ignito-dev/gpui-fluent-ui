@@ -295,10 +295,11 @@ fn options(scroll: &ScrollHandle) -> impl IntoElement {
 ```
 
 This handles vertical scrolling on release of Tab or a control's [access
-key](components/README.md#access-keys) only. Pointer focus and programmatic
-focus leave the offset alone. To reveal a row when you move focus from code,
-call `scroll.scroll_to_item(row_index)` for a direct child of the region and
-`window.refresh()`.
+key](components/README.md#access-keys) only. An access key also scrolls, when
+it is pressed, to a control that is out of view altogether. Pointer focus and
+programmatic focus leave the offset alone. To reveal a row when you move focus
+from code, call `scroll.scroll_to_item(row_index)` for a direct child of the
+region and `window.refresh()`.
 
 A page that holds nothing that takes focus, such as a page of text or of
 reference tables, cannot be read by keyboard at all unless it is a Tab

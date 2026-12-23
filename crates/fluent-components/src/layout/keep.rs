@@ -6,10 +6,15 @@
 //! innermost marked part around the control records its bounds as the event
 //! bubbles out. The nearest participating scroll region takes those bounds.
 //!
+//! Before an access key focuses a control that is out of view, [`Locate`] goes
+//! the same way from the control, and the regions say how far they have to
+//! scroll for it. The access keys do the scrolling: see `access_key.rs`.
+//!
 //! A part taller than its region does not say where the control in it is. The
 //! window's access keys know that of the controls they focus. For Tab, Base's
 //! controls tell the regions around them as the key goes down.
 
+use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::Location;
@@ -17,7 +22,7 @@ use std::rc::Rc;
 
 use gpui_kit::base::{Scrollbar, ScrollbarAxis, ScrollbarHandle, StyledExt as _};
 use gpui_kit::{
-    AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, FocusHandle, Global,
+    Action, AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, FocusHandle, Global,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyUpEvent, LayoutId,
     Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _, Pixels, Point,
     RenderOnce, ScrollHandle, Size, StyleRefinement, Styled, Subscription, WeakFocusHandle, Window,
@@ -52,6 +57,11 @@ impl Reach {
             target: target.downgrade(),
             key,
         }));
+    }
+
+    /// Nothing is to be revealed on release: the scrolling is done already.
+    pub(crate) fn forget(&self) {
+        self.0.set(None);
     }
 }
 
@@ -246,11 +256,11 @@ impl Element for TabFocusScope {
                 DispatchPhase::Capture => {
                     let pending = key_traversal.take();
                     let modifiers = event.keystroke.modifiers;
-                    let mut control = None;
+                    let mut place = None;
                     let moved = match pending {
                         Some(Traversal::Reached { target, .. }) => {
                             target.upgrade().is_some_and(|target| {
-                                control = access_keys.bounds_of(&target);
+                                place = access_keys.place_of(&target);
                                 target.contains_focused(window, cx)
                             })
                         }
@@ -269,9 +279,10 @@ impl Element for TabFocusScope {
                     if moved {
                         *cx.default_global::<Arrival>() = Arrival {
                             window: Some(window.window_handle().window_id()),
-                            part: None,
-                            control,
+                            control: place.map(|(bounds, _)| bounds),
+                            clip: place.map(|(_, clip)| clip),
                             sightings: SIGHTINGS.take(),
+                            ..Arrival::default()
                         };
                     } else {
                         clear_arrival(window, cx);
@@ -286,7 +297,8 @@ impl Element for TabFocusScope {
     }
 }
 
-/// Scratch space for the release currently bubbling out of the focused control.
+/// Scratch space for the release, or the [`Locate`], currently bubbling out of
+/// a control.
 #[derive(Default)]
 struct Arrival {
     window: Option<WindowId>,
@@ -295,26 +307,40 @@ struct Arrival {
     control: Option<Bounds<Pixels>>,
     /// Where it is for the regions around it, where Tab did.
     sightings: VecDeque<Sighting>,
+    /// What cuts the control off.
+    clip: Option<Bounds<Pixels>>,
+    /// The regions that have to scroll for it, and where to.
+    way: Way,
 }
+
+/// Scroll regions and the offsets that bring a control into view.
+pub(crate) type Way = Vec<(ScrollHandle, Point<Pixels>)>;
 
 impl Global for Arrival {}
 
 impl Arrival {
     /// The offset at which `scroll` shows the innermost part heard so far, or
-    /// the control itself where that part is taller than the region.
+    /// the control itself where that part is taller than the region or there
+    /// is none.
     fn offset_in(&mut self, scroll: &ScrollHandle) -> Option<Point<Pixels>> {
         let sighting = self.sightings.pop_front();
-        let part = self.part.take()?;
+        let part = self.part.take();
         let (region, from) = (scroll.bounds(), scroll.offset());
-        let to = if part.size.height <= region.size.height {
+        let fits = part.is_some_and(|part| part.size.height <= region.size.height);
+        let to = if let Some(part) = part.filter(|_| fits) {
             offset_to(scroll, part)
         } else if let Some(control) = self.control {
-            offset_to(scroll, control)
+            if self.is_over(region) {
+                from
+            } else {
+                offset_to(scroll, control)
+            }
         } else {
+            let part = part?;
             match sighting {
-                Some(Sighting::InView) => from,
+                None => offset_to(scroll, part),
                 Some(Sighting::At(offset)) => point(from.x, offset.y),
-                Some(Sighting::Elsewhere) | None => offset_to(scroll, part),
+                Some(Sighting::InView | Sighting::Elsewhere) => from,
             }
         };
         if let Some(control) = &mut self.control {
@@ -323,6 +349,60 @@ impl Arrival {
             *control = control.intersect(&region);
         }
         Some(to)
+    }
+
+    /// Whether the control is in a popup over `region`. It keeps the regions
+    /// around its trigger, and they do not cut it off.
+    fn is_over(&self, region: Bounds<Pixels>) -> bool {
+        self.clip
+            .is_some_and(|clip| !clip.is_empty() && clip.intersect(&region) != clip)
+    }
+}
+
+/// Asks the marked parts and the scroll regions around a control how to bring
+/// it into view. Private to the dispatch tree: nothing binds it, and every
+/// listener passes it on.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = fluent_layout, no_json, no_register)]
+struct Locate;
+
+/// The way to the control at `bounds` that has `focus` and is cut off by
+/// `clip`: none where no scroll region around it would move, as for a control
+/// that something else hides. Nothing is scrolled.
+pub(crate) fn way_to(
+    focus: &FocusHandle,
+    bounds: Bounds<Pixels>,
+    clip: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Way {
+    // The regions scroll up and down only.
+    if bounds.left() >= clip.right() || bounds.right() <= clip.left() {
+        return Way::new();
+    }
+    *cx.default_global::<Arrival>() = Arrival {
+        window: Some(window.window_handle().window_id()),
+        control: Some(bounds),
+        clip: Some(clip),
+        ..Arrival::default()
+    };
+    focus.dispatch_action(&Locate, window, cx);
+    std::mem::take(cx.global_mut::<Arrival>()).way
+}
+
+/// Notes how far `scroll` has to go for the control being located.
+fn locate(scroll: &ScrollHandle, window: &Window, cx: &mut App) {
+    let Some(arrival) = arrival(window, cx) else {
+        return;
+    };
+    if arrival.is_over(scroll.bounds()) {
+        return;
+    }
+    let from = scroll.offset();
+    if let Some(to) = arrival.offset_in(scroll)
+        && to != from
+    {
+        arrival.way.push((scroll.clone(), to));
     }
 }
 
@@ -454,6 +534,12 @@ impl Element for TabFocusPart {
                 arrive(bounds, window, cx);
             }
         });
+        window.on_action(TypeId::of::<Locate>(), move |_, phase, window, cx| {
+            if phase == DispatchPhase::Bubble {
+                cx.propagate();
+                arrive(bounds, window, cx);
+            }
+        });
         self.0.paint(window, cx);
     }
 }
@@ -462,8 +548,14 @@ impl Element for TabFocusPart {
 /// its first child's bounds, which is the part itself.
 pub(crate) fn track(div: Div) -> Div {
     let place = Rc::new(Cell::new(None::<Bounds<Pixels>>));
-    let seen = place.clone();
+    let (seen, located) = (place.clone(), place.clone());
     div.on_children_prepainted(move |children, _, _| seen.set(children.first().copied()))
+        .on_action(move |_: &Locate, window, cx| {
+            cx.propagate();
+            if let Some(bounds) = located.get() {
+                arrive(bounds, window, cx);
+            }
+        })
         .on_key_up(move |_, window, cx| {
             if let Some(bounds) = place.get() {
                 arrive(bounds, window, cx);
@@ -475,7 +567,8 @@ pub(crate) fn track(div: Div) -> Div {
 /// access key to show the innermost marked part that contains focus. A part
 /// already in view stays put. In a part taller than the viewport, the control
 /// itself comes into view, or the part's top where Tab focuses an element that
-/// is not one of Base's controls.
+/// is not one of Base's controls. An access key scrolls to a control that is out
+/// of view altogether as it goes down, before it does anything.
 ///
 /// Give the region a bounded height and pass the same retained [`ScrollHandle`]
 /// to `track_scroll` and this function. Mark each row with [`KeptInView`].
@@ -508,17 +601,20 @@ pub(crate) fn track(div: Div) -> Div {
 /// ```
 pub fn reveal_tab_focus<E: InteractiveElement>(region: E, scroll: &ScrollHandle) -> E {
     let lookout = Rc::new(Lookout(scroll.clone()));
-    let scroll = scroll.clone();
-    Scrollbar::bind_scroll_parent(region, lookout, ScrollbarAxis::Vertical).on_key_up(
-        move |_, window, cx| {
+    let (scroll, located) = (scroll.clone(), scroll.clone());
+    Scrollbar::bind_scroll_parent(region, lookout, ScrollbarAxis::Vertical)
+        .on_action(move |_: &Locate, window, cx| {
+            cx.propagate();
+            locate(&located, window, cx);
+        })
+        .on_key_up(move |_, window, cx| {
             if let Some(to) = arrival(window, cx).and_then(|arrival| arrival.offset_in(&scroll))
                 && to != scroll.offset()
             {
                 scroll.set_offset(to);
                 window.refresh();
             }
-        },
-    )
+        })
 }
 
 /// The offset at which `scroll` shows all of `part`, or its top where it is
