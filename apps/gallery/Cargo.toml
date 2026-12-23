@@ -114,3 +114,10 @@ harness = false
 name = "layers"
 path = "tests/layers.rs"
 harness = false
+
+# Where the caret stands in a word that is read from right to left, which only
+# a system font lays out. The same runner; see the top of `tests/caret.rs`.
+[[test]]
+name = "caret"
+path = "tests/caret.rs"
+harness = false

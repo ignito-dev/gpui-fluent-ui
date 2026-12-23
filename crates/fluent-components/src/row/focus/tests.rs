@@ -1885,8 +1885,8 @@ fn the_stops_of_a_composite_list(cx: &mut TestAppContext) {
 
 // Step 0, item 6. A text field of the application's in a row, with marked
 // text. GPUI gives no way to ask a window whether the field it sends input
-// to has marked text, so the walk cannot check: Tab leaves, and GPUI ends
-// no composition on a move of focus between its own elements.
+// to has marked text, so the walk cannot check: Tab leaves. The field keeps
+// what was typed as its text, and is no longer composing.
 #[gpui_kit::test]
 fn a_field_that_does_not_keep_tab_while_composing_loses_focus(cx: &mut TestAppContext) {
     let after = handle(cx);
@@ -1919,7 +1919,8 @@ fn a_field_that_does_not_keep_tab_while_composing_loses_focus(cx: &mut TestAppCo
 
         w.press("tab", cx);
         assert!(after.is_focused(w), "Tab left the field");
-        assert!(state.read(cx).is_composing(), "its text is still marked");
+        assert!(!state.read(cx).is_composing(), "nothing is marked any more");
+        assert_eq!(state.read(cx).value().as_ref(), "にほん");
     });
 }
 

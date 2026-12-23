@@ -16,7 +16,7 @@ use gpui_kit::base::test_support::ElementSnapshot;
 use gpui_kit::test::{TestInput, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, ElementId, ElementInputHandler, Entity, Focusable as _,
-    IntoElement as _, ParentElement as _, Role, Styled as _, TestAppContext, Window, px,
+    IntoElement as _, ParentElement as _, Pixels, Role, Styled as _, TestAppContext, Window, px,
 };
 
 const SIZES: [(FluentSize, &str); 3] = [
@@ -1293,6 +1293,38 @@ fn rtl_mirrors_input_slots_and_adornment_insets(cx: &mut TestAppContext) {
     );
 }
 
+/// Where the text of `state` starts and ends in its box, from the left, and
+/// the width of the box, by the carets at the two ends of its value.
+///
+/// The stand-in for a font these tests are laid out with puts the letters of
+/// a right-to-left word in the order they are typed in, while the caret
+/// before such a letter is at its right and the one after it at its left. So
+/// the two carets are a letter in from the ends of a word that a font would
+/// have turned round, and the letter is added back here. With real fonts the
+/// carets are at the ends: `apps/gallery/tests/caret.rs`.
+fn text_extent(state: &InputState) -> (Pixels, Pixels, Pixels) {
+    let area = state.text_bounds().expect("the text is laid out");
+    let value = state.value();
+    let x = |offset: usize| {
+        let caret = state.range_to_bounds(&(offset..offset));
+        caret.expect("the offset is laid out").left() - area.left()
+    };
+    let (start, end) = (x(0), x(value.len()));
+    let turned = value
+        .chars()
+        .next()
+        .is_some_and(|first| ('\u{590}'..='\u{8ff}').contains(&first));
+    let letter = match value.char_indices().nth(1) {
+        Some((second, _)) if turned => (x(second) - start).abs(),
+        _ => px(0.),
+    };
+    (
+        start.min(end) - letter,
+        start.max(end) + letter,
+        area.size.width,
+    )
+}
+
 #[gpui_kit::test]
 fn live_single_line_text_aligns_to_start_edge_and_respects_explicit_style(cx: &mut TestAppContext) {
     use gpui_kit::TextAlign;
@@ -1329,25 +1361,19 @@ fn live_single_line_text_aligns_to_start_edge_and_respects_explicit_style(cx: &m
             window.render_frame(cx);
             window.render_frame(cx);
             let i = state.read(cx);
-            let area = i.text_bounds().expect("input text bounds");
-            let x = |off: usize| {
-                i.range_to_bounds(&(off..off))
-                    .expect("offset bounds")
-                    .left()
-                    - area.left()
-            };
-            let x0 = x(0);
-            let x_end = x(value.len());
-            (i.presentation().text_align(), area.size.width, x0, x_end)
+            let (left, right, width) = text_extent(i);
+            (i.presentation().text_align(), width, left, right)
         })
     };
 
     for (hint, value) in cases {
-        let (ltr_align, ltr_w, ltr_x0, ltr_xe) =
+        // An empty field's text is its hint, whose edges the field does not
+        // tell: only which edge it is aligned to is checked for one here.
+        let (ltr_align, ltr_w, ltr_left, ltr_right) =
             measure(cx, LayoutDirection::Ltr, hint, value, None);
-        let (rtl_align, rtl_w, rtl_x0, rtl_xe) =
+        let (rtl_align, rtl_w, rtl_left, rtl_right) =
             measure(cx, LayoutDirection::Rtl, hint, value, None);
-        let (rtl_left_align, rtl_left_w, rtl_left_x0, rtl_left_xe) =
+        let (explicit_align, explicit_w, explicit_left, explicit_right) =
             measure(cx, LayoutDirection::Rtl, hint, value, Some(TextAlign::Left));
 
         assert_eq!(
@@ -1356,39 +1382,34 @@ fn live_single_line_text_aligns_to_start_edge_and_respects_explicit_style(cx: &m
             "LTR default ({hint:?}/{value:?})"
         );
         assert_eq!(
-            ltr_x0.min(ltr_xe),
-            px(0.),
-            "LTR default ({hint:?}/{value:?}) should start at left edge: width={ltr_w:?} x0={ltr_x0:?} xe={ltr_xe:?}"
-        );
-
-        assert_eq!(
             rtl_align,
             TextAlign::Right,
-            "RTL default ({hint:?}/{value:?}) should align right: width={rtl_w:?} x0={rtl_x0:?} xe={rtl_xe:?}"
+            "RTL default ({hint:?}/{value:?})"
         );
-        if value.is_empty() {
-            assert!(
-                rtl_x0 > rtl_w / 2.,
-                "RTL default empty hint ({hint:?}) should start near right edge: width={rtl_w:?} x0={rtl_x0:?}"
-            );
-        } else {
-            let left = rtl_x0.min(rtl_xe);
-            let right = rtl_x0.max(rtl_xe);
-            assert!(
-                left > rtl_w / 2. && (rtl_w - right).abs() <= px(1.),
-                "RTL default text ({value:?}) should sit on right edge: width={rtl_w:?} span={left:?}..{right:?}"
-            );
-        }
-
         assert_eq!(
-            rtl_left_align,
+            explicit_align,
             TextAlign::Left,
             "RTL explicit .text_left() ({hint:?}/{value:?})"
         );
-        assert_eq!(
-            rtl_left_x0.min(rtl_left_xe),
-            px(0.),
-            "RTL explicit .text_left() ({hint:?}/{value:?}) should start at left edge: width={rtl_left_w:?} x0={rtl_left_x0:?} xe={rtl_left_xe:?}"
+        if value.is_empty() {
+            assert!(
+                ltr_left < ltr_w / 2. && rtl_left > rtl_w / 2. && explicit_left < explicit_w / 2.,
+                "empty hint ({hint:?}): the caret is at {ltr_left:?} of {ltr_w:?} in LTR, \
+                 {rtl_left:?} of {rtl_w:?} in RTL and {explicit_left:?} with .text_left()"
+            );
+            continue;
+        }
+        assert!(
+            ltr_left.abs() < px(0.01),
+            "LTR default ({value:?}) should start at the left edge: {ltr_left:?}..{ltr_right:?} of {ltr_w:?}"
+        );
+        assert!(
+            rtl_left > rtl_w / 2. && (rtl_w - rtl_right).abs() <= px(1.),
+            "RTL default ({value:?}) should sit on the right edge: {rtl_left:?}..{rtl_right:?} of {rtl_w:?}"
+        );
+        assert!(
+            explicit_left.abs() < px(0.01),
+            "RTL explicit .text_left() ({value:?}) should start at the left edge: {explicit_left:?}..{explicit_right:?} of {explicit_w:?}"
         );
     }
 
@@ -1894,15 +1915,10 @@ fn all_single_line_hosts_align_live_text_to_start_edge_in_rtl(cx: &mut TestAppCo
             TextAlign::Right,
             "{label}: expected TextAlign::Right in RTL"
         );
-        let area = i.text_bounds().expect("text bounds");
-        let len = i.value().len();
-        let x0 = i.range_to_bounds(&(0..0)).expect("x0").left() - area.left();
-        let xe = i.range_to_bounds(&(len..len)).expect("xe").left() - area.left();
-        let right = x0.max(xe);
+        let (left, right, width) = text_extent(i);
         assert!(
-            x0.min(xe) > area.size.width / 2. && (area.size.width - right).abs() <= px(1.5),
-            "{label}: expected right-aligned text in RTL: width={:?} x0={x0:?} xe={xe:?}",
-            area.size.width
+            left > width / 2. && (width - right).abs() <= px(1.5),
+            "{label}: expected right-aligned text in RTL: {left:?}..{right:?} of {width:?}"
         );
     };
 
@@ -1913,14 +1929,10 @@ fn all_single_line_hosts_align_live_text_to_start_edge_in_rtl(cx: &mut TestAppCo
             TextAlign::Left,
             "{label}: expected TextAlign::Left with explicit .text_left()"
         );
-        let area = i.text_bounds().expect("text bounds");
-        let len = i.value().len();
-        let x0 = i.range_to_bounds(&(0..0)).expect("x0").left() - area.left();
-        let xe = i.range_to_bounds(&(len..len)).expect("xe").left() - area.left();
-        assert_eq!(
-            x0.min(xe),
-            px(0.),
-            "{label}: expected left-aligned text with .text_left(): x0={x0:?} xe={xe:?}"
+        let (left, right, _) = text_extent(i);
+        assert!(
+            left.abs() < px(0.01),
+            "{label}: expected left-aligned text with .text_left(): {left:?}..{right:?}"
         );
     };
 
