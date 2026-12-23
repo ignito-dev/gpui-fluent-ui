@@ -20,6 +20,7 @@ use fluent_snapshot::{
 };
 use gpui_fluent_ui::ElementId;
 use gpui_fluent_ui::component::menu::part;
+use gpui_fluent_ui::component::{FluentSize, change_control_size};
 use gpui_fluent_ui::theme::FluentAppearance;
 use image::Rgba;
 
@@ -69,8 +70,14 @@ pub fn case(
         .padding(suite::PADDING)
         .viewport(width.as_f32() + WINDOW_ROOM, height.as_f32() + WINDOW_ROOM)
         .interaction(Interaction::Rest);
-    if Scenario::PICTURED.contains(&scenario) {
-        return suite::pictured(case, theme, worker.capture(spec, page, case));
+    if scenario == Scenario::Compact {
+        // Density is the whole application's, and once set it can't be unset,
+        // so this case has an application of its own.
+        let capture = Worker::default().session(spec, page, case, |session| {
+            session.drive(|_, cx, _| change_control_size(FluentSize::Small, cx))?;
+            session.capture()
+        });
+        return suite::pictured(case, theme, capture);
     }
     let state = name.rsplit('/').next().unwrap_or_default();
     let capture = match state {

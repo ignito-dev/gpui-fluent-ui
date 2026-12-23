@@ -158,8 +158,8 @@ pub fn in_place(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(Text::new(said.read(cx).clone()).secondary())
 }
 
-/// Leave no gap between the rows of a menu that should be as dense as the
-/// lists beside it. The first menu has the default, for comparison.
+/// Set the gap between the rows of a menu. A small menu has 2px by default, and
+/// none in an application that is small throughout.
 pub fn row_gap(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let said = window.use_keyed_state("menu-example/gap-said", cx, |_, _| SharedString::default());
     let list = || {

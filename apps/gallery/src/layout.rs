@@ -147,11 +147,6 @@ pub const CONTEXT_FOLDER_HEIGHT: Pixels = px(200.);
 pub const FIND_EDITOR_HEIGHT: Pixels = px(180.);
 pub const FIND_FLOATING_TOP: Pixels = px(64.);
 
-/// Two open menus side by side on the Menu page: the room for both and the
-/// column of each.
-pub const MENU_ROW_GAP_ROOM: Size<Pixels> = size(px(432.), px(320.));
-pub const MENU_ROW_GAP_COLUMN: Pixels = px(184.);
-
 /// Dimensions for desktop-tier gallery pages and examples.
 pub mod desktop {
     use gpui_fluent_ui::{Pixels, Size, px, size};
@@ -397,9 +392,6 @@ mod tests {
                 "status bar item min width",
                 desktop::STATUS_BAR_ITEM_MIN_WIDTH,
             ),
-            ("menu row gap room width", MENU_ROW_GAP_ROOM.width),
-            ("menu row gap room height", MENU_ROW_GAP_ROOM.height),
-            ("menu row gap column", MENU_ROW_GAP_COLUMN),
             ("datagrid many width", DATAGRID_MANY_WIDTH),
             ("calendar fit", CALENDAR_FIT_WIDTH),
             ("calendar wide fit", CALENDAR_WIDE_FIT_WIDTH),

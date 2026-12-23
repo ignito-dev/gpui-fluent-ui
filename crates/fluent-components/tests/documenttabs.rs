@@ -5544,3 +5544,39 @@ fn the_insertion_line_paints_over_a_small_selected_tabs_border_in_high_contrast(
     });
     cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
 }
+
+/// The all-tabs menu of a small strip has no gap between its rows in a compact
+/// application, open or not when the density changes.
+#[gpui_kit::test]
+fn the_all_tabs_menu_is_gapless_in_a_compact_application(cx: &mut TestAppContext) {
+    let docs = || ["a", "b"].map(|id| Doc::new(id, "Holiday photos")).to_vec();
+    let open = |cx: &mut TestAppContext, window| {
+        on(cx, window, |window: &mut Window, cx: &mut App| {
+            window.click(part::ALL_TABS, cx)
+        })
+    };
+    let gap = |cx: &mut TestAppContext, window| {
+        on(cx, window, |window: &mut Window, cx: &mut App| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let [a, b] = ["a", "b"].map(|id| bounds_of(window, part::all_tabs_item(id)));
+            b.top() - a.bottom()
+        })
+    };
+    let unset = mount_strip(cx, SMALL_WINDOW, docs(), "a", |s| s);
+    let small = mount_strip(cx, SMALL_WINDOW, docs(), "a", |s| s.small());
+    let medium = mount_strip(cx, SMALL_WINDOW, docs(), "a", |s| s.medium());
+    for strip in [&unset, &small, &medium] {
+        open(cx, strip.window);
+        assert_eq!(gap(cx, strip.window), px(2.));
+    }
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    for (strip, expected) in [(&unset, 0.), (&small, 0.), (&medium, 2.)] {
+        assert_eq!(gap(cx, strip.window), px(expected));
+    }
+    let later = mount_strip(cx, SMALL_WINDOW, docs(), "a", |s| s);
+    open(cx, later.window);
+    assert_eq!(gap(cx, later.window), px(0.));
+    cx.update(|cx| change_control_size(FluentSize::Medium, cx));
+    assert_eq!(gap(cx, unset.window), px(2.));
+}

@@ -19,9 +19,13 @@
 - Add `DocumentTab::status_icon`, which shows an icon after the title of a
   document tab, with a label for screen readers and the all-tabs menu. See
   [Marking tabs](docs/components/documenttabs.md#marking-tabs).
+- **Behaviour change:** small menus have no gap between their rows in a compact
+  application, one that called `change_control_size(FluentSize::Small, cx)`. They
+  have a row every 24px, where it was every 26px. Medium menus, and small ones in
+  any other application, keep the 2px.
 - Add `MenuList::with_row_gap`, which sets the gap between the rows of a menu and
-  its submenus. With zero, a small menu has a row every 24px. The default is
-  still 2px. See [Menu](docs/components/menu.md#sizes).
+  its submenus. `with_row_gap(px(2.))` gives a compact application the gap it
+  had. See [Menu](docs/components/menu.md#sizes).
 
 ## 0.2.3-alpha (2026-12-23)
 

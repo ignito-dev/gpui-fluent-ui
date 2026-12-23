@@ -825,13 +825,16 @@ impl MenuList {
         self.max_width
     }
 
-    /// Overrides Fluent's 2px between rows, at every size. With zero the rows
-    /// touch, so a small menu has one every 24px, as a dense application's
-    /// other lists may have.
+    /// Sets the gap between rows, at every size. By default it is Fluent's 2px,
+    /// or none in a small menu of a compact application, one that called
+    /// [`change_control_size`](crate::change_control_size) with
+    /// [`FluentSize::Small`]. With zero the rows touch, so a small menu has one
+    /// every 24px.
     ///
     /// The gap is between the list's entries: the rows of a [`MenuGroup`]
     /// touch anyway, and a divider keeps its own margin. A negative gap counts
-    /// as zero. Submenus have the same gap unless they set their own.
+    /// as zero. Submenus have the same gap unless they set their own. Where no
+    /// gap is set, each menu and submenu has the default of its own size.
     pub fn with_row_gap(mut self, gap: Pixels) -> Self {
         let gap = if gap.as_f32().is_finite() {
             gap.max(Pixels::ZERO)
@@ -843,7 +846,7 @@ impl MenuList {
     }
 
     /// The gap between rows set on the list, or `None` when it has its parent
-    /// menu's or Fluent's.
+    /// menu's or the default.
     pub fn row_gap(&self) -> Option<Pixels> {
         self.row_gap
     }
@@ -2092,8 +2095,8 @@ pub(crate) struct Look {
     gap: Pixels,
     /// The divider's margin above and below.
     divider_my: Pixels,
-    /// The gap between items where the list sets none, and the padding either
-    /// side of an item's text.
+    /// The gap between items where neither the list nor a compact application
+    /// says otherwise, and the padding either side of an item's text.
     hair: Pixels,
     /// The gap between items set on the list or on one it opened from.
     /// Submenus take it over.
@@ -2787,12 +2790,19 @@ fn column(
         cx,
     );
 
+    let gap = look
+        .row_gap
+        .unwrap_or(if crate::size::is_compact(look.size, cx) {
+            Pixels::ZERO
+        } else {
+            look.hair
+        });
     let column = div()
         .id(part::LIST)
         .test_support()
         .flex()
         .flex_col()
-        .gap(look.row_gap.unwrap_or(look.hair))
+        .gap(gap)
         .children(rows)
         .children(pending_focus)
         .into_any_element();
