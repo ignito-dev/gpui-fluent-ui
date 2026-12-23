@@ -4548,3 +4548,39 @@ fn enter_on_a_tab_is_not_also_its_parents(cx: &mut TestAppContext) {
         assert_eq!(heard.get(), 1);
     });
 }
+
+#[gpui_kit::test]
+fn reveal_tracks_its_tab_by_id_when_tabs_change_while_collapsed(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        // Closing earlier tabs while collapsed shifts the revealed tab's index.
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t11", |s| s);
+        strips.reveal(cx, 0, "t11");
+        strips.resize(cx, 0.);
+        strips.reveal(cx, 0, "t6");
+        strips.owners[0].update(cx, |owner, cx| {
+            owner.docs.drain(0..5);
+            cx.notify();
+        });
+        strips.settle(cx);
+        strips.resize(cx, 470.);
+        assert!(strips.shows(cx, 0, "t6"), "rtl {rtl}: shifted tab");
+        strips.close(cx);
+
+        // Replacing the revealed tab with another at the same index while
+        // collapsed must forget the closed tab instead of revealing the new one.
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", |s| s);
+        strips.reveal(cx, 0, "t0");
+        strips.resize(cx, 0.);
+        strips.reveal(cx, 0, "t11");
+        strips.owners[0].update(cx, |owner, cx| {
+            owner.docs.pop();
+            owner.docs.push(Doc::new("t12", "Project 12"));
+            cx.notify();
+        });
+        strips.settle(cx);
+        strips.resize(cx, 470.);
+        assert!(!strips.shows(cx, 0, "t12"), "rtl {rtl}: replacement tab");
+        strips.close(cx);
+    }
+}

@@ -420,9 +420,9 @@ pub struct DocumentTabsState {
     /// Layout direction from the last render, used to mirror horizontal scroll
     /// coordinates while keeping tabs in logical tree order.
     rtl: bool,
-    /// Logical tab index waiting for a settled layout to be scrolled into
-    /// view. In LTR the scroll handle keeps that of a new selection.
-    pending_scroll: Option<usize>,
+    /// Tab waiting for a settled layout to be scrolled into view. In LTR the
+    /// scroll handle keeps that of a new selection.
+    pending_scroll: Option<PendingScroll>,
     /// Boxes of the logical tabs in their row, from the last RTL prepaint.
     rtl_tab_bounds: Vec<Bounds<Pixels>>,
     /// Whether the selected tab (the first, with none selected) is to be kept
@@ -450,6 +450,15 @@ pub struct DocumentTabsState {
     /// The width the last layout left for the tabs, however many of them
     /// there were, or `None` before the first.
     room: Option<Pixels>,
+}
+
+/// A tab waiting for a settled layout to be scrolled into view.
+enum PendingScroll {
+    /// Identified by tab id so additions, removals or reordering before
+    /// layout settles still find the same tab or forget a closed one.
+    Id(SharedString),
+    /// A logical index from an internal caller such as reorder drop.
+    Index(usize),
 }
 
 /// The left and right edges of a tab measured from the left end of
@@ -560,7 +569,7 @@ impl DocumentTabsState {
     /// fit without them at the widths they would then have. Only then is the
     /// selected tab scrolled to, so it happens once and against the list as
     /// it stays.
-    fn laid_out(&mut self, layout: &StripLayout) -> bool {
+    fn laid_out(&mut self, layout: &StripLayout, ids: &[SharedString]) -> bool {
         self.room = Some(layout.room);
         self.separator = layout.separator;
         let widest = widest_tab(self.room, layout.separator);
@@ -605,8 +614,14 @@ impl DocumentTabsState {
         }
         if settled {
             let manual = self.manual_offset.take();
-            if let Some(ix) = self.pending_scroll.take() {
-                if let Some(slot) = self.slot(ix, layout.separator) {
+            if let Some(pending) = self.pending_scroll.take() {
+                let ix = match pending {
+                    PendingScroll::Id(id) => ids.iter().position(|tab| *tab == id),
+                    PendingScroll::Index(ix) => Some(ix),
+                };
+                if let Some(ix) = ix
+                    && let Some(slot) = self.slot(ix, layout.separator)
+                {
                     next = self.offset_showing(slot, offset);
                 }
             } else if self.kept_in_view
@@ -703,7 +718,9 @@ impl DocumentTabsState {
         self.rtl = rtl;
         self.manual_offset = None;
         self.rtl_tab_bounds.clear();
-        self.pending_scroll = None;
+        if matches!(self.pending_scroll, Some(PendingScroll::Index(_))) {
+            self.pending_scroll = None;
+        }
         self.last_slot = None;
         self.last_offset = -(self.scroll.max_offset().x + self.last_offset);
         self.scroll
@@ -727,29 +744,31 @@ impl DocumentTabsState {
                 .set_offset(point(offset, self.scroll.offset().y));
         }
         self.follow_scroll();
-        self.pending_scroll = Some(ix);
+        self.pending_scroll = Some(PendingScroll::Index(ix));
     }
 
-    /// Brings logical tab `ix` into view wherever the user had scrolled the
-    /// strip: at once as far as the last layout tells, and again once the next
-    /// one has settled. A tab that is all in view stays where it is.
-    fn show_tab(&mut self, ix: usize) {
-        let offset = self.clamp_offset(self.scroll.offset().x);
-        let in_view = self
-            .slot(ix, self.separator)
-            .is_some_and(|slot| self.offset_showing(slot, offset) == offset);
-        if !in_view {
-            self.scroll_to_tab(ix);
+    /// Brings logical tab `ix` (`id`) into view wherever the user had scrolled
+    /// the strip: at once as far as the last layout tells, and again once the
+    /// next one has settled. A tab that is all in view stays where it is.
+    fn show_tab(&mut self, ix: usize, id: SharedString) {
+        if self.scroll.bounds().size.width > px(0.5) {
+            let offset = self.clamp_offset(self.scroll.offset().x);
+            let in_view = self
+                .slot(ix, self.separator)
+                .is_some_and(|slot| self.offset_showing(slot, offset) == offset);
+            if !in_view {
+                self.scroll_to_tab(ix);
+            }
         }
-        self.pending_scroll = Some(ix);
+        self.pending_scroll = Some(PendingScroll::Id(id));
     }
 
-    /// Brings logical tab `ix` into view because the user chose it, and
+    /// Brings logical tab `ix` (`id`) into view because the user chose it, and
     /// redraws the strip: with that tab selected and focused already, nothing
     /// else would.
-    fn reveal_chosen(&mut self, ix: usize, cx: &mut App) {
+    fn reveal_chosen(&mut self, ix: usize, id: &SharedString, cx: &mut App) {
         self.revealing = None;
-        self.show_tab(ix);
+        self.show_tab(ix, id.clone());
         self.redraw(cx);
     }
 
@@ -903,7 +922,7 @@ impl DocumentTabsState {
         if let Some(handle) = self.focus_handles.get(target_id).cloned() {
             handle.focus(window, cx);
         }
-        self.reveal_chosen(target_index, cx);
+        self.reveal_chosen(target_index, target_id, cx);
     }
 
     /// Returns the index of the currently focused tab, if any tab in the strip
@@ -925,6 +944,7 @@ impl DocumentTabsState {
     /// negative toward end) and redraws the strip if it moved.
     fn scroll_by(&mut self, delta_x: Pixels, view: EntityId, cx: &mut App) {
         self.pending_scroll = None;
+        self.revealing = None;
         let max_x = self.scroll.max_offset().x;
         if max_x <= px(0.5) {
             return;
@@ -1588,6 +1608,11 @@ impl RenderOnce for DocumentTabs {
             state.set_direction(rtl);
             let handles =
                 state.sync_focus_handles(&self.id, &ids, selected_id.as_ref(), window, cx);
+            if let Some(PendingScroll::Id(ref id)) = state.pending_scroll
+                && !ids.iter().any(|tab| tab == id)
+            {
+                state.pending_scroll = None;
+            }
             // A new selection is always scrolled to. One that is not among the
             // tabs yet is new when it gets there.
             let selected_tab = selected_index.map(|ix| ids[ix].clone());
@@ -1603,7 +1628,7 @@ impl RenderOnce for DocumentTabs {
             if let Some(id) = state.revealing.take()
                 && let Some(ix) = ids.iter().position(|tab| *tab == id)
             {
-                state.show_tab(ix);
+                state.show_tab(ix, id);
             }
             if tab_count <= 1 {
                 state.overflowing = false;
@@ -2623,7 +2648,7 @@ impl RenderOnce for DocumentTabs {
                     .radio(is_selected)
                     .persist_on_click(false)
                     .on_click(move |_, window, cx| {
-                        state.update(cx, |s, cx| s.reveal_chosen(ix, cx));
+                        state.update(cx, |s, cx| s.reveal_chosen(ix, &id, cx));
                         if let Some(handler) = &on_select {
                             handler(&id, window, cx);
                         }
@@ -2712,10 +2737,18 @@ impl RenderOnce for DocumentTabs {
         let on_laid_out = {
             let state = state_entity.clone();
             let row_boxes = row_boxes.clone();
+            let ids = Rc::clone(&ids);
             move |boxes: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App| {
                 let Some((room, scroll_buttons)) =
                     StripLayout::read(&boxes, &row_boxes.borrow(), overflowing, reserved, rtl)
                 else {
+                    // Sync `last_offset` to whatever prepaint's scroll-to-item
+                    // or clamping left so the next render's `follow_scroll`
+                    // does not mistake it for a manual scroll and clear
+                    // `pending_scroll`.
+                    state.update(cx, |s, _| {
+                        s.last_offset = s.clamp_offset(s.scroll.offset().x);
+                    });
                     return;
                 };
                 let layout = StripLayout {
@@ -2727,7 +2760,7 @@ impl RenderOnce for DocumentTabs {
                     minimum,
                     kept: selected_index.unwrap_or(0),
                 };
-                if state.update(cx, |s, _| s.laid_out(&layout)) {
+                if state.update(cx, |s, _| s.laid_out(&layout, &ids)) {
                     window.on_next_frame(move |_, cx| cx.notify(view));
                 }
             }
@@ -2843,7 +2876,7 @@ impl RenderOnce for DocumentTabs {
                 if strip_focused {
                     s.focus_tab(&target_id, target, window, cx);
                 } else {
-                    s.reveal_chosen(target, cx);
+                    s.reveal_chosen(target, &target_id, cx);
                 }
             });
             if let Some(handler) = &select_next {
@@ -2870,7 +2903,7 @@ impl RenderOnce for DocumentTabs {
                 if strip_focused {
                     s.focus_tab(&target_id, target, window, cx);
                 } else {
-                    s.reveal_chosen(target, cx);
+                    s.reveal_chosen(target, &target_id, cx);
                 }
             });
             if let Some(handler) = &select_prev {
@@ -2986,7 +3019,7 @@ impl RenderOnce for DocumentTabs {
                 if strip_focused {
                     s.focus_tab(&target_id, action.0, window, cx);
                 } else {
-                    s.reveal_chosen(action.0, cx);
+                    s.reveal_chosen(action.0, &target_id, cx);
                 }
             });
             if let Some(handler) = &select_activate {
