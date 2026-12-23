@@ -195,8 +195,10 @@ fn dense_list() -> MenuList {
   with no gap a small one has 2px above and below it instead of 4px. The rows of
   a `MenuGroup` touch at any gap.
 - The focus ring is drawn over the rows it touches.
-- The lists of `Dropdown`, `Combobox`, `Select` and `CommandPalette` are not
-  menus and have gaps of their own.
+- The lists of `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox`, `TagPicker`
+  and `FontPicker` follow the same rule in a compact application (without a
+  `with_row_gap` setter). `CommandPalette` has its own list with no gap between
+  rows.
 
 ## Width
 
