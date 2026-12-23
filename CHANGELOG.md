@@ -18,12 +18,15 @@
 - **Behaviour change:** document tabs in the Underline appearance, and with them
   the tabs of a dock, no longer show a dot for unsaved changes. They look as they
   do without changes, and keep their close button. Screen readers and the all-tabs
-  menu still say "Modified". `DocumentTab::status_icon` can show the changes on a
-  tab. See [Unsaved changes on Underline
+  menu still say "Modified". `DocumentTab::status_icon`, and
+  `DockPanel::status_icon` in a dock, can show the changes on a tab. See [Unsaved changes on Underline
   tabs](docs/components/documenttabs.md#unsaved-changes-on-underline-tabs).
 - Add `DocumentTab::status_icon`, which shows an icon after the title of a
   document tab, with a label for screen readers and the all-tabs menu. See
   [Marking tabs](docs/components/documenttabs.md#marking-tabs).
+- Add `DockPanel::status_icon`, which does the same for the tab of a docked
+  panel. Panels that don't implement it look as they did. See [Status
+  icons](docs/components/dock.md#status-icons).
 - **Behaviour change:** small menus have no gap between their rows in a compact
   application, one that called `change_control_size(FluentSize::Small, cx)`. They
   have a row every 24px, where it was every 26px. Medium menus, and small ones in

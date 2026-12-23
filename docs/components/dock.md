@@ -157,8 +157,40 @@ scale. The Maximize button is always 24px. Panels keep their own sizes.
   but shows no dot, as no
   [Underline tab](documenttabs.md#unsaved-changes-on-underline-tabs) does. The
   usual close rules still apply.
+- Implement `DockPanel::status_icon` to put a glyph after the title, for a state
+  such as read-only or unsaved. See [Status icons](#status-icons).
 - Implement `DockPanel::tab_context_menu` to supply a `MenuList` for that
   panel. The default list is empty.
+
+### Status icons
+
+`DockPanel::status_icon(&self, &App) -> Option<(Icon, SharedString)>` gives the
+glyph and what it says in words, and gives none by default. The tab shows it as
+[a document tab does](documenttabs.md#marking-tabs), and the words join the tab's
+accessible description and its entry in the **All tabs** menu. The preview under
+the pointer while a tab is dragged shows the title and `icon` only.
+
+To show unsaved changes on the tab, return a dot in place of implementing
+`modified`:
+
+```rust,ignore
+impl DockPanel for Budget {
+    fn title(&self, _: &App) -> SharedString {
+        "Q3 budget".into()
+    }
+
+    fn status_icon(&self, _: &App) -> Option<(Icon, SharedString)> {
+        self.has_changes.then(|| {
+            let dot = Icon::new(IconName::Circle12Filled).with_edge(px(8.));
+            (dot, "Modified".into())
+        })
+    }
+}
+```
+
+Call `cx.notify()` on the panel when the answer changes. If the dock is inside a
+cached view, notify the `DockArea` as well: GPUI draws a cached view again only
+for what is on screen in it, and a panel behind another tab is not.
 
 ## Keyboard and accessibility
 

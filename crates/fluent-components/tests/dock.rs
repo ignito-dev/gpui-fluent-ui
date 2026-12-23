@@ -12,13 +12,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use common::{announced, bounds_of, mount, on, painted_boxes, painted_boxes_within};
+use fluent_assets::IconName;
 use fluent_components::dock::{
     self, DockArea, DockEvent, DockLayout, DockPanel, DockPlacement, DockSkin, Panel, PanelEvent,
     part,
 };
 use fluent_components::{
-    Button, Dialog, FluentSize, List, ListRow, ListState, MenuItem, MenuList, Sizable as _, Tree,
-    TreeItem, TreeState, change_control_size, documenttabs, menu, tooltip,
+    Button, Dialog, FluentSize, Icon, List, ListRow, ListState, MenuItem, MenuList, Sizable as _,
+    Tree, TreeItem, TreeState, change_control_size, documenttabs, menu, tooltip,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use fluent_tokens::BrandRamp;
@@ -50,6 +51,8 @@ const THEMES: [FluentAppearance; 3] = [
 struct Page {
     name: &'static str,
     closable: bool,
+    /// The words of its status icon, if it has one.
+    status: Option<&'static str>,
     focus: FocusHandle,
 }
 
@@ -70,6 +73,11 @@ impl DockPanel for Page {
 
     fn modified(&self, _: &App) -> bool {
         self.name == "Q3 budget"
+    }
+
+    fn status_icon(&self, _: &App) -> Option<(Icon, SharedString)> {
+        self.status
+            .map(|label| (Icon::new(IconName::LockClosed), label.into()))
     }
 
     fn tab_context_menu(&self, _: &mut Window, _: &App) -> MenuList {
@@ -155,6 +163,7 @@ impl Stage {
                 cx.new(|cx| Page {
                     name,
                     closable: true,
+                    status: None,
                     focus: cx.focus_handle(),
                 })
             })
@@ -460,6 +469,195 @@ fn a_modified_panel_is_announced_and_supplies_its_context_menu(cx: &mut TestAppC
                 .any(|item| item.label() == Some("Review budget"))
         );
     });
+}
+
+fn set_status(cx: &mut TestAppContext, page: &Entity<Page>, status: Option<&'static str>) {
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            page.status = status;
+            cx.notify();
+        })
+    });
+}
+
+/// Checks that the tab of `page` has a status icon that stands for `status`, or
+/// none.
+#[track_caller]
+fn assert_status(
+    stage: &Stage,
+    cx: &mut TestAppContext,
+    page: &Entity<Page>,
+    status: Option<&str>,
+    case: &str,
+) {
+    on(cx, stage.window, |window, _| {
+        let icon = window
+            .within(tab(page))
+            .try_find(documenttabs::part::STATUS_ICON)
+            .map(|icon| icon.bounds().size);
+        assert_eq!(icon, status.map(|_| size(px(16.), px(16.))), "{case}");
+        assert_eq!(window.find(tab(page)).description(), status, "{case}");
+    });
+}
+
+/// The icon a panel gives is on its tab, between the title and the close button,
+/// and its words are in the description and the all-tabs menu. A panel that
+/// gives none has a tab as it was.
+#[gpui_kit::test]
+fn a_panels_status_icon_is_on_its_tab_and_in_the_all_tabs_menu(cx: &mut TestAppContext) {
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        cx.update(|cx| change_control_size(tier, cx));
+        let stage = Stage::open(cx);
+        let [budget, notes, photos] = stage.pages(cx, ["Q3 budget", "Notes", "Photos"]);
+        one_group(&stage, cx, &[&budget, &notes, &photos]);
+        let plain = [&budget, &notes, &photos].map(|page| stage.bounds(cx, tab(page)).size);
+        for page in [&budget, &notes] {
+            set_status(cx, page, Some("Read-only"));
+        }
+        stage.settle(cx);
+
+        assert_status(&stage, cx, &notes, Some("Read-only"), "Notes");
+        assert_status(&stage, cx, &photos, None, "Photos");
+        assert_eq!(stage.bounds(cx, tab(&photos)).size, plain[2]);
+        let gap = if tier == FluentSize::Small { 4. } else { 6. };
+        for (page, before) in [(&budget, plain[0]), (&notes, plain[1])] {
+            let after = stage.bounds(cx, tab(page)).size;
+            assert_eq!(after.width, before.width + px(16. + gap), "{tier:?}");
+            assert_eq!(after.height, before.height, "{tier:?}");
+            on(cx, stage.window, |window, _| {
+                let title = window.within(tab(page)).find(documenttabs::part::TITLE);
+                let icon = window
+                    .within(tab(page))
+                    .find(documenttabs::part::STATUS_ICON);
+                let close = window.find((part::CLOSE, key(page)));
+                assert!(title.bounds().right() <= icon.bounds().left(), "{tier:?}");
+                assert!(icon.bounds().right() <= close.bounds().left(), "{tier:?}");
+            });
+        }
+
+        on(cx, stage.window, |window, _| {
+            assert_eq!(
+                window.find(tab(&budget)).description(),
+                Some("Modified. Read-only")
+            );
+        });
+        // The menu's text is not observed, but right to left its box is as wide
+        // as its words.
+        cx.update(|cx| LayoutDirection::Rtl.set_global(cx));
+        stage.settle(cx);
+        stage.click(cx, documenttabs::part::ALL_TABS);
+        on(cx, stage.window, |window, cx| {
+            let size = cx.fluent().typography.caption_2.size;
+            for (page, words) in [
+                (&budget, Some("Modified · Read-only")),
+                (&notes, Some("Read-only")),
+                (&photos, None),
+            ] {
+                let shown = window
+                    .within(documenttabs::part::all_tabs_item(&key(page).to_string()))
+                    .try_find(menu::part::SUB_TEXT)
+                    .map(|text| text.bounds().size.width);
+                let words = words.map(|words| {
+                    let run = window.text_style().to_run(words.len());
+                    let line = window.text_system().layout_line(words, size, &[run], None);
+                    line.width.ceil()
+                });
+                assert_eq!(shown, words, "{tier:?}");
+            }
+        });
+        cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+    }
+}
+
+/// In a narrow pane the title gives way, not the icon.
+#[gpui_kit::test]
+fn a_narrow_pane_keeps_a_status_icon_whole(cx: &mut TestAppContext) {
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        cx.update(|cx| change_control_size(tier, cx));
+        for width in [240., 160., 100.] {
+            let stage = Stage::open(cx);
+            let [long, other] =
+                stage.pages(cx, ["Household spending of the last three years", "Other"]);
+            two_groups(&stage, cx, &[&long], &[&other], px(width));
+            set_status(cx, &long, Some("Read-only"));
+            stage.settle(cx);
+
+            let case = format!("{tier:?} at {width}px");
+            assert_status(&stage, cx, &long, Some("Read-only"), &case);
+            on(cx, stage.window, |window, _| {
+                let tab_box = bounds_of(window, tab(&long));
+                let within = window.within(tab(&long));
+                let title = within.find(documenttabs::part::TITLE).bounds();
+                let icon = within.find(documenttabs::part::STATUS_ICON).bounds();
+                let close = bounds_of(window, (part::CLOSE, key(&long)));
+                assert!(tab_box.left() <= title.left(), "{case}");
+                assert!(title.right() <= icon.left(), "{case}");
+                assert!(icon.right() <= close.left(), "{case}");
+                assert!(close.right() <= tab_box.right(), "{case}");
+            });
+        }
+    }
+}
+
+/// A panel that notifies brings the frame its tab changes in, whether it is the
+/// one shown, which is drawn as a cached view, or one behind it, which is not
+/// drawn at all.
+#[gpui_kit::test]
+fn a_changed_status_icon_is_drawn_without_anything_else(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [shown, hidden] = stage.pages(cx, ["Shown", "Hidden"]);
+    one_group(&stage, cx, &[&shown, &hidden]);
+    // From here on no frame is asked for: the change has to bring its own.
+    for page in [&shown, &hidden] {
+        for status in [Some("Read-only"), Some("Offline"), None] {
+            set_status(cx, page, status);
+            cx.run_until_parked();
+            assert_status(&stage, cx, page, status, &format!("{status:?}"));
+        }
+    }
+}
+
+/// The tab keeps its icon while it is dragged and in the pane it is dropped in,
+/// where it follows the panel as before.
+#[gpui_kit::test]
+fn a_status_icon_goes_with_its_panel_to_another_pane(cx: &mut TestAppContext) {
+    let stage = Stage::open(cx);
+    let [alpha, beta, gamma] = stage.pages(cx, ["Alpha", "Beta", "Gamma"]);
+    two_groups(&stage, cx, &[&alpha, &beta], &[&gamma], px(360.));
+    set_status(cx, &beta, Some("Read-only"));
+    stage.settle(cx);
+
+    let target = stage.bounds(cx, tab(&gamma));
+    let from = stage.bounds(cx, tab(&beta)).center();
+    let to = target.center();
+    on(cx, stage.window, |window, cx| {
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        for step in 1..=6 {
+            let along = step as f32 / 6.;
+            let at = point(
+                from.x + (to.x - from.x) * along,
+                from.y + (to.y - from.y) * along,
+            );
+            window.pointer_move(at, Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+        }
+        assert!(cx.has_active_drag());
+    });
+    assert_status(&stage, cx, &beta, Some("Read-only"), "while dragged");
+
+    on(cx, stage.window, |window, cx| {
+        window.pointer_up(to, MouseButton::Left, cx);
+    });
+    stage.settle(cx);
+    assert_eq!(stage.bounds(cx, tab(&beta)).left(), target.left());
+    assert_status(&stage, cx, &beta, Some("Read-only"), "dropped");
+    assert_status(&stage, cx, &alpha, None, "Alpha");
+    assert_status(&stage, cx, &gamma, None, "Gamma");
+
+    set_status(cx, &beta, None);
+    cx.run_until_parked();
+    assert_status(&stage, cx, &beta, None, "changed there");
 }
 
 #[gpui_kit::test]
@@ -780,6 +978,7 @@ fn a_layout_survives_a_save_and_a_load(cx: &mut TestAppContext) {
                 dock::panel(cx.new(|cx| Page {
                     name,
                     closable: true,
+                    status: None,
                     focus: cx.focus_handle(),
                 }))
             });

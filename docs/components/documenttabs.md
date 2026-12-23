@@ -396,6 +396,9 @@ fn budget_tab(has_changes: bool) -> DocumentTab {
 }
 ```
 
+The tabs of a [dock](dock.md#status-icons) are Underline tabs. There
+`DockPanel::status_icon` gives a panel's tab its icon.
+
 ### Actions
 
 The application binds these per platform (for example `ctrl-tab` / `ctrl-w` /

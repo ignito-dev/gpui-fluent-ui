@@ -9,15 +9,21 @@
 //! start on the main thread on macOS, so it runs under
 //! `fluent_snapshot::runner`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use anyhow::{Context as _, Result, ensure};
 use fluent_gallery::brand::APPEARANCES;
 use fluent_snapshot::{Capture, Harness, Rect, Session, Spec, Target, rgba8};
 use gpui_fluent_ui::assets::IconName;
+use gpui_fluent_ui::component::dock::{self, DockLayout, DockPanel, Panel, PanelEvent};
 use gpui_fluent_ui::component::documenttabs::part;
 use gpui_fluent_ui::component::{DocumentTab, DocumentTabs, DocumentTabsAppearance, Icon};
 use gpui_fluent_ui::theme::{FluentAppearance, FluentTheme};
 use gpui_fluent_ui::{
-    App, AppContext as _, Div, Hsla, ParentElement as _, Styled as _, Window, div, px, rgb,
+    App, AppContext as _, Context, Div, EventEmitter, FocusHandle, Focusable, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Window, div, px, rgb,
 };
 use image::Rgba;
 
@@ -300,11 +306,122 @@ fn a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast() {
     });
 }
 
+/// A panel whose status icon is a filled circle, in a colour of its own if it
+/// has one.
+struct Marked {
+    color: Option<Hsla>,
+    focus: FocusHandle,
+}
+
+impl Panel for Marked {
+    fn panel_name(&self) -> &'static str {
+        "marked"
+    }
+}
+
+impl DockPanel for Marked {
+    fn title(&self, _: &App) -> SharedString {
+        "Q3 budget".into()
+    }
+
+    fn status_icon(&self, _: &App) -> Option<(Icon, SharedString)> {
+        let icon = Icon::new(IconName::Circle12Filled);
+        let icon = match self.color {
+            Some(color) => icon.with_color(color),
+            None => icon,
+        };
+        Some((icon, "Read-only".into()))
+    }
+}
+
+impl EventEmitter<PanelEvent> for Marked {}
+
+impl Focusable for Marked {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Marked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().track_focus(&self.focus).size_full()
+    }
+}
+
+/// Two docked panels, the first shown, with the pointer in the case's state on
+/// one. Returns the colour at the centre of that tab's status icon.
+fn docked_icon(harness: &mut Harness, color: Option<Hsla>, case: Case) -> Result<Rgba<u8>> {
+    let ids = Rc::new(RefCell::new(Vec::new()));
+    harness.session(
+        Spec::new().theme(case.theme).viewport(480., 200.),
+        {
+            let ids = ids.clone();
+            move |window, cx| {
+                let area = window.use_keyed_state("area", cx, |window, cx| {
+                    let mut area = dock::dock_area("area", None, window, cx);
+                    let mut tabs = DockLayout::tabs();
+                    for _ in TABS {
+                        let panel = cx.new(|cx| Marked {
+                            color,
+                            focus: cx.focus_handle(),
+                        });
+                        ids.borrow_mut().push(panel.entity_id().as_u64());
+                        tabs = tabs.panel_view(dock::panel(panel), cx);
+                    }
+                    area.set_center(tabs, window, cx);
+                    area
+                });
+                div().w(px(440.)).h(px(160.)).child(area)
+            }
+        },
+        |session| {
+            let at = usize::from(!case.is_selected());
+            let tab = (dock::part::TAB, ids.borrow()[at]);
+            match case.state {
+                State::Rest => {}
+                State::Hover => session.hover(&Target::element(tab))?,
+                State::Pressed => session.press(&Target::element(tab))?,
+            }
+            let capture = session.capture()?;
+            center(&capture, capture.element_within(tab, part::STATUS_ICON))
+        },
+    )
+}
+
+fn a_docked_tabs_status_icon_has_the_colors_of_a_document_tabs() {
+    let harness = &mut Harness::new().expect("the harness starts");
+    for &(theme, ..) in APPEARANCES.iter() {
+        let tokens = harness.with_theme(theme, |theme, _| theme.clone());
+        for (color, tab) in [None, Some(own())]
+            .into_iter()
+            .flat_map(|color| TABS.map(|tab| (color, tab)))
+        {
+            for state in [State::Rest, State::Hover, State::Pressed] {
+                let case = Case {
+                    theme,
+                    appearance: DocumentTabsAppearance::Underline,
+                    tab,
+                    state,
+                };
+                let expected = color
+                    .filter(|_| theme != FluentAppearance::HighContrast)
+                    .unwrap_or_else(|| case.icon(&tokens));
+                let checked = docked_icon(harness, color, case)
+                    .and_then(|icon| ensure_near("status icon", icon, expected));
+                if let Err(error) = checked {
+                    panic!("{case:?}, {color:?}: {error:#}");
+                }
+            }
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     fluent_snapshot::runner::main(fluent_snapshot::capture_tests![
         unsaved_dots_have_the_brand_color_unless_told_to_have_the_texts,
         an_underline_tab_looks_the_same_with_unsaved_changes,
         a_status_icon_has_the_color_of_the_tabs_icon,
         a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast,
+        a_docked_tabs_status_icon_has_the_colors_of_a_document_tabs,
     ])
 }
