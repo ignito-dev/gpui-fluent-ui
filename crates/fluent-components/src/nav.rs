@@ -1779,8 +1779,9 @@ fn row_button(
     } else {
         icon
     };
-    // The button's padding places Fluent's icon in the row; a compact
-    // application's smaller one keeps the same middle.
+    // The button's top padding places Fluent's icon in the row while
+    // `items_start` is set; a compact application's smaller one keeps the same
+    // vertical middle. Horizontally the button already centres its glyph.
     let inset = (ICON_BOX - metrics.icon.edge()) / 2.;
     Button::new(id)
         .with_size(FluentSize::Small)
@@ -1797,8 +1798,8 @@ fn row_button(
         .min_w(ROW_BUTTON_WIDTH)
         .h(metrics.row_height())
         .items_start()
-        .ps(ROW_BUTTON_PADDING_START + inset, cx)
-        .pe(ROW_BUTTON_PADDING_END - inset, cx)
+        .ps(ROW_BUTTON_PADDING_START, cx)
+        .pe(ROW_BUTTON_PADDING_END, cx)
         .pt(inset
             + if metrics.is_small() {
                 ROW_BUTTON_PADDING_TOP_SMALL
