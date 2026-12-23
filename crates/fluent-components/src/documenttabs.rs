@@ -420,9 +420,10 @@ pub struct DocumentTabsState {
     /// Layout direction from the last render, used to mirror horizontal scroll
     /// coordinates while keeping tabs in logical tree order.
     rtl: bool,
-    /// Logical tab index waiting for a settled layout to be scrolled into view
-    /// in RTL. In LTR the scroll handle keeps it.
-    pending_rtl_scroll: Option<usize>,
+    /// Logical tab index waiting for a settled layout to be scrolled into
+    /// view: any in RTL, and in LTR one that was in view when it was chosen.
+    /// The scroll handle keeps the others in LTR.
+    pending_scroll: Option<usize>,
     /// Boxes of the logical tabs in their row, from the last RTL prepaint.
     rtl_tab_bounds: Vec<Bounds<Pixels>>,
     /// Whether the selected tab (the first, with none selected) is to be kept
@@ -440,6 +441,8 @@ pub struct DocumentTabsState {
     manual_offset: Option<Pixels>,
     /// The slot of the tab to keep in view as the last layout had it.
     last_slot: Option<Slot>,
+    /// The width of a tab's separator in the last layout.
+    separator: Pixels,
     /// The width the last layout left for the tabs, however many of them
     /// there were, or `None` before the first.
     room: Option<Pixels>,
@@ -529,13 +532,14 @@ impl DocumentTabsState {
             can_scroll_start: false,
             can_scroll_end: false,
             rtl: false,
-            pending_rtl_scroll: None,
+            pending_scroll: None,
             rtl_tab_bounds: Vec::new(),
             kept_in_view: true,
             selecting: false,
             last_offset: px(0.),
             manual_offset: None,
             last_slot: None,
+            separator: px(0.),
             room: None,
         }
     }
@@ -552,6 +556,7 @@ impl DocumentTabsState {
     /// it stays.
     fn laid_out(&mut self, layout: &StripLayout) -> bool {
         self.room = Some(layout.room);
+        self.separator = layout.separator;
         let widest = widest_tab(self.room, layout.separator);
         let resized = (widest - layout.widest).abs() > px(0.5);
         let selecting = std::mem::take(&mut self.selecting);
@@ -559,7 +564,7 @@ impl DocumentTabsState {
             // A lone tab shrinks with the strip instead, and is all in view.
             self.kept_in_view = true;
             self.manual_offset = None;
-            self.pending_rtl_scroll = None;
+            self.pending_scroll = None;
             return false;
         }
         let was_overflowing = self.overflowing;
@@ -594,7 +599,7 @@ impl DocumentTabsState {
         }
         if settled {
             let manual = self.manual_offset.take();
-            if let Some(ix) = self.pending_rtl_scroll.take() {
+            if let Some(ix) = self.pending_scroll.take() {
                 if let Some(slot) = self.slot(ix, layout.separator) {
                     next = self.offset_showing(slot, offset);
                 }
@@ -676,7 +681,7 @@ impl DocumentTabsState {
         }
         self.last_offset = offset;
         self.manual_offset = None;
-        self.pending_rtl_scroll = None;
+        self.pending_scroll = None;
         if let Some(slot) = self.last_slot {
             self.kept_in_view = self.offset_showing(slot, offset) == offset;
         }
@@ -691,7 +696,7 @@ impl DocumentTabsState {
         self.rtl = rtl;
         self.manual_offset = None;
         self.rtl_tab_bounds.clear();
-        self.pending_rtl_scroll = None;
+        self.pending_scroll = None;
         self.last_slot = None;
         self.last_offset = -(self.scroll.max_offset().x + self.last_offset);
         self.scroll
@@ -705,6 +710,7 @@ impl DocumentTabsState {
     /// and again after the next one.
     pub(crate) fn scroll_to_tab(&mut self, ix: usize) {
         if !self.rtl {
+            self.pending_scroll = None;
             self.scroll.scroll_to_item(ix);
             return;
         }
@@ -714,7 +720,24 @@ impl DocumentTabsState {
                 .set_offset(point(offset, self.scroll.offset().y));
         }
         self.follow_scroll();
-        self.pending_rtl_scroll = Some(ix);
+        self.pending_scroll = Some(ix);
+    }
+
+    /// Brings logical tab `ix` into view because the user chose it, wherever
+    /// they had scrolled the strip, and redraws `view`: with that tab selected
+    /// and focused already, nothing else would. A tab that is all in view
+    /// stays where it is, unless the next layout moves it.
+    fn reveal_chosen(&mut self, ix: usize, view: EntityId, cx: &mut App) {
+        let offset = self.clamp_offset(self.scroll.offset().x);
+        let in_view = self
+            .slot(ix, self.separator)
+            .is_some_and(|slot| self.offset_showing(slot, offset) == offset);
+        if in_view {
+            self.pending_scroll = Some(ix);
+        } else {
+            self.scroll_to_tab(ix);
+        }
+        cx.notify(view);
     }
 
     /// The underlying horizontal scroll handle.
@@ -801,6 +824,7 @@ impl DocumentTabsState {
         &mut self,
         ids: &[SharedString],
         closing_ix: usize,
+        view: EntityId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -815,11 +839,11 @@ impl DocumentTabsState {
             return;
         }
         if let Some(next_id) = ids.get(closing_ix + 1).cloned() {
-            self.focus_tab(&next_id, closing_ix, window, cx);
+            self.focus_tab(&next_id, closing_ix, view, window, cx);
         } else if closing_ix > 0
             && let Some(prev_id) = ids.get(closing_ix - 1).cloned()
         {
-            self.focus_tab(&prev_id, closing_ix - 1, window, cx);
+            self.focus_tab(&prev_id, closing_ix - 1, view, window, cx);
         } else {
             self.active_stop = None;
             self.container_focus.focus(window, cx);
@@ -832,6 +856,7 @@ impl DocumentTabsState {
         &mut self,
         target_id: &SharedString,
         target_index: usize,
+        view: EntityId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -845,7 +870,7 @@ impl DocumentTabsState {
         if let Some(handle) = self.focus_handles.get(target_id).cloned() {
             handle.focus(window, cx);
         }
-        self.scroll_to_tab(target_index);
+        self.reveal_chosen(target_index, view, cx);
     }
 
     /// Returns the index of the currently focused tab, if any tab in the strip
@@ -866,7 +891,7 @@ impl DocumentTabsState {
     /// Scrolls horizontally by `delta_x` (positive scrolls toward start,
     /// negative toward end) and redraws the strip if it moved.
     fn scroll_by(&mut self, delta_x: Pixels, view: EntityId, cx: &mut App) {
-        self.pending_rtl_scroll = None;
+        self.pending_scroll = None;
         let max_x = self.scroll.max_offset().x;
         if max_x <= px(0.5) {
             return;
@@ -1254,7 +1279,7 @@ impl DocumentTabs {
     }
 
     /// Called when the user selects a tab by click, arrow key, action or
-    /// all-tabs menu.
+    /// all-tabs menu, also when that tab is selected already.
     pub fn on_select(
         mut self,
         handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
@@ -1903,7 +1928,9 @@ impl RenderOnce for DocumentTabs {
                                 cx.stop_propagation();
                                 if let Some(handler) = &on_close {
                                     close_state.update(cx, |s, cx| {
-                                        s.focus_successor_for_close(&close_ids, ix, window, cx);
+                                        s.focus_successor_for_close(
+                                            &close_ids, ix, view, window, cx,
+                                        );
                                     });
                                     handler(&close_id, window, cx);
                                 }
@@ -2247,7 +2274,7 @@ impl RenderOnce for DocumentTabs {
                                 cx.stop_propagation();
                                 if let Some(handler) = &on_close {
                                     state.update(cx, |s, cx| {
-                                        s.focus_successor_for_close(&ids, ix, window, cx);
+                                        s.focus_successor_for_close(&ids, ix, view, window, cx);
                                     });
                                     handler(&tab_id, window, cx);
                                 }
@@ -2268,7 +2295,7 @@ impl RenderOnce for DocumentTabs {
                             // next.
                             let count = event.click_count();
                             let is_double_click = state.update(cx, |s, cx| {
-                                s.focus_tab(&tab_id, ix, window, cx);
+                                s.focus_tab(&tab_id, ix, view, window, cx);
                                 if count >= 2 && count.is_multiple_of(2) {
                                     s.last_clicked_tab.take().as_ref() == Some(&tab_id)
                                 } else {
@@ -2305,7 +2332,7 @@ impl RenderOnce for DocumentTabs {
                                 let target_id = ids[target].clone();
                                 let focus = |window: &mut Window, cx: &mut App| {
                                     state.update(cx, |s, cx| {
-                                        s.focus_tab(&target_id, target, window, cx)
+                                        s.focus_tab(&target_id, target, view, window, cx)
                                     });
                                 };
                                 if !dock_selection {
@@ -2326,6 +2353,7 @@ impl RenderOnce for DocumentTabs {
                                 "home" => move_to(0, window, cx),
                                 "end" => move_to(last, window, cx),
                                 "enter" | "space" => {
+                                    state.update(cx, |s, cx| s.reveal_chosen(ix, view, cx));
                                     if let Some(handler) = &on_select {
                                         handler(&tab_id, window, cx);
                                     }
@@ -2337,7 +2365,7 @@ impl RenderOnce for DocumentTabs {
                                 {
                                     if let Some(handler) = &on_close {
                                         state.update(cx, |s, cx| {
-                                            s.focus_successor_for_close(&ids, ix, window, cx);
+                                            s.focus_successor_for_close(&ids, ix, view, window, cx);
                                         });
                                         handler(&tab_id, window, cx);
                                     }
@@ -2561,7 +2589,7 @@ impl RenderOnce for DocumentTabs {
                     .radio(is_selected)
                     .persist_on_click(false)
                     .on_click(move |_, window, cx| {
-                        state.update(cx, |s, _| s.scroll_to_tab(ix));
+                        state.update(cx, |s, cx| s.reveal_chosen(ix, view, cx));
                         if let Some(handler) = &on_select {
                             handler(&id, window, cx);
                         }
@@ -2779,9 +2807,9 @@ impl RenderOnce for DocumentTabs {
             let strip_focused = focused.is_some();
             state_next.update(cx, |s, cx| {
                 if strip_focused {
-                    s.focus_tab(&target_id, target, window, cx);
+                    s.focus_tab(&target_id, target, view, window, cx);
                 } else {
-                    s.scroll_to_tab(target);
+                    s.reveal_chosen(target, view, cx);
                 }
             });
             if let Some(handler) = &select_next {
@@ -2806,9 +2834,9 @@ impl RenderOnce for DocumentTabs {
             let strip_focused = focused.is_some();
             state_prev.update(cx, |s, cx| {
                 if strip_focused {
-                    s.focus_tab(&target_id, target, window, cx);
+                    s.focus_tab(&target_id, target, view, window, cx);
                 } else {
-                    s.scroll_to_tab(target);
+                    s.reveal_chosen(target, view, cx);
                 }
             });
             if let Some(handler) = &select_prev {
@@ -2833,7 +2861,7 @@ impl RenderOnce for DocumentTabs {
                 && let Some(handler) = &close_handler
             {
                 state_close.update(cx, |s, cx| {
-                    s.focus_successor_for_close(&ids_close, ix, window, cx);
+                    s.focus_successor_for_close(&ids_close, ix, view, window, cx);
                 });
                 handler(&ids_close[ix], window, cx);
             }
@@ -2922,9 +2950,9 @@ impl RenderOnce for DocumentTabs {
                 .is_some();
             state_activate.update(cx, |s, cx| {
                 if strip_focused {
-                    s.focus_tab(&target_id, action.0, window, cx);
+                    s.focus_tab(&target_id, action.0, view, window, cx);
                 } else {
-                    s.scroll_to_tab(action.0);
+                    s.reveal_chosen(action.0, view, cx);
                 }
             });
             if let Some(handler) = &select_activate {

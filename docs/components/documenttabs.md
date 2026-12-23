@@ -288,6 +288,8 @@ The application binds these per platform (for example `ctrl-tab` / `ctrl-w` /
 ## Behaviour
 
 **Selection and pointer.** Clicking a tab selects it (`on_select`).
+`on_select` is also called when the user chooses the selected tab again, by
+any way there is to choose one.
 Double-clicking the same tab fires `on_double_click` with its id, once for
 every second click of a run of quick clicks. The first click of the pair
 selects the tab; with `on_double_click` set, the second does not call
@@ -319,7 +321,9 @@ text scale or the layout direction changes, tabs are reordered, or a title,
 icon or close button comes, goes or grows. If you scrolled away from the
 selection, by wheel, trackpad or scroll button, such a change leaves the
 strip where you scrolled it, within the new scroll range. A new selection is
-always scrolled to. Under a right-to-left layout direction, the strip, tab internals
+always scrolled to. So is a tab the user chooses by click, key, action or the
+all-tabs menu, even if it is selected already or the application does not
+select it. A tab that is all in view stays where it is. Under a right-to-left layout direction, the strip, tab internals
 (icon, title, close/pin/unsaved slot), new-tab button and
 all-tabs button mirror right-to-left, and an overflowing strip starts at the
 right edge and scrolls leftward. Each scroll button announces the direction
