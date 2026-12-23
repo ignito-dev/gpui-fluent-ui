@@ -558,7 +558,11 @@ impl Render for OpenMenu {
                 div().w(MENU_ROW_GAP_COLUMN).child(
                     Menu::new(id)
                         .with_size(size)
-                        .trigger(Button::new(SharedString::from(format!("{id}/trigger"))).with_size(size).label(label))
+                        .trigger(
+                            Button::new(SharedString::from(format!("{id}/trigger")))
+                                .with_size(size)
+                                .label(label),
+                        )
                         .list(list)
                         .open(true),
                 )
