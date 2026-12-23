@@ -263,6 +263,8 @@ struct Target {
     takes_focus: bool,
     /// Whether `focus` is a box, whose first tab stop takes focus.
     is_box: bool,
+    /// Whether this is not the control but a label of it, elsewhere.
+    is_label: bool,
     /// What the key does beyond focusing the control.
     activate: Option<Activate>,
     click: ClickEvent,
@@ -333,7 +335,14 @@ impl SurfaceKind {
 impl Target {
     /// How the regions around it have to scroll for it, if that would show it.
     fn way(&self, window: &mut Window, cx: &mut App) -> Way {
-        way_to(&self.focus, self.bounds, self.clip, window, cx)
+        way_to(
+            &self.focus,
+            self.bounds,
+            self.clip,
+            self.is_label,
+            window,
+            cx,
+        )
     }
 
     /// Does what its key does. One of several is only focused. Returns whether
@@ -573,22 +582,53 @@ pub(crate) fn target(
     takes_focus: bool,
     activate: Option<Activate>,
 ) -> impl IntoElement + use<> {
-    paint_target(key, focus.clone(), takes_focus, false, activate)
+    paint_target(
+        key,
+        focus.clone(),
+        activate,
+        Targeted {
+            takes_focus,
+            ..Targeted::default()
+        },
+    )
 }
 
 /// Makes the box that tracks `focus` the target of `key`, which focuses the
 /// first tab stop in it.
 #[cfg(feature = "field")]
 pub(crate) fn box_target(key: AccessKey, focus: &FocusHandle) -> impl IntoElement + use<> {
-    paint_target(key, focus.clone(), true, true, None)
+    let how = Targeted {
+        takes_focus: true,
+        is_box: true,
+        ..Targeted::default()
+    };
+    paint_target(key, focus.clone(), None, how)
+}
+
+/// Makes the label this is a child of the target of `key`, which focuses the
+/// `control` it names.
+pub(crate) fn label_target(key: AccessKey, control: &FocusHandle) -> impl IntoElement + use<> {
+    let how = Targeted {
+        takes_focus: true,
+        is_label: true,
+        ..Targeted::default()
+    };
+    paint_target(key, control.clone(), None, how)
+}
+
+/// How a [`Target`] stands to what it focuses.
+#[derive(Clone, Copy, Default)]
+struct Targeted {
+    takes_focus: bool,
+    is_box: bool,
+    is_label: bool,
 }
 
 fn paint_target(
     key: AccessKey,
     focus: FocusHandle,
-    takes_focus: bool,
-    is_box: bool,
     activate: Option<Activate>,
+    how: Targeted,
 ) -> impl IntoElement + use<> {
     canvas(
         |_, _, _| {},
@@ -601,8 +641,9 @@ fn paint_target(
             let target = Rc::new(Target {
                 key: key.key,
                 focus,
-                takes_focus,
-                is_box,
+                takes_focus: how.takes_focus,
+                is_box: how.is_box,
+                is_label: how.is_label,
                 activate,
                 click: ClickEvent::Keyboard(KeyboardClickEvent {
                     button: KeyboardButton::Enter,
@@ -832,12 +873,12 @@ impl AccessKeys {
         });
     }
 
-    /// Where the control that `focus` belongs to is, if it has an access key,
-    /// and what cuts it off.
+    /// Where the control that `focus` belongs to is, and what cuts it off: its
+    /// label if it has no access key itself.
     pub(crate) fn place_of(&self, focus: &FocusHandle) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
-        let targets = self.targets.borrow();
-        let mut targets = targets.iter().filter_map(Weak::upgrade);
-        let target = targets.find(|target| target.focus == *focus)?;
+        let mut targets = live(&self.targets);
+        targets.retain(|target| target.focus == *focus);
+        let target = targets.iter().min_by_key(|target| target.is_label)?;
         Some((target.bounds, target.clip))
     }
 
@@ -1129,17 +1170,24 @@ impl AccessKeys {
         }
 
         let trap = gpui_kit::base::active_focus_trap(window, cx);
-        let targets: Vec<_> = self
-            .targets
-            .borrow()
-            .iter()
-            .filter_map(Weak::upgrade)
-            .filter(|target| {
-                is_key(target.key, typed)
-                    && trap
-                        .as_ref()
-                        .is_none_or(|root| root.contains(&target.focus, window))
+        let mut targets = live(&self.targets);
+        targets.retain(|target| {
+            is_key(target.key, typed)
+                && trap
+                    .as_ref()
+                    .is_none_or(|root| root.contains(&target.focus, window))
+        });
+        // A label is nothing without its control, which answers for both where
+        // it has the letter too.
+        let is_own = |focus: &FocusHandle| {
+            targets.iter().any(|t| {
+                !t.is_label && (t.focus == *focus || t.is_box && t.focus.contains(focus, window))
             })
+        };
+        let targets: Vec<_> = targets
+            .iter()
+            .filter(|t| !t.is_label || t.focus.is_rendered(window) && !is_own(&t.focus))
+            .cloned()
             .map(|target| {
                 let around = surfaces
                     .iter()
@@ -1285,6 +1333,13 @@ impl AccessKeys {
         if let Some(target) = target.as_ref().filter(|target| target.in_view)
             && target.act(pending.press, window, cx)
         {
+            // Only the label is known to be in view. The release of the key
+            // shows the part of the region that the control is in.
+            if target.is_label
+                && let Some(pressed) = self.pressed.borrow().as_ref()
+            {
+                self.reach.reached(&target.focus, &pressed.key);
+            }
             return true;
         }
         if restore(&mut pending.before) {

@@ -107,7 +107,10 @@ pub struct InfoLabel {
     weight: LabelWeight,
     required: bool,
     disabled: bool,
+    /// What to underline for a control that has the access key itself.
     underline_key: Option<AccessKey>,
+    access_key: Option<AccessKey>,
+    control: Option<FocusHandle>,
     button_label: SharedString,
     open: Option<bool>,
     default_open: bool,
@@ -130,6 +133,8 @@ impl InfoLabel {
             required: false,
             disabled: false,
             underline_key: None,
+            access_key: None,
+            control: None,
             button_label: SharedString::new_static(INFO_BUTTON_LABEL),
             open: None,
             default_open: false,
@@ -145,6 +150,21 @@ impl InfoLabel {
     #[cfg(feature = "field")]
     pub(crate) fn underline_key(mut self, key: Option<AccessKey>) -> Self {
         self.underline_key = key;
+        self
+    }
+
+    /// The control the label names, which a click on the text focuses: see
+    /// [`Label::for_control`]. The info button still opens the surface.
+    pub fn for_control(mut self, control: &FocusHandle) -> Self {
+        self.control = Some(control.clone());
+        self
+    }
+
+    /// The access key: Alt and the key focus the control that
+    /// [`for_control`](Self::for_control) names, not the info button. See
+    /// [`Label::access_key`].
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -252,7 +272,8 @@ impl InfoLabel {
         self
     }
 
-    /// Uses a focus handle the caller owns for the button.
+    /// Uses a focus handle the caller owns for the info button. The control
+    /// that the label names is [`for_control`](Self::for_control)'s.
     pub fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
         self.focus_handle = Some(focus_handle.clone());
         self
@@ -619,6 +640,8 @@ impl RenderOnce for InfoLabel {
             .with_size(size)
             .with_weight(self.weight)
             .underline_key(self.underline_key)
+            .when_some(self.access_key, Label::access_key)
+            .when_some(self.control.as_ref(), Label::for_control)
             .required(self.required)
             .disabled(self.disabled);
         let root = div()

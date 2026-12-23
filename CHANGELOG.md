@@ -109,6 +109,9 @@
   `MenuBar`, bindings still come first. An application that takes Alt and a letter
   in its own `intercept_keystrokes` must not also give a control in a dialog that
   letter, or both act: remove one of the two.
+- Add `for_control(&FocusHandle)` and `access_key` to `Label` and `InfoLabel`. A
+  click on the label, or Alt and its letter, focuses the control the label
+  names. A label without `for_control` is unchanged.
 - Fix a held access key that closes a dialog and then works a control or a
   shortcut of the page behind it.
 

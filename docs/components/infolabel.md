@@ -12,7 +12,8 @@ control that has no label is a `Tooltip`.
 ## Usage
 
 An info label is a `Label` and names a control the same way: give the
-control the label's text as its `accessibility_label`.
+control the label's text as its `accessibility_label`, and the info label the
+control's focus handle with `for_control`.
 
 ```rust
 use gpui_fluent_ui::{
@@ -33,10 +34,12 @@ impl PageSetup {
 }
 
 impl Render for PageSetup {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let label = InfoLabel::new("paper-size", "Paper size")
             .info("Used for every page of the document.")
-            .required(true);
+            .required(true)
+            .access_key('p')
+            .for_control(&self.paper.focus_handle(cx));
         let name = label.text().clone();
         div()
             .flex()
@@ -77,11 +80,13 @@ and the label's text.
 | Weight | `with_weight(LabelWeight)` | `Regular` (default) or `Semibold`. A large label is semibold whichever is asked for |
 | Required | `required(bool)` | A red `*` after the text and before the button |
 | Disabled | `disabled(bool)` | Greys the label and its marker. The button still works |
+| Control | `for_control(&FocusHandle)` | The control the label names, which a click on the label's text focuses, as [Label](label.md#keyboard-and-accessibility)'s does |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control of `for_control`, not the button. See [Access keys](README.md#access-keys) |
 | The button's name | `info_button_label(impl Into<SharedString>)` | What the button is called after the label's text; `"information"` by default, so the button beside "Paper size" is "Paper size information" |
 | Open, controlled | `open(bool)` | The surface shows this, and still reports every change it would like |
 | Open, uncontrolled | `default_open(bool)` | Whether an info label never given `open` starts with its surface open |
 | Open change | `on_open_change(impl Fn(&bool, &mut Window, &mut App) + 'static)` | Called with `true` when the button is activated, and `false` on Escape, on a press outside and when the button is activated again |
-| Focus | `track_focus(&FocusHandle)`, `tab_index(isize)`, `tab_stop(bool)` | The button's focus handle and its place in the tab order |
+| Focus | `track_focus(&FocusHandle)`, `tab_index(isize)`, `tab_stop(bool)` | The info button's focus handle and its place in the tab order |
 
 Without `info` or `info_content` there is no button, and an info label is a
 `Label` in a box as tall as a line of body text. `InfoLabel` is `Styled`.
@@ -127,7 +132,7 @@ described by: it is the button's to open.
 
 A click on the button does not reach what the info label is in, so the
 button of a field's label does not focus the field's control. A click on
-the label's text still does.
+the label's text still does, as it does outside a field with `for_control`.
 
 ## Differences from Fluent UI React
 

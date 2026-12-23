@@ -75,6 +75,15 @@ Checkbox::new("match-case").label("Match case").access_key(AccessKey::new('c').a
 The place decides only what is underlined. One that does not hold the key's
 letter is ignored, as after a change to the label's text.
 
+A control that shows no text of its own, as a text field, has its letter in the
+label beside it. A `Field` takes the key for the control in it. Outside a
+`Field`, give the [Label](label.md) or [InfoLabel](infolabel.md) the key and the
+control's focus handle. The key and a click on the label then focus the control:
+
+```rust
+Label::new("Name").access_key('n').for_control(&self.name.focus_handle(cx))
+```
+
 Any letter a key types without AltGr can be an access key: `'н'`, `'ö'`, `'ı'`.
 On a keyboard layout with letters of another script, a key first stands for the
 letter it types, everywhere in the window, and only if no control has that for

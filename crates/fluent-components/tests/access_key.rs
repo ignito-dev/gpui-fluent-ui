@@ -13,10 +13,10 @@ use fluent_components::menu::part as menu_part;
 use fluent_components::{
     AccessKey, Button, Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker,
     DatePickerState, Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState,
-    Field, FontPicker, FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem,
-    MenuList, Popover, Radio, RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState,
-    TeachingPopover, VirtualList, VirtualListScrollHandle, always_show_access_keys,
-    change_always_show_access_keys,
+    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, Menu, MenuBar,
+    MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup, Select, SplitButton, Switch,
+    TagPicker, TagPickerState, TeachingPopover, VirtualList, VirtualListScrollHandle,
+    always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -4036,4 +4036,431 @@ fn a_surface_leaves_the_bindings_alone_on_macos(cx: &mut TestAppContext) {
     bind(cx, "alt-s", Some("App"));
     on(cx, window, |window, cx| key(window, "alt-s", cx));
     assert_eq!(taken(&log), ["window"]);
+}
+
+// --- labels ----------------------------------------------------------------------
+
+/// The controls a label is put beside, by the handles they are focused by.
+#[derive(Clone)]
+struct Labelled {
+    input: Entity<InputState>,
+    dropdown: Entity<DropdownState>,
+    switch: FocusHandle,
+}
+
+impl Labelled {
+    const NAMES: [&str; 3] = ["Input", "Dropdown", "Switch"];
+
+    fn new(window: &mut Window, cx: &mut App) -> Self {
+        Self {
+            input: cx.new(|cx| InputState::new(window, cx)),
+            dropdown: cx.new(|cx| DropdownState::new(window, cx)),
+            switch: cx.focus_handle(),
+        }
+    }
+
+    fn handle(&self, name: &str, cx: &App) -> FocusHandle {
+        match name {
+            "Input" => self.input.focus_handle(cx),
+            "Dropdown" => self.dropdown.focus_handle(cx),
+            _ => self.switch.clone(),
+        }
+    }
+
+    /// The control, which logs what is done to it. The switch may have an
+    /// access key of its own.
+    fn control(&self, name: &str, key: Option<char>, log: &Log) -> AnyElement {
+        let log = log.clone();
+        match name {
+            "Input" => Input::new(&self.input).into_any_element(),
+            "Dropdown" => Dropdown::new("dropdown", &self.dropdown).into_any_element(),
+            _ => {
+                let switch = Switch::new("switch")
+                    .track_focus(&self.switch)
+                    .on_change(move |_, _, _| log.borrow_mut().push("switch".into()));
+                match key {
+                    Some(key) => switch.access_key(key).into_any_element(),
+                    None => switch.into_any_element(),
+                }
+            }
+        }
+    }
+}
+
+/// Mounts what `page` draws with the controls of a [`Labelled`].
+fn mount_labelled(
+    cx: &mut TestAppContext,
+    page: impl Fn(&Labelled, &Log, &mut App) -> Vec<AnyElement> + 'static,
+) -> (AnyWindowHandle, Log, Labelled) {
+    let made = Rc::new(RefCell::new(None));
+    let (window, log) = mount_page(cx, {
+        let made = made.clone();
+        move |log, window, cx| {
+            let mut made = made.borrow_mut();
+            let labelled = made.get_or_insert_with(|| Labelled::new(window, cx));
+            page(labelled, log, cx)
+        }
+    });
+    let labelled = made.borrow().clone().unwrap();
+    (window, log, labelled)
+}
+
+/// A row (`"row"`) that logs a click on it.
+fn clickable_row(log: &Log, child: impl IntoElement) -> AnyElement {
+    let log = log.clone();
+    div()
+        .id("row")
+        .test_support()
+        .flex()
+        .items_start()
+        .on_click(move |_, _, _| log.borrow_mut().push("row".into()))
+        .child(child)
+        .into_any_element()
+}
+
+/// The two kinds of label for `control`, with the access key N.
+fn label_for(info: bool, control: &FocusHandle) -> AnyElement {
+    match info {
+        true => InfoLabel::new("name-label", "Name")
+            .info("More about it")
+            .access_key('n')
+            .for_control(control)
+            .into_any_element(),
+        false => Label::new("Name")
+            .with_id("name-label")
+            .access_key('n')
+            .for_control(control)
+            .into_any_element(),
+    }
+}
+
+/// The text of an info label, or the label.
+fn label_text(info: bool) -> &'static str {
+    if info {
+        fluent_components::infolabel::part::LABEL
+    } else {
+        "name-label"
+    }
+}
+
+#[gpui_kit::test]
+fn a_labels_key_and_a_click_on_it_focus_its_control_and_do_no_more(cx: &mut TestAppContext) {
+    for info in [false, true] {
+        for name in Labelled::NAMES {
+            let case = format!("{name}, info label: {info}");
+            let (window, log, labelled) = mount_labelled(cx, move |labelled, log, cx| {
+                let handle = labelled.handle(name, cx);
+                vec![
+                    clickable_row(log, label_for(info, &handle)),
+                    labelled.control(name, None, log),
+                    Button::new("other").label("Other").into_any_element(),
+                ]
+            });
+            on(cx, window, |window, cx| {
+                let handle = labelled.handle(name, cx);
+                let check = |window: &Window, log: &Log, cx: &App, by: &str| {
+                    assert!(handle.is_focused(window), "{case}, by {by}");
+                    assert_eq!(taken(log), [""; 0], "{case}, by {by}");
+                    assert!(!labelled.dropdown.read(cx).is_open(), "{case}, by {by}");
+                };
+                key(window, "alt-n", cx);
+                check(window, &log, cx, "key");
+                window.click("other", cx);
+                assert!(!handle.is_focused(window), "{case}");
+                window.click(label_text(info), cx);
+                settle(window, cx);
+                check(window, &log, cx, "click");
+                hold_alt(window, true, cx);
+                assert_eq!(underlines(window), 1, "{case}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_label_without_an_id_focuses_its_control_too(cx: &mut TestAppContext) {
+    let (window, log, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        let handle = labelled.handle("Input", cx);
+        let label = Label::new("Name").required(true).for_control(&handle);
+        vec![
+            clickable_row(log, label),
+            labelled.control("Input", None, log),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.click("row", cx);
+        assert!(labelled.handle("Input", cx).is_focused(window));
+        assert_eq!(taken(&log), [""; 0]);
+        // It has no access key.
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn the_info_button_is_not_part_of_the_label(cx: &mut TestAppContext) {
+    use fluent_components::infolabel::part;
+    let (window, _, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        vec![
+            label_for(true, &labelled.handle("Input", cx)),
+            labelled.control("Input", None, log),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.click(part::INFO_BUTTON, cx);
+        settle(window, cx);
+        assert!(window.try_find(part::SURFACE).is_some());
+        assert!(!labelled.handle("Input", cx).is_focused(window));
+        key(window, "escape", cx);
+        assert!(is_focused(window, part::INFO_BUTTON));
+        key(window, "alt-n", cx);
+        assert!(labelled.handle("Input", cx).is_focused(window));
+        assert!(window.try_find(part::SURFACE).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn a_label_that_cannot_focus_a_control_does_nothing(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Why {
+        Disabled,
+        NoControl,
+        NotDrawn,
+    }
+    for info in [false, true] {
+        for why in [Why::Disabled, Why::NoControl, Why::NotDrawn] {
+            let case = format!("{why:?}, info label: {info}");
+            let (window, log, labelled) = mount_labelled(cx, move |labelled, log, cx| {
+                let handle = labelled.handle("Input", cx);
+                let handle = (why != Why::NoControl).then_some(&handle);
+                let off = why == Why::Disabled;
+                let label = match info {
+                    true => {
+                        let label = InfoLabel::new("name-label", "Name").access_key('n');
+                        match handle {
+                            Some(handle) => label.for_control(handle),
+                            None => label,
+                        }
+                        .disabled(off)
+                        .into_any_element()
+                    }
+                    false => {
+                        let label = Label::new("Name").with_id("name-label").access_key('n');
+                        match handle {
+                            Some(handle) => label.for_control(handle),
+                            None => label,
+                        }
+                        .disabled(off)
+                        .into_any_element()
+                    }
+                };
+                let mut all = vec![clickable_row(log, label)];
+                if why != Why::NotDrawn {
+                    all.push(labelled.control("Input", None, log));
+                }
+                all
+            });
+            on(cx, window, |window, cx| {
+                key(window, "alt-n", cx);
+                assert!(is_focused(window, "document"), "{case}");
+                window.click(label_text(info), cx);
+                let handle = labelled.handle("Input", cx);
+                assert!(!handle.is_focused(window), "{case}");
+                // The row it is in is clicked, as through any text.
+                assert_eq!(taken(&log), ["row"], "{case}");
+                if why != Why::NotDrawn {
+                    hold_alt(window, true, cx);
+                    assert_eq!(underlines(window), 0, "{case}");
+                }
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn only_a_disabled_label_keeps_its_letter(cx: &mut TestAppContext) {
+    for (off, drawn, pressed) in [
+        (true, true, None),
+        (false, false, Some("yes")),
+        (true, false, None),
+    ] {
+        let (window, log, _) = mount_labelled(cx, move |labelled, log, cx| {
+            let label = Label::new("Найти")
+                .access_key('н')
+                .for_control(&labelled.handle("Input", cx))
+                .disabled(off);
+            let mut all = vec![
+                label.into_any_element(),
+                button(log, "yes", "Yes", 'y').into_any_element(),
+            ];
+            if drawn {
+                all.push(labelled.control("Input", None, log));
+            }
+            all
+        });
+        on(cx, window, |window, cx| {
+            type_key(window, "y", "н", ALT, cx);
+        });
+        assert_eq!(taken(&log), Vec::from_iter(pressed), "{off} {drawn}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_letter_a_label_shares(cx: &mut TestAppContext) {
+    // With its own control, which then does what its key does.
+    let (window, log, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        vec![
+            label_for(false, &labelled.handle("Switch", cx)),
+            labelled.control("Switch", Some('N'), log),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        key(window, "alt-n", cx);
+        assert_eq!(taken(&log), ["switch"]);
+        assert!(labelled.switch.is_focused(window));
+    });
+
+    // With another control, which is not pressed.
+    let (window, log, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        vec![
+            label_for(false, &labelled.handle("Input", cx)),
+            labelled.control("Input", None, log),
+            button(log, "next", "Next", 'n').into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        for _ in 0..2 {
+            key(window, "alt-n", cx);
+            assert!(labelled.handle("Input", cx).is_focused(window));
+            key(window, "alt-n", cx);
+            assert!(is_focused(window, "next"));
+        }
+        assert_eq!(taken(&log), [""; 0]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_release_of_a_labels_key_shows_its_control(cx: &mut TestAppContext) {
+    let (window, _, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        let input = div()
+            .id("input")
+            .test_support()
+            .child(labelled.control("Input", None, log))
+            .into_any_element();
+        let rows = fillers(0, 15)
+            .chain([label_for(false, &labelled.handle("Input", cx)), input])
+            .chain(fillers(20, 15));
+        vec![
+            div()
+                .w(px(600.))
+                .h(px(300.))
+                .flex()
+                .flex_col()
+                .child(Page::new("page").title("Settings").children(rows))
+                .into_any_element(),
+        ]
+    });
+    #[derive(Debug)]
+    enum Label {
+        InView,
+        Above,
+        Below,
+    }
+    for label in [Label::InView, Label::Above, Label::Below] {
+        on(cx, window, |window, cx| {
+            window.blur(cx);
+            match label {
+                Label::InView => {
+                    scroll_to_edge(window, cx, Region::Page, "input", px(-2.));
+                    assert!(is_in_view(window, Region::Page, "name-label"));
+                }
+                Label::Above => {
+                    scroll_out(window, cx, Region::Page, "input", true);
+                }
+                Label::Below => {
+                    scroll_out(window, cx, Region::Page, "name-label", false);
+                }
+            }
+            assert!(is_out_of_view(window, Region::Page, "input"));
+        });
+        press(cx, window, "alt-n");
+        on(cx, window, |window, cx| {
+            let input = labelled.handle("Input", cx);
+            assert!(input.is_focused(window), "{label:?}");
+            assert!(
+                is_in_view(window, Region::Page, "name-label"),
+                "{label:?}: nothing gets focus unseen"
+            );
+            release(window, "alt-n", cx);
+            assert!(is_in_view(window, Region::Page, "input"), "{label:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_labels_key_leaves_a_tall_part_that_shows_its_control(cx: &mut TestAppContext) {
+    // All of it is one part for the dialog, with nothing nearer to the control
+    // to go by than the label.
+    let handle = cx.update(|cx| cx.focus_handle());
+    let control = handle.clone();
+    let (window, _) = mount_rows(cx, Region::Tall, move |_, _, _| {
+        vec![
+            label_for(false, &control),
+            div()
+                .id("control")
+                .test_support()
+                .track_focus(&control)
+                .size(px(20.))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        scroll_to_edge(window, cx, Region::Tall, "name-label", px(80.));
+        let before = bounds_of(window, "control");
+        key(window, "alt-n", cx);
+        release(window, "alt-n", cx);
+        assert!(handle.is_focused(window));
+        assert_eq!(bounds_of(window, "control"), before);
+    });
+}
+
+#[gpui_kit::test]
+fn a_labels_key_in_a_dialog_comes_before_a_binding(cx: &mut TestAppContext) {
+    let (window, log, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        let children = vec![
+            label_for(true, &labelled.handle("Dropdown", cx)),
+            labelled.control("Dropdown", None, log),
+        ];
+        vec![Over::Modal.with(&DialogHandle::new(true), children)]
+    });
+    bind(cx, "alt-n", None);
+    hear_everywhere(cx, &log);
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        key(window, "alt-n", cx);
+        assert!(labelled.handle("Dropdown", cx).is_focused(window));
+    });
+    cx.run_until_parked();
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+#[gpui_kit::test]
+fn only_the_click_on_a_label_works_on_macos(cx: &mut TestAppContext) {
+    let (window, _, labelled) = mount_labelled(cx, |labelled, log, cx| {
+        vec![
+            label_for(false, &labelled.handle("Input", cx)),
+            labelled.control("Input", None, log),
+        ]
+    });
+    set_os(cx, OperatingSystem::Mac);
+    on(cx, window, |window, cx| {
+        window.refresh();
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 0);
+        hold_alt(window, false, cx);
+        key(window, "alt-n", cx);
+        assert!(is_focused(window, "document"));
+        window.click("name-label", cx);
+        assert!(labelled.handle("Input", cx).is_focused(window));
+    });
 }

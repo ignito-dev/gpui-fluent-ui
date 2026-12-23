@@ -1,17 +1,21 @@
 //! Label: the visible name of a control.
 //!
-//! A label is text and nothing else: no padding, no margin, no behaviour. The
-//! space around it is its parent's (Field, Checkbox, Switch), and so is the
-//! accessible name: a label is not in the accessibility tree, and its text is
-//! passed to the control it names as that control's `accessibility_label`
-//! (see `docs/accessibility.md`, "A relation to another element").
+//! A label is text and nothing else: no padding and no margin, and no behaviour
+//! unless it is given its control ([`Label::for_control`]), which a click then
+//! focuses. The space around it is its parent's (Field, Checkbox, Switch), and
+//! so is the accessible name: a label is not in the accessibility tree, and its
+//! text is passed to the control it names as that control's
+//! `accessibility_label` (see `docs/accessibility.md`, "A relation to another
+//! element").
+
+use std::sync::Arc;
 
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{LogicalStyledExt as _, StyledExt as _, TestSupportExt as _};
 use gpui_kit::{
-    App, ElementId, Font, FontStyle, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, RenderOnce, SharedString, StyleRefinement, Styled, TextRun, Window,
-    div, prelude::FluentBuilder as _,
+    App, ElementId, FocusHandle, Font, FontStyle, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, TextRun, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::access_key::AccessKey;
@@ -45,9 +49,10 @@ pub enum LabelWeight {
 
 /// A Fluent 2 label.
 ///
-/// A label has no behaviour and is not in the accessibility tree, so it takes
-/// no id. Give it one with [`with_id`](Self::with_id) where a test has to
-/// find it.
+/// A label is not in the accessibility tree and takes no id. Give it one with
+/// [`with_id`](Self::with_id) where a test has to find it. Tell it which
+/// control it names with [`for_control`](Self::for_control), and a click on the
+/// label focuses that control.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Label {
@@ -57,7 +62,10 @@ pub struct Label {
     weight: LabelWeight,
     required: bool,
     disabled: bool,
+    /// What to underline for a control that has the access key itself.
     underline_key: Option<AccessKey>,
+    access_key: Option<AccessKey>,
+    control: Option<FocusHandle>,
     style: StyleRefinement,
 }
 
@@ -72,6 +80,8 @@ impl Label {
             required: false,
             disabled: false,
             underline_key: None,
+            access_key: None,
+            control: None,
             style: StyleRefinement::default(),
         }
     }
@@ -127,7 +137,33 @@ impl Label {
         self
     }
 
-    /// Greys the label, its marker included, to match a disabled control.
+    /// The control the label names: the focus handle the control tracks, as
+    /// `state.focus_handle(cx)` of an `InputState` or what `track_focus` was
+    /// given. A click on the label focuses the control and does nothing else to
+    /// it: it opens no list and turns no switch.
+    ///
+    /// The name is still given to the control as its `accessibility_label`. A
+    /// [`Field`](crate::Field) does all this for the control in it.
+    pub fn for_control(mut self, control: &FocusHandle) -> Self {
+        self.control = Some(control.clone());
+        self
+    }
+
+    /// The access key: Alt and the key focus the control that
+    /// [`for_control`](Self::for_control) names, as a click on the label does.
+    /// The key is underlined in the text while Alt is held. Without
+    /// `for_control` it does nothing and nothing is underlined.
+    ///
+    /// Use this for a control that shows no text of its own to underline, as a
+    /// text field. Where the control has the same access key, the control
+    /// answers it. See `Button::access_key` for how to choose a letter.
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
+        self
+    }
+
+    /// Greys the label, its marker included, to match a disabled control. A
+    /// disabled label does not focus its control.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -179,24 +215,51 @@ impl RenderOnce for Label {
                 .with_color(color)
         };
 
+        // Only a label that knows its control has a key and takes a click.
+        let access_key = self.access_key.filter(|_| self.control.is_some());
+        let control = self.control.filter(|_| !self.disabled);
+        let target = access_key.map(|key| match &control {
+            Some(control) => crate::access_key::label_target(key, control).into_any_element(),
+            None => crate::access_key::claim(key).into_any_element(),
+        });
+        let underline_key = match control {
+            Some(_) => self.underline_key.or(access_key),
+            None => self.underline_key,
+        };
+
         // With an id the label and its marker are observed for tests; without
         // one they are plain boxes, laid out the same.
         let identified = self.id.is_some();
+        let id = self.id.or_else(|| {
+            let control = ElementId::from(control.as_ref()?);
+            Some(ElementId::NamedChild(Arc::new(control), "label".into()))
+        });
         let style = self.style;
-        let finish = move |label: gpui_kit::Div, id: Option<ElementId>| match id {
-            Some(id) => label
-                .refine_style(&style)
-                .id(id)
-                .test_support()
-                .into_any_element(),
-            None => label.refine_style(&style).into_any_element(),
+        let finish = move |label: gpui_kit::Div| {
+            let label = label.children(target).refine_style(&style);
+            let Some(id) = id else {
+                return label.into_any_element();
+            };
+            let label = label.id(id).when_some(control, |this, control| {
+                this.on_click(move |_, window, cx| {
+                    if control.is_rendered(window) {
+                        window.focus(&control, cx);
+                        // What the label is in is not clicked.
+                        cx.stop_propagation();
+                    }
+                })
+            });
+            match identified {
+                true => label.test_support().into_any_element(),
+                false => label.into_any_element(),
+            }
         };
         let label = div()
             .relative()
             .flex_none()
-            .child(text(self.text.clone(), color).underline_key(self.underline_key));
+            .child(text(self.text.clone(), color).underline_key(underline_key));
         if !self.required {
-            return finish(label, self.id);
+            return finish(label);
         }
 
         // CSS sets the marker straight after the text, at the text's own
@@ -246,6 +309,6 @@ impl RenderOnce for Label {
             true => this.child(marker.id(part::REQUIRED).test_support()),
             false => this.child(marker),
         });
-        finish(label, self.id)
+        finish(label)
     }
 }

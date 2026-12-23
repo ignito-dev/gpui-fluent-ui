@@ -314,6 +314,9 @@ struct Arrival {
     sightings: VecDeque<Sighting>,
     /// What cuts the control off.
     clip: Option<Bounds<Pixels>>,
+    /// Whether `control` is to be shown itself, whatever part focus is in: it
+    /// is a label, and focus is in what it names.
+    alone: bool,
     /// The regions that have to scroll for it, and where to.
     way: Way,
 }
@@ -329,7 +332,7 @@ impl Arrival {
     /// is none.
     fn offset_in(&mut self, scroll: &ScrollHandle) -> Option<Point<Pixels>> {
         let sighting = self.sightings.pop_front();
-        let part = self.part.take();
+        let part = self.part.take().filter(|_| !self.alone);
         let (region, from) = (scroll.bounds(), scroll.offset());
         if self.is_over(region) || matches!(sighting, Some(Sighting::Elsewhere)) {
             return Some(from);
@@ -372,11 +375,13 @@ struct Locate;
 
 /// The way to the control at `bounds` that has `focus` and is cut off by
 /// `clip`: none where no scroll region around it would move, as for a control
-/// that something else hides. Nothing is scrolled.
+/// that something else hides. `alone` is for the label of the control that
+/// has `focus`, at `bounds`. Nothing is scrolled.
 pub(crate) fn way_to(
     focus: &FocusHandle,
     bounds: Bounds<Pixels>,
     clip: Bounds<Pixels>,
+    alone: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Way {
@@ -388,6 +393,7 @@ pub(crate) fn way_to(
         window: Some(window.window_handle().window_id()),
         control: Some(bounds),
         clip: Some(clip),
+        alone,
         ..Arrival::default()
     };
     focus.dispatch_action(&Locate, window, cx);
