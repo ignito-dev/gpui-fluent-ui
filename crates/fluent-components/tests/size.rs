@@ -532,7 +532,7 @@ fn drawer_density_follows_global_while_extent_stays_independent(cx: &mut TestApp
     });
 
     // Switch global to Small: extent stays 320px, unset density tightens to 16px,
-    // explicit density stays 24px, close button stays 32x32.
+    // explicit density stays 24px. The close button follows the drawer's density.
     cx.update(|cx| change_control_size(FluentSize::Small, cx));
     on(cx, unset_window, |window, cx| {
         window.render_frame(cx);
@@ -546,7 +546,7 @@ fn drawer_density_follows_global_while_extent_stays_independent(cx: &mut TestApp
         assert_eq!(title.left(), header.left() + theme.spacing.horizontal.l);
         assert_eq!(
             bounds_of(window, drawer::part::CLOSE).size,
-            size(px(32.), px(32.))
+            size(px(24.), px(24.))
         );
     });
     on(cx, explicit_window, |window, cx| {
@@ -977,6 +977,12 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
 
     cx.update(|cx| change_control_size(FluentSize::Small, cx));
     for &(name, window, small_sz, medium_sz, _) in &mounted {
+        // A small switch is one small control tall in a compact application.
+        let small_sz = if name == "Switch" {
+            size(small_sz.width, FluentSize::Small.control_height())
+        } else {
+            small_sz
+        };
         on(cx, window, |window, cx| {
             window.render_frame(cx);
             assert_eq!(
@@ -1013,7 +1019,7 @@ fn table_driven_sizable_controls_follow_global_size(cx: &mut TestAppContext) {
 /// Non-`Sizable` composites (Dialog, Carousel, Calendar) and
 /// fixed-size internal controls (Table/DataGrid selection checkboxes,
 /// Breadcrumb overflow trigger) stay pinned at their own design sizes when the
-/// global control size changes.
+/// global control size changes. A Dialog's close button alone follows it.
 #[gpui_kit::test]
 fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mut TestAppContext) {
     let dialog_win = mount(cx, TALL_WINDOW, |window, cx| {
@@ -1128,30 +1134,46 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
 
     for tier in [FluentSize::Small, FluentSize::Large] {
         cx.update(|cx| change_control_size(tier, cx));
+        // The close button is small in a compact application, and medium in any
+        // other. A dialog is as tall as its rows, and the row it is in is no
+        // shorter than a line of the title.
+        let close = match tier {
+            FluentSize::Small => FluentSize::Small.control_height(),
+            _ => FluentSize::Medium.control_height(),
+        };
         on(cx, dialog_win, |w, cx| {
             w.render_frame(cx);
+            let row = cx.fluent().typography.subtitle_1.line_height.max(close);
             assert_eq!(
                 bounds_of(w, dialog::part::SURFACE).size,
-                dialog_sz.0,
-                "Dialog surface should ignore global {tier:?}"
+                size(dialog_sz.0.width, dialog_sz.0.height - dialog_sz.1 + row),
+                "Dialog surface should fit its rows at global {tier:?}"
             );
             assert_eq!(
                 bounds_of(w, dialog::part::TITLE).size.height,
-                dialog_sz.1,
-                "Dialog title row / close button should stay medium at global {tier:?}"
+                row,
+                "Dialog title row at global {tier:?}"
+            );
+            assert_eq!(
+                bounds_of(w, dialog::part::CLOSE).size,
+                size(close, close),
+                "Dialog close button at global {tier:?}"
             );
         });
         on(cx, nonmodal_dialog_win, |w, cx| {
             w.render_frame(cx);
             assert_eq!(
                 bounds_of(w, dialog::part::SURFACE).size,
-                nonmodal_dialog_sz.0,
-                "Titleless non-modal Dialog surface should ignore global {tier:?}"
+                size(
+                    nonmodal_dialog_sz.0.width,
+                    nonmodal_dialog_sz.0.height - nonmodal_dialog_sz.1.height + close
+                ),
+                "Titleless non-modal Dialog surface should fit its rows at global {tier:?}"
             );
             assert_eq!(
                 bounds_of(w, dialog::part::CLOSE).size,
-                nonmodal_dialog_sz.1,
-                "Titleless non-modal Dialog close button should stay medium at global {tier:?}"
+                size(close, close),
+                "Titleless non-modal Dialog close button at global {tier:?}"
             );
         });
         on(cx, carousel_win, |w, cx| {
