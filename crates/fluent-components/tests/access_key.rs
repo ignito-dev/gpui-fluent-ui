@@ -1912,6 +1912,7 @@ fn a_modal_dialog_hides_what_is_out_of_view_on_the_page(cx: &mut TestAppContext)
                 ]
             }
         });
+        let before = on(cx, window, |window, _| bounds_of(window, "save"));
         if opens_late {
             on(cx, window, |window, cx| {
                 // Not drawn yet: only the scroll offset has changed.
@@ -1922,16 +1923,17 @@ fn a_modal_dialog_hides_what_is_out_of_view_on_the_page(cx: &mut TestAppContext)
         } else {
             on(cx, window, |window, cx| dialog.open(window, cx));
             on(cx, window, settle);
-            let before = on(cx, window, |window, _| bounds_of(window, "save"));
             press(cx, window, "alt-s");
-            on(cx, window, |window, _| {
-                assert_eq!(bounds_of(window, "save"), before)
-            });
         }
         cx.run_until_parked();
         on(cx, window, |window, cx| {
             settle(window, cx);
             assert!(!is_focused(window, "save"), "opens late: {opens_late}");
+            assert_eq!(
+                bounds_of(window, "save"),
+                before,
+                "opens late: {opens_late}"
+            );
             assert!(window.try_find("forward").is_some());
         });
         assert_eq!(taken(&log), [""; 0], "opens late: {opens_late}");
@@ -2126,6 +2128,7 @@ fn a_press_or_a_change_of_focus_drops_the_key_that_scrolls(cx: &mut TestAppConte
     ];
     for (which, doing) in doings.into_iter().enumerate() {
         let (window, log) = mount_rows(cx, Region::Page, save_row);
+        let before = on(cx, window, |window, _| bounds_of(window, "save"));
         on(cx, window, |window, cx| {
             window.dispatch_keystroke(Keystroke::parse("alt-s").unwrap(), cx);
             doing(window, cx);
@@ -2134,8 +2137,154 @@ fn a_press_or_a_change_of_focus_drops_the_key_that_scrolls(cx: &mut TestAppConte
         on(cx, window, |window, cx| {
             settle(window, cx);
             assert!(!is_focused(window, "save"), "{which}");
+            assert_eq!(bounds_of(window, "save"), before, "{which}");
         });
         assert_eq!(taken(&log), [""; 0], "{which}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_next_key_after_a_failed_scroll_does_not_press_an_unseen_control(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Page, |log, _, _| {
+        vec![
+            div()
+                .h_0()
+                .overflow_hidden()
+                .child(button(log, "hidden", "Save", 's'))
+                .into_any_element(),
+            button(log, "delete", "Delete", 'd')
+                .focus_on_press(false)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        assert!(is_out_of_view(window, Region::Page, "delete"));
+        send_key(window, "alt-s", false, cx);
+        send_key(window, "alt-d", false, cx);
+    });
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        assert!(is_in_view(window, Region::Page, "delete"));
+    });
+    assert_eq!(taken(&log), ["delete"]);
+}
+
+#[gpui_kit::test]
+fn a_next_key_after_a_scrolled_press_respects_the_new_view(cx: &mut TestAppContext) {
+    for opens_modal in [true, false] {
+        let dialog = DialogHandle::new(false);
+        let other_disabled = Rc::new(std::cell::Cell::new(false));
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            let other_disabled = other_disabled.clone();
+            move |log, _, _| {
+                let save = {
+                    let log = log.clone();
+                    let dialog = dialog.clone();
+                    let other_disabled = other_disabled.clone();
+                    Button::new("save").label("Save").access_key('s').on_click(
+                        move |_, window, cx| {
+                            log.borrow_mut().push("save".into());
+                            if opens_modal {
+                                dialog.open(window, cx);
+                            } else {
+                                other_disabled.set(true);
+                                window.refresh();
+                            }
+                        },
+                    )
+                };
+                let rows = fillers(0, 15).chain([save.into_any_element()]);
+                vec![
+                    button(log, "other", "Other", 'o')
+                        .disabled(other_disabled.get())
+                        .into_any_element(),
+                    div()
+                        .h(px(300.))
+                        .flex()
+                        .flex_col()
+                        .child(Page::new("page").title("Settings").children(rows))
+                        .into_any_element(),
+                    Dialog::new("dialog", &dialog)
+                        .title("Confirm")
+                        .action(button(log, "forward", "Forward", 'f'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            send_key(window, "alt-s", false, cx);
+            send_key(window, "alt-o", false, cx);
+        });
+        cx.run_until_parked();
+        on(cx, window, settle);
+        assert_eq!(taken(&log), ["save"], "opens_modal: {opens_modal}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_control_removed_or_disabled_before_the_draw_leaves_the_page_put(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy)]
+    enum Change {
+        RemoveButton,
+        DisableButton,
+        DisableFieldChild,
+    }
+    for change in [
+        Change::RemoveButton,
+        Change::DisableButton,
+        Change::DisableFieldChild,
+    ] {
+        let changed = Rc::new(std::cell::Cell::new(false));
+        let (window, log) = mount_rows(cx, Region::Page, {
+            let changed = changed.clone();
+            move |log, _, _| {
+                let mut rows = vec![
+                    div()
+                        .id("anchor")
+                        .test_support()
+                        .child("Anchor")
+                        .into_any_element(),
+                ];
+                match change {
+                    Change::RemoveButton => {
+                        if !changed.get() {
+                            rows.push(button(log, "save", "Save", 's').into_any_element());
+                        }
+                    }
+                    Change::DisableButton => {
+                        rows.push(
+                            button(log, "save", "Save", 's')
+                                .disabled(changed.get())
+                                .into_any_element(),
+                        );
+                    }
+                    Change::DisableFieldChild => {
+                        rows.push(
+                            Field::new("named", "Save")
+                                .access_key('s')
+                                .child(Button::new("inner").label("Inner").disabled(changed.get()))
+                                .into_any_element(),
+                        );
+                    }
+                }
+                rows
+            }
+        });
+        let before = on(cx, window, |window, _| bounds_of(window, "anchor"));
+        on(cx, window, |window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("alt-s").unwrap(), cx);
+            changed.set(true);
+            window.refresh();
+        });
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert!(is_focused(window, "document"));
+            assert_eq!(bounds_of(window, "anchor"), before);
+        });
+        assert_eq!(taken(&log), [""; 0]);
     }
 }
 

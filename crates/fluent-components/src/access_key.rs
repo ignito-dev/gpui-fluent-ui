@@ -142,13 +142,24 @@ struct Pending {
     matching: Vec<FocusHandle>,
     /// Whether there is only the one, which the key presses.
     press: bool,
-    /// The regions scrolled for the first control, and where they were. None
+    /// The regions scrolled for the first control, and where they were. Empty
     /// while they are on their way back from one that did not show.
     before: Way,
     /// What had focus when the key was pressed.
     focused: Option<FocusHandle>,
     /// Whether the scrolled frame is drawn, or being drawn.
     drawn: bool,
+}
+
+/// Puts back each scroll region in `before`. Returns whether any was put back.
+fn restore(before: &mut Way) -> bool {
+    if before.is_empty() {
+        return false;
+    }
+    for (scroll, offset) in before.drain(..) {
+        scroll.set_offset(offset);
+    }
+    true
 }
 
 /// What a surface over the page does to the search for an access key.
@@ -175,17 +186,22 @@ impl Target {
         way_to(&self.focus, self.bounds, self.clip, window, cx)
     }
 
-    /// Does what its key does. One of several is only focused.
-    fn act(&self, press: bool, window: &mut Window, cx: &mut App) {
-        if self.takes_focus || !press {
-            self.take_focus(window, cx);
-        }
+    /// Does what its key does. One of several is only focused. Returns whether
+    /// anything took focus or ran.
+    fn act(&self, press: bool, window: &mut Window, cx: &mut App) -> bool {
+        let focused = if self.takes_focus || !press {
+            self.take_focus(window, cx)
+        } else {
+            false
+        };
         if press && let Some(activate) = &self.activate {
             activate(&self.click, window, cx);
+            return true;
         }
+        focused
     }
 
-    fn take_focus(&self, window: &mut Window, cx: &mut App) {
+    fn take_focus(&self, window: &mut Window, cx: &mut App) -> bool {
         let before = window.focused(cx).filter(|_| self.is_box);
         self.focus.focus(window, cx);
         if self.is_box {
@@ -196,8 +212,10 @@ impl Target {
                     Some(before) => before.focus(window, cx),
                     None => window.blur(cx),
                 }
+                return false;
             }
         }
+        true
     }
 }
 
@@ -243,6 +261,9 @@ pub(crate) struct AccessKeys {
     reach: Reach,
     /// A control out of view that a key is on its way to.
     pending: RefCell<Option<Pending>>,
+    /// Whether [`finish`](Self::finish) ran in this keystroke's interceptor,
+    /// leaving targets and surfaces behind what it did.
+    stale: Cell<bool>,
 }
 
 #[derive(Default)]
@@ -462,7 +483,9 @@ impl AccessKeyListeners {
                 move |event, window, cx| {
                     if window.window_handle() == id {
                         // The next key can come before the last one is done.
-                        if keys.finish(window, cx) {
+                        let finished = keys.finish(window, cx);
+                        keys.stale.set(finished);
+                        if finished {
                             cx.propagate();
                         }
                         keys.repeat.set(None);
@@ -502,7 +525,9 @@ impl AccessKeyListeners {
     /// Drops a key that waits, and takes the underlines away, when focus or
     /// activation is lost.
     pub(crate) fn clear(&self, window: &mut Window, cx: &mut App) {
-        self.keys.pending.take();
+        if self.keys.abort() {
+            window.defer(cx, |window, _| window.refresh());
+        }
         self.let_go(window, cx);
     }
 
@@ -576,9 +601,9 @@ impl AccessKeys {
             }
         });
         let keys = self.clone();
-        window.on_mouse_event(move |_: &MouseDownEvent, phase, _, _| {
-            if phase == DispatchPhase::Capture {
-                keys.pending.take();
+        window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
+            if phase == DispatchPhase::Capture && keys.abort() {
+                window.refresh();
             }
         });
     }
@@ -645,6 +670,15 @@ impl AccessKeys {
     /// the first layer that has any in view, or else on the menu bar, or else
     /// on the first layer that has any to scroll to. Returns whether one had.
     fn search(&self, typed: char, window: &mut Window, cx: &mut App) -> bool {
+        if self.stale.replace(false) {
+            // `finish` ran in the interceptor, after GPUI's pre-key draw: a
+            // press may have changed the view or a rollback moved a region.
+            window.draw(cx).clear(cx);
+            while self.finish(window, cx) {
+                window.draw(cx).clear(cx);
+            }
+            cx.propagate();
+        }
         if self.targets.borrow().is_empty() && self.bars.borrow().is_empty() {
             return false;
         }
@@ -797,6 +831,14 @@ impl AccessKeys {
         window.refresh();
     }
 
+    /// Drops a waiting scroll and puts back any region it moved. Returns
+    /// whether a region moved back.
+    fn abort(&self) -> bool {
+        self.pending
+            .take()
+            .is_some_and(|mut pending| restore(&mut pending.before))
+    }
+
     /// Acts on the control a key scrolled to, now that the frame is drawn, if
     /// the control is in view in it. If it is not, puts the regions back and
     /// goes on to the next one in the frame after. Returns whether a key waited
@@ -807,6 +849,9 @@ impl AccessKeys {
             return false;
         };
         if window.focused(cx) != pending.focused {
+            if restore(&mut pending.before) {
+                window.refresh();
+            }
             return true;
         }
         // Drawn again, and a dialog may have opened over them.
@@ -824,21 +869,23 @@ impl AccessKeys {
                 .filter(|target| target.in_view || !target.way(window, cx).is_empty())
                 .collect();
             match matching.first() {
-                Some(target) if target.in_view => target.act(false, window, cx),
+                Some(target) if target.in_view => {
+                    target.act(false, window, cx);
+                }
                 Some(_) => self.scroll_to(pending.key, &matching, false, window, cx),
                 None => {}
             }
             return true;
         }
         let target = find(&pending.matching[0]);
-        if let Some(target) = target.as_ref().filter(|target| target.in_view) {
-            target.act(pending.press, window, cx);
+        if let Some(target) = target.as_ref().filter(|target| target.in_view)
+            && target.act(pending.press, window, cx)
+        {
             return true;
         }
-        for (scroll, offset) in pending.before.drain(..) {
-            scroll.set_offset(offset);
+        if restore(&mut pending.before) {
+            window.refresh();
         }
-        window.refresh();
         pending.matching.remove(0);
         if target.is_some() && !pending.matching.is_empty() {
             pending.drawn = false;
