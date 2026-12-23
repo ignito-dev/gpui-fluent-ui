@@ -191,6 +191,70 @@ impl Render for WindowBar {
 }
 ```
 
+With a menu of the open tabs that the application draws itself, call
+`DocumentTabsState::reveal` for the tab the user picks. A new selection is
+scrolled to anyway, but the tab may be selected already and scrolled out of
+view:
+
+```rust
+use gpui_fluent_ui::{
+    component::{
+        Button, DocumentTab, DocumentTabs, DocumentTabsState, Menu, MenuItem, MenuList,
+    },
+    *,
+};
+
+struct Documents {
+    tabs_state: Entity<DocumentTabsState>,
+    docs: Vec<(SharedString, SharedString)>,
+    active: SharedString,
+}
+
+impl Documents {
+    fn pick(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        self.active = id.clone();
+        self.tabs_state.update(cx, |tabs, cx| tabs.reveal(id, cx));
+        cx.notify();
+    }
+}
+
+impl Render for Documents {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = MenuList::new();
+        for (id, title) in &self.docs {
+            let picked = id.clone();
+            list = list.entry(
+                MenuItem::new(SharedString::from(format!("open-{id}")), title.clone())
+                    .radio(*id == self.active)
+                    .persist_on_click(false)
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick(&picked, cx))),
+            );
+        }
+        div()
+            .flex()
+            .child(
+                DocumentTabs::new("documents", &self.tabs_state)
+                    .flex_1()
+                    .tabs(
+                        self.docs
+                            .iter()
+                            .map(|(id, title)| DocumentTab::new(id.clone(), title.clone())),
+                    )
+                    .selected_value(self.active.clone())
+                    .on_select(cx.listener(|this, id: &SharedString, _, cx| {
+                        this.active = id.clone();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Menu::new("open-documents")
+                    .trigger(Button::new("open-documents-button").label("Open documents"))
+                    .list(list),
+            )
+    }
+}
+```
+
 ## Variants
 
 ### `DocumentTabs`
@@ -323,7 +387,12 @@ selection, by wheel, trackpad or scroll button, such a change leaves the
 strip where you scrolled it, within the new scroll range. A new selection is
 always scrolled to. So is a tab the user chooses by click, key, action or the
 all-tabs menu, even if it is selected already or the application does not
-select it. A tab that is all in view stays where it is. Under a right-to-left layout direction, the strip, tab internals
+select it. A tab that is all in view stays where it is.
+`DocumentTabsState::reveal(id, cx)` scrolls to a tab in the same way for the
+application. It does not select the tab, move focus or call `on_select`. The
+strip scrolls when it is next drawn, so the tab may be one added in the same
+update, or the strip may not have been drawn yet. An id that is not among the
+tabs by then is forgotten. Under a right-to-left layout direction, the strip, tab internals
 (icon, title, close/pin/unsaved slot), new-tab button and
 all-tabs button mirror right-to-left, and an overflowing strip starts at the
 right edge and scrolls leftward. Each scroll button announces the direction

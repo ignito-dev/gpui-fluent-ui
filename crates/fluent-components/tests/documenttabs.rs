@@ -3768,6 +3768,7 @@ enum Pick {
 struct Owned {
     window: AnyWindowHandle,
     owners: Vec<Entity<Owner>>,
+    width: Rc<Cell<f32>>,
 }
 
 impl Owned {
@@ -3778,6 +3779,20 @@ impl Owned {
         docs: &[Doc],
         active: &str,
         configure: fn(DocumentTabs) -> DocumentTabs,
+    ) -> Self {
+        Self::prepared(cx, ids, width, docs, active, configure, |_, _| {})
+    }
+
+    /// As [`new`](Self::new), with something done to each strip's state before
+    /// it is first drawn.
+    fn prepared(
+        cx: &mut TestAppContext,
+        ids: &[&'static str],
+        width: f32,
+        docs: &[Doc],
+        active: &str,
+        configure: fn(DocumentTabs) -> DocumentTabs,
+        prepare: impl Fn(&mut DocumentTabsState, &mut Context<DocumentTabsState>),
     ) -> Self {
         let owners: Vec<_> = ids
             .iter()
@@ -3793,10 +3808,15 @@ impl Owned {
                 })
             })
             .collect();
+        for owner in &owners {
+            let state = owner.read_with(cx, |owner, _| owner.state.clone());
+            state.update(cx, &prepare);
+        }
+        let width = Rc::new(Cell::new(width));
         let window = mount(cx, size(px(1200.), px(700.)), {
-            let owners = owners.clone();
+            let (owners, width) = (owners.clone(), width.clone());
             move |_, _| {
-                let style = StyleRefinement::default().w(px(width)).h(px(80.));
+                let style = StyleRefinement::default().w(px(width.get())).h(px(80.));
                 owners
                     .iter()
                     .map(|owner| owner.clone().cached(style.clone()).into_any_element())
@@ -3804,7 +3824,11 @@ impl Owned {
             }
         });
         cx.update(|cx| cx.set_reduce_motion(true));
-        let this = Self { window, owners };
+        let this = Self {
+            window,
+            owners,
+            width,
+        };
         on(cx, window, |window, _| window.activate_window());
         this.settle(cx);
         this
@@ -3900,6 +3924,23 @@ impl Owned {
                 "{how:?} leaves the menu open"
             );
         });
+    }
+
+    /// Calls `reveal` as an application does from a list of its own.
+    fn reveal(&self, cx: &mut TestAppContext, strip: usize, id: &str) {
+        let state = self.owners[strip].read_with(cx, |owner, _| owner.state.clone());
+        state.update(cx, |state, cx| state.reveal(id, cx));
+        self.settle(cx);
+    }
+
+    fn resize(&self, cx: &mut TestAppContext, width: f32) {
+        self.width.set(width);
+        on(cx, self.window, |window, _| window.refresh());
+        self.settle(cx);
+    }
+
+    fn close(self, cx: &mut TestAppContext) {
+        on(cx, self.window, |window, _| window.remove_window());
     }
 
     fn handle(&self, cx: &mut TestAppContext, strip: usize) -> ScrollHandle {
@@ -4235,5 +4276,164 @@ fn the_last_of_two_choices_in_one_frame_is_shown(cx: &mut TestAppContext) {
         strips.settle(cx);
         assert!(strips.shows(cx, 0, "t11"), "rtl {rtl}");
         on(cx, strips.window, |window, _| window.remove_window());
+    }
+}
+
+// --- Showing a tab from the application's own list ---------------------------
+
+#[gpui_kit::test]
+fn reveal_shows_a_tab_and_does_nothing_else(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for rtl in [false, true] {
+        for scale in [1., 2.] {
+            for (look, width, configure) in LOOKS {
+                set_rtl(cx, rtl);
+                let strips = Owned::new(cx, &["one"], width, &twelve_docs(), "t5", configure);
+                scale_text(cx, scale);
+                // The keyboard is on another tab than any that is shown.
+                on(cx, strips.window, |window, cx| {
+                    let state = strips.owners[0].read(cx).state.clone();
+                    state.focus_handle(cx).focus(window, cx);
+                });
+                strips.settle(cx);
+                let focus = on(cx, strips.window, |window, cx| window.focused(cx));
+                assert!(focus.is_some());
+                let case = format!("{look}, rtl {rtl}, {scale}x text");
+                for name in PLACES {
+                    let to = place(&strips, cx, 0, name);
+                    strips.scroll_to(cx, 0, to);
+                    strips.reveal(cx, 0, "t5");
+                    if !strips.shows(cx, 0, "t5") {
+                        wrong.push(format!("{case}, {name}: out of view"));
+                    }
+                    let after = strips.handle(cx, 0).offset().x;
+                    if name.starts_with("flush") && after != to {
+                        wrong.push(format!("{case}, {name}: moved {to:?} to {after:?}"));
+                    }
+                }
+                for id in ["t11", "t0", "t7"] {
+                    strips.reveal(cx, 0, id);
+                    if !strips.shows(cx, 0, id) {
+                        wrong.push(format!("{case}: {id} out of view"));
+                    }
+                }
+                assert_eq!(
+                    on(cx, strips.window, |window, cx| window.focused(cx)),
+                    focus
+                );
+                strips.owners[0].read_with(cx, |owner, _| {
+                    assert!(owner.chosen.is_empty(), "{case}: {:?}", owner.chosen);
+                    assert_eq!(owner.active, "t5", "{case}");
+                });
+                scale_text(cx, 1.);
+                strips.close(cx);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[gpui_kit::test]
+fn reveal_waits_for_the_tab_to_be_laid_out(cx: &mut TestAppContext) {
+    let docs = twelve_docs();
+    let mut wrong = Vec::new();
+    for rtl in [false, true] {
+        for id in ["t0", "t4", "t11"] {
+            set_rtl(cx, rtl);
+            // Before the strip is drawn at all.
+            let strips = Owned::prepared(
+                cx,
+                &["one"],
+                470.,
+                &docs,
+                "t5",
+                |s| s,
+                move |state, cx| state.reveal(id, cx),
+            );
+            if !strips.shows(cx, 0, id) {
+                wrong.push(format!("rtl {rtl}, {id}: before the first draw"));
+            }
+            // In a pane that has no room yet.
+            strips.reveal(cx, 0, "t6");
+            strips.resize(cx, 0.);
+            strips.reveal(cx, 0, id);
+            strips.resize(cx, 470.);
+            if !strips.shows(cx, 0, id) {
+                wrong.push(format!("rtl {rtl}, {id}: in a closed pane"));
+            }
+            strips.close(cx);
+
+            // With the tabs that make the strip overflow, before and after
+            // the owner has them.
+            for first in [true, false] {
+                let few = [docs[5].clone(), docs[6].clone()];
+                let strips = Owned::new(cx, &["one"], 470., &few, "t5", |s| s);
+                strips.owners[0].update(cx, |owner, cx| {
+                    let state = owner.state.clone();
+                    if first {
+                        state.update(cx, |state, cx| state.reveal(id, cx));
+                    }
+                    owner.docs = docs.clone();
+                    cx.notify();
+                    if !first {
+                        state.update(cx, |state, cx| state.reveal(id, cx));
+                    }
+                });
+                strips.settle(cx);
+                if !strips.shows(cx, 0, id) {
+                    wrong.push(format!("rtl {rtl}, {id}: added, asked first {first}"));
+                }
+                strips.close(cx);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[gpui_kit::test]
+fn reveal_forgets_a_tab_that_is_not_there(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", |s| s);
+        let before = strips.handle(cx, 0).offset().x;
+        strips.reveal(cx, 0, "later");
+        assert_eq!(strips.handle(cx, 0).offset().x, before, "rtl {rtl}");
+        strips.owners[0].update(cx, |owner, cx| {
+            owner.docs.push(Doc::new("later", "Later"));
+            cx.notify();
+        });
+        strips.settle(cx);
+        assert!(!strips.shows(cx, 0, "later"), "rtl {rtl}");
+        assert!(strips.shows(cx, 0, "t5"), "rtl {rtl}");
+        strips.close(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn what_the_user_does_after_a_reveal_wins(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", |s| s);
+        let state = strips.owners[0].read_with(cx, |owner, _| owner.state.clone());
+        // A choice in the same frame.
+        on(cx, strips.window, |window, cx| {
+            state.focus_handle(cx).focus(window, cx);
+        });
+        strips.settle(cx);
+        on(cx, strips.window, |window, cx| {
+            state.update(cx, |state, cx| state.reveal("t11", cx));
+            window.dispatch_action(Box::new(ActivateTab(0)), cx);
+        });
+        strips.settle(cx);
+        assert!(strips.shows(cx, 0, "t0"), "rtl {rtl}");
+        // A scroll in a later one, also when the strip is drawn again.
+        strips.reveal(cx, 0, "t11");
+        assert!(strips.shows(cx, 0, "t11"), "rtl {rtl}");
+        let max = strips.handle(cx, 0).max_offset().x;
+        strips.scroll_to(cx, 0, if rtl { -max } else { px(0.) });
+        strips.owners[0].update(cx, |_, cx| cx.notify());
+        strips.settle(cx);
+        assert!(!strips.shows(cx, 0, "t11"), "rtl {rtl}");
+        strips.close(cx);
     }
 }

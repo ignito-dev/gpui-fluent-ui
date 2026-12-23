@@ -6,6 +6,9 @@
   key and by action too: Enter, Space, Home, End and `ActivateTab`. A click and
   the all-tabs menu did so already. A selected tab that is all in view no longer
   moves by a pixel when it is chosen again.
+- Add `DocumentTabsState::reveal`, which scrolls a tab into view for an
+  application that draws its own list of the open tabs. It selects nothing and
+  moves no focus.
 
 ## 0.2.2-alpha (2026-12-23)
 
