@@ -1613,22 +1613,25 @@ impl RenderOnce for DocumentTabs {
             {
                 state.pending_scroll = None;
             }
+            let revealed = state
+                .revealing
+                .take()
+                .and_then(|id| ids.iter().position(|tab| *tab == id).map(|ix| (ix, id)));
             // A new selection is always scrolled to. One that is not among the
             // tabs yet is new when it gets there.
             let selected_tab = selected_index.map(|ix| ids[ix].clone());
-            if state.last_selected != selected_tab {
+            let selection_changed = state.last_selected != selected_tab;
+            if selection_changed {
                 state.last_selected = selected_tab;
                 state.kept_in_view = selected_index.is_some();
-                if let Some(ix) = selected_index {
-                    state.scroll_to_tab(ix);
-                    state.kept_in_view = true;
+                if selected_index.is_some() {
                     state.selecting = true;
                 }
             }
-            if let Some(id) = state.revealing.take()
-                && let Some(ix) = ids.iter().position(|tab| *tab == id)
-            {
+            if let Some((ix, id)) = revealed {
                 state.show_tab(ix, id);
+            } else if selection_changed && let Some(ix) = selected_index {
+                state.show_tab(ix, ids[ix].clone());
             }
             if tab_count <= 1 {
                 state.overflowing = false;

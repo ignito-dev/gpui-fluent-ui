@@ -4584,3 +4584,33 @@ fn reveal_tracks_its_tab_by_id_when_tabs_change_while_collapsed(cx: &mut TestApp
         strips.close(cx);
     }
 }
+
+#[gpui_kit::test]
+fn picking_a_new_selection_flush_with_the_edge_does_not_shift_it(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for with_reveal in [false, true] {
+            set_rtl(cx, rtl);
+            // "t11" sits after "t5" in reading order so unselecting it does
+            // not shift "t5"'s leading edge.
+            let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t11", |s| s);
+            let edge = if rtl { "flush right" } else { "flush left" };
+            let to = place(&strips, cx, 0, edge);
+            strips.scroll_to(cx, 0, to);
+            assert!(strips.shows(cx, 0, "t5"), "rtl {rtl}: before");
+            strips.owners[0].update(cx, |owner, cx| {
+                owner.active = "t5".into();
+                if with_reveal {
+                    owner.state.update(cx, |state, cx| state.reveal("t5", cx));
+                }
+                cx.notify();
+            });
+            strips.settle(cx);
+            assert_eq!(
+                strips.handle(cx, 0).offset().x,
+                to,
+                "rtl {rtl}, with_reveal {with_reveal}: shifted by separator"
+            );
+            strips.close(cx);
+        }
+    }
+}
