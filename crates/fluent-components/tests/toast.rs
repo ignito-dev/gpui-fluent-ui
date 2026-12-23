@@ -8,10 +8,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use common::{MARGIN, SMALL_WINDOW, bounds_of, mount, on};
+use common::{
+    MARGIN, SMALL_WINDOW, announced, announced_during, announcements, assert_announcement,
+    bounds_of, mount, nodes_with, on,
+};
 use fluent_components::toast::part;
 use fluent_components::{
-    Toast, ToastId, ToastIntent, ToastPlacement, Toaster, ToasterState, dispatch_toast,
+    Toast, ToastId, ToastIntent, ToastPlacement, ToastPoliteness, Toaster, ToasterState,
+    dispatch_toast,
 };
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
@@ -399,15 +403,20 @@ fn a_toast_in_a_toaster_is_announced_by_its_intent(cx: &mut TestAppContext) {
     );
     pass(cx, window, ENTERED);
 
+    let lists = announced(cx, window)
+        .iter()
+        .filter(|(_, aria)| aria["role"] == "List")
+        .count();
+    assert_eq!(lists, 1, "the toasts at one placement are one list");
     let (info, error) = on(cx, window, |window, _| {
         (
             window.find(part::container(&info)),
             window.find(part::container(&error)),
         )
     });
-    assert_eq!(info.role(), Some(Role::Status));
+    assert_eq!(info.role(), Some(Role::ListItem));
     assert_eq!(info.label(), Some("Info"));
-    assert_eq!(error.role(), Some(Role::Alert));
+    assert_eq!(error.role(), Some(Role::ListItem));
     assert_eq!(error.label(), Some("Error"));
     assert_eq!(error.description(), Some("It did not save."));
 }
@@ -427,7 +436,7 @@ fn a_toast_dispatched_with_no_intent_is_an_info_toast(cx: &mut TestAppContext) {
         )
     });
     assert!(glyph);
-    assert_eq!(container.role(), Some(Role::Status));
+    assert_eq!(container.role(), Some(Role::ListItem));
 
     // So does a toast it is replaced with.
     toaster.update(cx, |toaster, cx| {
@@ -464,7 +473,93 @@ fn delete_dismisses_the_focused_toast_and_escape_dismisses_all(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn a_toast_on_its_own_is_its_intent_s_status_or_alert(cx: &mut TestAppContext) {
+fn a_toast_is_announced_once_with_its_title_and_its_body(cx: &mut TestAppContext) {
+    let (window, toaster) = mount_toaster(cx, ToasterState::new);
+    assert!(announcements(cx, window).is_empty());
+    dispatch(cx, window, &toaster, Toast::new("Copied").persistent());
+    // From its first frame, while it is still coming in.
+    let entering = announcements(cx, window);
+    assert_eq!(entering.len(), 1);
+    assert_announcement(&entering[0], "Status", "Copied");
+    pass(cx, window, ENTERED);
+    draw(cx, window);
+    assert_eq!(announcements(cx, window), entering);
+
+    let error = dispatch(
+        cx,
+        window,
+        &toaster,
+        Toast::new("Error")
+            .body("It did not save.")
+            .with_intent(ToastIntent::Error)
+            .dismissible(true)
+            .persistent(),
+    );
+    let mut nodes = announcements(cx, window);
+    assert_eq!(nodes.len(), 2);
+    assert_eq!(nodes[0], entering[0]);
+    assert_announcement(&nodes[1], "Alert", "Error It did not save.");
+
+    // Neither is announced again, and then each is in the tree once.
+    let long = Duration::from_secs(2);
+    let nothing = [""; 0];
+    assert_eq!(announced_during(cx, window, &mut nodes, long), nothing);
+    assert!(nodes.is_empty());
+    assert_eq!(nodes_with(cx, window, "Copied"), 1);
+    assert_eq!(nodes_with(cx, window, "It did not save."), 1);
+
+    // Nor is the one left when the other goes.
+    toaster.update(cx, |toaster, cx| toaster.dismiss(&error, cx));
+    assert_eq!(announced_during(cx, window, &mut nodes, long), nothing);
+    assert_eq!(nodes_with(cx, window, "Copied"), 1);
+}
+
+#[gpui_kit::test]
+fn updating_a_toast_keeps_its_announcement_node_stable(cx: &mut TestAppContext) {
+    let (window, toaster) = mount_toaster(cx, ToasterState::new);
+    let id = dispatch(cx, window, &toaster, Toast::new("Saving").persistent());
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Status", "Saving");
+
+    // Updating a toast with the same text must not replace its announcement
+    // node (which would announce it a second time).
+    toaster.update(cx, |toaster, cx| {
+        toaster.update(&id, Toast::new("Saving").persistent(), cx)
+    });
+    assert_eq!(announcements(cx, window), first);
+
+    // Changing the text updates the same node in place.
+    toaster.update(cx, |toaster, cx| {
+        toaster.update(&id, Toast::new("Saved").persistent(), cx)
+    });
+    let updated = announcements(cx, window);
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].0, first[0].0);
+    assert_announcement(&updated[0], "Status", "Saved");
+}
+
+#[gpui_kit::test]
+fn a_toast_on_its_own_is_announced_as_it_is_asked_to_be(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Toast::new("First").with_id("first").into_any_element(),
+            Toast::new("Second")
+                .with_id("second")
+                .body("With a body.")
+                .with_politeness(ToastPoliteness::Assertive)
+                .into_any_element(),
+        ]
+    });
+    let found = announcements(cx, window);
+    assert_eq!(found.len(), 2);
+    assert_announcement(&found[0], "Status", "First");
+    assert_announcement(&found[1], "Alert", "Second With a body.");
+    assert_eq!(announcements(cx, window), found);
+}
+
+#[gpui_kit::test]
+fn a_toast_on_its_own_is_a_group_with_its_title_and_body(cx: &mut TestAppContext) {
     let window = mount(cx, SMALL_WINDOW, |_, _| {
         vec![
             Toast::new("Saved")
@@ -474,7 +569,7 @@ fn a_toast_on_its_own_is_its_intent_s_status_or_alert(cx: &mut TestAppContext) {
         ]
     });
     let toast = on(cx, window, |window, _| window.find(part::SURFACE));
-    assert_eq!(toast.role(), Some(Role::Alert));
+    assert_eq!(toast.role(), Some(Role::Group));
     assert_eq!(toast.label(), Some("Saved"));
     assert_eq!(toast.description(), Some("Everyone can see it."));
     let width = on(cx, window, |window, _| {

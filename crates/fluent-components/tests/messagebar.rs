@@ -6,17 +6,21 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use common::{SMALL_WINDOW, bounds_of, mount, on, painted_boxes};
+use common::{
+    SMALL_WINDOW, activate, announced_during, announcements, assert_announcement, bounds_of, mount,
+    nodes_with, on, painted_boxes,
+};
 use fluent_components::messagebar::part;
 use fluent_components::{
-    Button, Link, MessageBar, MessageBarGroup, MessageBarGroupAnimation, MessageBarGroupState,
-    MessageBarIntent, MessageBarLayout, Sizable as _, link,
+    Button, Dialog, DialogHandle, Link, MessageBar, MessageBarGroup, MessageBarGroupAnimation,
+    MessageBarGroupState, MessageBarIntent, MessageBarLayout, Sizable as _, link,
 };
 use gpui_kit::base::LayoutDirection;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement as _, Pixels, Role,
-    Styled as _, TestAppContext, Window, px,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
+    Pixels, Render, Role, StyleRefinement, Styled as _, TestAppContext, VisualTestContext, Window,
+    div, px,
 };
 
 const BAR: &str = "bar";
@@ -159,19 +163,386 @@ fn the_bar_is_named_by_its_title_and_described_by_its_body(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn info_is_a_status_and_the_other_intents_are_alerts(cx: &mut TestAppContext) {
-    for (intent, role) in [
-        (MessageBarIntent::Info, Role::Status),
-        (MessageBarIntent::Success, Role::Alert),
-        (MessageBarIntent::Warning, Role::Alert),
-        (MessageBarIntent::Error, Role::Alert),
+fn a_bar_is_a_group_whatever_its_intent(cx: &mut TestAppContext) {
+    for intent in [
+        MessageBarIntent::Info,
+        MessageBarIntent::Success,
+        MessageBarIntent::Warning,
+        MessageBarIntent::Error,
     ] {
         let (window, _) = mount_bar(cx, wide(), MessageBarLayout::Singleline, move |bar| {
             bar.with_intent(intent)
         });
         let found = on(cx, window, |window, _| window.find(BAR).role());
-        assert_eq!(found, Some(role), "{intent:?}");
+        assert_eq!(found, Some(Role::Group), "{intent:?}");
     }
+}
+
+/// A view of its own that shows one bar, or none.
+struct Report {
+    body: Option<&'static str>,
+    renders: usize,
+}
+
+impl Report {
+    fn new() -> Self {
+        Self {
+            body: Some("The disk is full."),
+            renders: 0,
+        }
+    }
+}
+
+impl Render for Report {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        div().children(self.body.map(|body| {
+            MessageBar::new(BAR, body)
+                .title("Not saved")
+                .with_intent(MessageBarIntent::Error)
+                .link(Link::new(LINK, "Details"))
+                .action(Button::new(ACTION).label("Try again"))
+                .on_dismiss(|_, _, _| {})
+        }))
+    }
+}
+
+fn change(cx: &mut TestAppContext, report: &Entity<Report>, f: impl FnOnce(&mut Report)) {
+    report.update(cx, |report, cx| {
+        f(report);
+        cx.notify();
+    });
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_with_its_title_and_its_body(cx: &mut TestAppContext) {
+    for (intent, role) in [
+        (MessageBarIntent::Info, "Status"),
+        (MessageBarIntent::Success, "Alert"),
+        (MessageBarIntent::Warning, "Alert"),
+        (MessageBarIntent::Error, "Alert"),
+    ] {
+        for layout in [
+            MessageBarLayout::Singleline,
+            MessageBarLayout::Multiline,
+            MessageBarLayout::Auto,
+        ] {
+            let (window, _) = mount_bar(cx, wide(), layout, move |bar| bar.with_intent(intent));
+            let before = on(cx, window, |window, _| bounds_of(window, BAR));
+            let found = announcements(cx, window);
+            // Not its link or its buttons, which a live bar would announce.
+            assert_eq!(found.len(), 1, "{intent:?}: {found:?}");
+            assert_announcement(&found[0], role, "Sync update Review the latest changes.");
+            // It takes no room, and the bar is what it was.
+            assert_eq!(
+                on(cx, window, |window, _| bounds_of(window, BAR)),
+                before,
+                "{intent:?}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_bar_says_its_body_once(cx: &mut TestAppContext) {
+    type Build = fn() -> MessageBar;
+    let bars: [(Build, &str); 4] = [
+        (|| MessageBar::new(BAR, "Offline."), "Offline."),
+        (
+            || MessageBar::new(BAR, "Offline.").accessibility_label("Network"),
+            "Network Offline.",
+        ),
+        (
+            || {
+                MessageBar::new(BAR, "Offline.")
+                    .title("Sync")
+                    .accessibility_label("Network")
+            },
+            "Network Offline.",
+        ),
+        (
+            || MessageBar::new(BAR, "Offline.").accessibility_label("Network: Offline."),
+            "Network: Offline.",
+        ),
+    ];
+    for (bar, text) in bars {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| vec![bar().into_any_element()]);
+        let found = announcements(cx, window);
+        assert_eq!(found.len(), 1);
+        assert_announcement(&found[0], "Status", text);
+    }
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_when_it_appears_and_when_its_text_changes(cx: &mut TestAppContext) {
+    let report = cx.new(|_| Report::new());
+    change(cx, &report, |report| report.body = None);
+    let window = mount(cx, SMALL_WINDOW, {
+        let report = report.clone();
+        move |_, _| vec![report.clone().into_any_element()]
+    });
+    assert!(announcements(cx, window).is_empty());
+
+    change(cx, &report, |report| {
+        report.body = Some("The disk is full.")
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Alert", "Not saved The disk is full.");
+
+    // Drawn again without a change, the node is the same one and says the
+    // same, which no platform announces.
+    change(cx, &report, |_| {});
+    assert_eq!(announcements(cx, window), first);
+
+    change(cx, &report, |report| {
+        report.body = Some("The disk is gone.")
+    });
+    let changed = announcements(cx, window);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].0, first[0].0);
+    assert_announcement(&changed[0], "Alert", "Not saved The disk is gone.");
+
+    change(cx, &report, |report| report.body = None);
+    assert!(announcements(cx, window).is_empty());
+}
+
+/// How long an announcement is in the tree.
+const ANNOUNCED_FOR: Duration = Duration::from_secs(1);
+
+const TEXT: &str = "Not saved The disk is full.";
+
+/// A window with `report` in it, in a cached view if `is_cached`, and how
+/// often the window was drawn.
+fn mount_report(
+    cx: &mut TestAppContext,
+    report: &Entity<Report>,
+    is_cached: bool,
+) -> (AnyWindowHandle, Rc<Cell<usize>>) {
+    let frames = Rc::new(Cell::new(0));
+    let window = mount(cx, SMALL_WINDOW, {
+        let (report, frames) = (report.clone(), frames.clone());
+        move |_, _| {
+            frames.set(frames.get() + 1);
+            let report = report.clone();
+            vec![if is_cached {
+                report
+                    .cached(StyleRefinement::default().size_full())
+                    .into_any_element()
+            } else {
+                report.into_any_element()
+            }]
+        }
+    });
+    (window, frames)
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_once_and_then_read_once(cx: &mut TestAppContext) {
+    for (is_cached, reduce_motion) in [(false, false), (true, false), (false, true)] {
+        let case = format!("cached: {is_cached}, reduced motion: {reduce_motion}");
+        cx.update(|cx| cx.set_reduce_motion(reduce_motion));
+        let report = cx.new(|_| Report::new());
+        let (window, frames) = mount_report(cx, &report, is_cached);
+
+        let mut nodes = Vec::new();
+        let most = ANNOUNCED_FOR - Duration::from_millis(10);
+        assert_eq!(announced_during(cx, window, &mut nodes, most), [TEXT]);
+        assert_eq!(nodes.len(), 1, "{case}");
+
+        // Its going says nothing, and leaves the bar with its title and body.
+        let rest = Duration::from_millis(20);
+        assert_eq!(
+            announced_during(cx, window, &mut nodes, rest),
+            [""; 0],
+            "{case}"
+        );
+        assert!(nodes.is_empty(), "{case}");
+        assert_eq!(nodes_with(cx, window, "The disk is full."), 1, "{case}");
+        on(cx, window, |window, _| {
+            let bar = window.find(BAR);
+            assert_eq!(bar.role(), Some(Role::Group));
+            assert_eq!(bar.label(), Some("Not saved"));
+            assert_eq!(bar.description(), Some("The disk is full."));
+        });
+
+        // The window is idle from then on.
+        let before = (
+            frames.get(),
+            report.read_with(cx, |report, _| report.renders),
+        );
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        let after = (
+            frames.get(),
+            report.read_with(cx, |report, _| report.renders),
+        );
+        assert_eq!(after, before, "{case}");
+
+        // Drawing it again says nothing either.
+        change(cx, &report, |_| {});
+        assert_eq!(
+            announced_during(cx, window, &mut nodes, ANNOUNCED_FOR),
+            [""; 0],
+            "{case}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_bar_without_fluents_root_is_announced_once_and_then_read_once(cx: &mut TestAppContext) {
+    cx.update(fluent_components::init);
+    let window = cx.open_window(SMALL_WINDOW, |_, _| Report::new());
+    let report = window.root(cx).unwrap();
+    let window = window.into();
+    let mut nodes = Vec::new();
+    let long = ANNOUNCED_FOR * 2;
+    assert_eq!(announced_during(cx, window, &mut nodes, long), [TEXT]);
+    assert!(nodes.is_empty());
+    assert_eq!(nodes_with(cx, window, "The disk is full."), 1);
+    change(cx, &report, |report| {
+        report.body = Some("The disk is gone.")
+    });
+    assert_eq!(
+        announced_during(cx, window, &mut nodes, long),
+        ["Not saved The disk is gone."]
+    );
+    assert!(nodes.is_empty());
+}
+
+#[gpui_kit::test]
+fn a_text_that_changes_as_its_announcement_goes_is_announced_once(cx: &mut TestAppContext) {
+    let moment = Duration::from_millis(10);
+    for is_cached in [false, true] {
+        for passed in [
+            ANNOUNCED_FOR - moment,
+            ANNOUNCED_FOR,
+            ANNOUNCED_FOR + moment,
+        ] {
+            let case = format!("cached: {is_cached}, after {passed:?}");
+            let report = cx.new(|_| Report::new());
+            let (window, _) = mount_report(cx, &report, is_cached);
+            let mut nodes = Vec::new();
+            assert_eq!(announced_during(cx, window, &mut nodes, passed), [TEXT]);
+
+            change(cx, &report, |report| {
+                report.body = Some("The disk is gone.")
+            });
+            // In the tree as long as the first one was.
+            assert_eq!(
+                announced_during(cx, window, &mut nodes, ANNOUNCED_FOR - moment),
+                ["Not saved The disk is gone."],
+                "{case}"
+            );
+            assert_eq!(nodes.len(), 1, "{case}");
+            assert_eq!(
+                announced_during(cx, window, &mut nodes, ANNOUNCED_FOR),
+                [""; 0],
+                "{case}"
+            );
+            assert!(nodes.is_empty(), "{case}");
+            assert_eq!(nodes_with(cx, window, "The disk is gone."), 1, "{case}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_closes_while_its_bar_is_announced(cx: &mut TestAppContext) {
+    let report = cx.new(|_| Report::new());
+    let (window, _) = mount_report(cx, &report, false);
+    assert_eq!(announcements(cx, window).len(), 1);
+    on(cx, window, |window, _| window.remove_window());
+    cx.run_until_parked();
+    cx.executor().advance_clock(ANNOUNCED_FOR);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 0);
+}
+
+#[gpui_kit::test]
+fn a_bar_in_a_cached_view_is_not_announced_again(cx: &mut TestAppContext) {
+    let report = cx.new(|_| Report::new());
+    let window = mount(cx, SMALL_WINDOW, {
+        let report = report.clone();
+        move |_, _| {
+            vec![
+                report
+                    .clone()
+                    .cached(StyleRefinement::default().size_full())
+                    .into_any_element(),
+            ]
+        }
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    let renders = report.read_with(cx, |report, _| report.renders);
+    // A frame that reuses the view keeps the node, so that the next one that
+    // draws the view does not bring it back as new.
+    assert_eq!(announcements(cx, window), first);
+    assert_eq!(report.read_with(cx, |report, _| report.renders), renders);
+    change(cx, &report, |_| {});
+    assert_eq!(announcements(cx, window), first);
+    assert!(report.read_with(cx, |report, _| report.renders) > renders);
+}
+
+#[gpui_kit::test]
+fn a_bar_is_not_announced_again_after_a_dialog_or_another_window(cx: &mut TestAppContext) {
+    let dialog = DialogHandle::new(false);
+    let report = cx.new(|_| Report::new());
+    let window = mount(cx, SMALL_WINDOW, {
+        let (report, dialog) = (report.clone(), dialog.clone());
+        move |_, _| {
+            vec![
+                report.clone().into_any_element(),
+                Dialog::new("confirm", &dialog)
+                    .title("Save?")
+                    .into_any_element(),
+            ]
+        }
+    });
+    activate(cx, window);
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+
+    on(cx, window, |window, cx| dialog.open(window, cx));
+    assert_eq!(announcements(cx, window), first);
+    on(cx, window, |window, cx| dialog.close(window, cx));
+    cx.run_until_parked();
+    assert_eq!(announcements(cx, window), first);
+
+    VisualTestContext::from_window(window, cx).deactivate_window();
+    assert_eq!(announcements(cx, window), first);
+    activate(cx, window);
+    assert_eq!(announcements(cx, window), first);
+}
+
+#[gpui_kit::test]
+fn two_bars_are_announced_apart(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            MessageBar::new("first", "Offline.").into_any_element(),
+            MessageBar::new("second", "Paused.")
+                .with_intent(MessageBarIntent::Warning)
+                .into_any_element(),
+        ]
+    });
+    let found = announcements(cx, window);
+    assert_eq!(found.len(), 2);
+    assert_announcement(&found[0], "Status", "Offline.");
+    assert_announcement(&found[1], "Alert", "Paused.");
+    assert_ne!(found[0].0, found[1].0);
+}
+
+#[gpui_kit::test]
+fn a_bar_is_announced_without_fluents_root(cx: &mut TestAppContext) {
+    cx.update(fluent_components::init);
+    let window = cx.open_window(SMALL_WINDOW, |_, _| Report::new());
+    let report = window.root(cx).unwrap();
+    let window = window.into();
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Alert", "Not saved The disk is full.");
+    change(cx, &report, |_| {});
+    assert_eq!(announcements(cx, window), first);
 }
 
 #[gpui_kit::test]
@@ -350,9 +721,9 @@ fn a_group_stacks_its_bars_the_width_of_the_group(cx: &mut TestAppContext) {
         // One under the next, with nothing between them.
         assert_eq!(second.origin.y, first.bottom());
         assert_eq!(second.origin.x, first.origin.x);
-        // Each is announced as its own bar.
-        assert_eq!(window.find("first").role(), Some(Role::Status));
-        assert_eq!(window.find("second").role(), Some(Role::Status));
+        // Each is a bar of its own to a screen reader.
+        assert_eq!(window.find("first").role(), Some(Role::Group));
+        assert_eq!(window.find("second").role(), Some(Role::Group));
     });
 }
 
@@ -650,4 +1021,64 @@ fn default_dismiss_label_tracks_application_language(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert_eq!(window.find(part::DISMISS).label(), Some("Dismiss"));
     });
+}
+
+#[gpui_kit::test]
+fn a_bar_pushed_into_a_group_is_announced_and_the_others_are_not(cx: &mut TestAppContext) {
+    let (window, group) = mount_group(cx, false, |cx| {
+        MessageBarGroupState::new(cx).with_bar("first", |_, _| MessageBar::new("first", "Offline."))
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    group.update(cx, |group, cx| {
+        group.push(
+            "second",
+            |_, _| MessageBar::new("second", "Paused.").title("Sync"),
+            cx,
+        )
+    });
+    let both = announcements(cx, window);
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0], first[0]);
+    assert_announcement(&both[1], "Status", "Sync Paused.");
+    // Nor is either of them while the new one comes in.
+    pass(cx, window, Duration::from_millis(500));
+    assert_eq!(announcements(cx, window), both);
+}
+
+#[gpui_kit::test]
+fn a_bar_pushed_while_the_same_key_fades_out_is_announced_again(cx: &mut TestAppContext) {
+    let (window, group) = mount_group(cx, false, |cx| {
+        MessageBarGroupState::new(cx)
+            .with_bar("err", |_, _| MessageBar::new("err", "The disk is full."))
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Status", "The disk is full.");
+
+    // Updating the active bar in place with the same text keeps its node.
+    group.update(cx, |group, cx| {
+        group.push(
+            "err",
+            |_, _| MessageBar::new("err", "The disk is full."),
+            cx,
+        )
+    });
+    assert_eq!(announcements(cx, window), first);
+
+    // Dismissing starts the fade-out; pushing the same key before the fade
+    // ends creates a fresh node so screen readers announce the new bar.
+    group.update(cx, |group, cx| group.dismiss("err", cx));
+    let _fading = announcements(cx, window);
+    group.update(cx, |group, cx| {
+        group.push(
+            "err",
+            |_, _| MessageBar::new("err", "The disk is full."),
+            cx,
+        )
+    });
+    let again = announcements(cx, window);
+    assert_eq!(again.len(), 1);
+    assert_ne!(again[0].0, first[0].0);
+    assert_announcement(&again[0], "Status", "The disk is full.");
 }

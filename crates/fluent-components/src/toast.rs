@@ -41,12 +41,12 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Global, Hsla,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Task, WeakEntity,
-    Window, WindowId, actions, div, prelude::FluentBuilder as _, px,
+    Window, WindowId, accesskit, actions, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::link::LinkBackgroundAppearance;
-use crate::messagebar::{StatusGlyph, status_glyph};
+use crate::messagebar::{ANNOUNCEMENT, StatusGlyph, announced_text, status_glyph};
 use crate::{Link, Text, TextRole};
 
 actions!(
@@ -65,6 +65,9 @@ actions!(
 
 /// The key context of a toast in a toaster.
 const KEY_CONTEXT: &str = "FluentToast";
+
+/// The toasts at one placement, a list to a screen reader as in Fluent.
+const STACK: &str = "toasts";
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
@@ -509,13 +512,6 @@ impl Toast {
         self.priority = priority;
         self
     }
-
-    fn role(&self) -> Role {
-        match self.politeness() {
-            ToastPoliteness::Polite => Role::Status,
-            ToastPoliteness::Assertive => Role::Alert,
-        }
-    }
 }
 
 impl Styled for Toast {
@@ -585,9 +581,25 @@ impl From<ToastIntent> for StatusGlyph {
 
 impl RenderOnce for Toast {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let in_toaster = self.dismiss_in_toaster.is_some();
+        // In a toaster the toast is inside its container, which carries its
+        // id; on its own it carries the id itself.
+        let id = match (&self.id, in_toaster) {
+            (Some(id), false) => part::container(id),
+            _ => ElementId::from(SURFACE),
+        };
+        let announcement = crate::live_status::announcement(
+            ElementId::from((id.clone(), ANNOUNCEMENT)),
+            match self.politeness() {
+                ToastPoliteness::Polite => accesskit::Live::Polite,
+                ToastPoliteness::Assertive => accesskit::Live::Assertive,
+            },
+            announced_text(&self.title, self.body.as_ref()),
+            window,
+            cx,
+        );
         let rtl = LayoutDirection::global(cx).is_rtl();
         let colors = Colors::new(self.appearance, self.intent, cx.fluent());
-        let in_toaster = self.dismiss_in_toaster.is_some();
         let has_action = self.dismissible;
 
         // Fluent's toast is a grid of three columns, `auto 1fr auto`: the
@@ -804,16 +816,10 @@ impl RenderOnce for Toast {
                 .test_support()
         });
 
-        // In a toaster the toast is inside its container, which carries its
-        // id; on its own it carries the id itself.
-        let id = match (&self.id, in_toaster) {
-            (Some(id), false) => part::container(id),
-            _ => ElementId::from(SURFACE),
-        };
         div()
             .id(id)
             .when(!in_toaster, |this| {
-                this.role(self.role())
+                this.role(Role::Group)
                     .aria_label(self.title.clone())
                     .when_some(self.body.clone(), |this, body| this.aria_description(body))
             })
@@ -844,6 +850,7 @@ impl RenderOnce for Toast {
             .children(body)
             .children(subtitle)
             .children(footer)
+            .child(announcement)
             .refine_style(&self.style)
             .test_support()
     }
@@ -1441,6 +1448,8 @@ impl RenderOnce for Toaster {
                 .collect();
             Some(
                 div()
+                    .id((STACK, position as usize))
+                    .role(Role::List)
                     .absolute()
                     .left_0()
                     .right_0()
@@ -1504,7 +1513,6 @@ impl Toaster {
             dismiss_in_toaster: Some(dismiss),
             ..placed.toast.clone()
         };
-        let role = toast.role();
         let label = toast.title.clone();
         let description = toast.body.clone();
         let focus_visible = is_focus_visible(&placed.focus, window);
@@ -1532,7 +1540,7 @@ impl Toaster {
             .test_support()
             .track_focus(&placed.focus)
             .key_context(KEY_CONTEXT)
-            .role(role)
+            .role(Role::ListItem)
             .aria_label(label)
             .when_some(description, |this, body| this.aria_description(body))
             .relative()

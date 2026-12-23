@@ -81,7 +81,7 @@ impl FluentSurface {
         crate::focus_validation::mark_window_live(window.window_handle().window_id());
         #[cfg(feature = "menu")]
         crate::menu::register_fluent_root(window, cx);
-        #[cfg(any(feature = "dropdown", feature = "politestatus"))]
+        #[cfg(any(feature = "dropdown", feature = "messagebar", feature = "politestatus"))]
         crate::live_status::register_live_status_root(window, cx);
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
@@ -99,11 +99,12 @@ impl FluentSurface {
             #[cfg(feature = "dialog")]
             crate::focus_validation::on_window_focus_lost(window, cx);
         });
+        let tab_focus = crate::layout::TabFocus::new(window, cx);
         Self {
             #[cfg(feature = "dialog")]
             _keys: crate::focus_validation::observe_navigation(window, cx),
-            tab_focus: crate::layout::TabFocus::new(window, cx),
-            access_keys: crate::access_key::AccessKeyListeners::new(window, cx),
+            access_keys: crate::access_key::AccessKeyListeners::new(tab_focus.reach(), window, cx),
+            tab_focus,
             shadow_room: ShadowRoom::default(),
             _activation: activation,
             _focus_lost: focus_lost,
@@ -319,7 +320,7 @@ fn window_base() -> Stateful<Div> {
 fn window_frame(surface: AnyElement, window: &mut Window, cx: &mut App) -> AnyElement {
     let Decorations::Client { tiling } = window.window_decorations() else {
         let frame = window_base().child(surface);
-        #[cfg(any(feature = "dropdown", feature = "politestatus"))]
+        #[cfg(any(feature = "dropdown", feature = "messagebar", feature = "politestatus"))]
         let frame = frame.child(crate::live_status::root_live_status_host(window, cx));
         return frame.into_any_element();
     };
@@ -379,7 +380,7 @@ fn window_frame(surface: AnyElement, window: &mut Window, cx: &mut App) -> AnyEl
                         .border_color(border),
                 ),
         );
-    #[cfg(any(feature = "dropdown", feature = "politestatus"))]
+    #[cfg(any(feature = "dropdown", feature = "messagebar", feature = "politestatus"))]
     let frame = frame.child(crate::live_status::root_live_status_host(window, cx));
     frame
         .when(resizable, |this| {

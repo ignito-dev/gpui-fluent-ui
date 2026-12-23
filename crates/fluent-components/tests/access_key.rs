@@ -8,23 +8,25 @@ mod common;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_focused, mount, on};
+use fluent_components::layout::{KeptInView, Page, reveal_tab_focus};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
     Button, Checkbox, Combobox, ComboboxState, CompoundButton, DatePicker, DatePickerState, Dialog,
     DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Field, FontPicker,
     FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem, Popover, Radio,
-    RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState, always_show_access_keys,
-    change_always_show_access_keys,
+    RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState, VirtualList,
+    VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, Keystroke,
-    Modifiers, ModifiersChangedEvent, OperatingSystem, ParentElement as _, PlatformInfo,
-    PlatformInput, Render, Role, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    TestAppContext, Window, actions, div, px,
+    Focusable as _, InputEvent as _, InteractiveElement as _, IntoElement, KeyBinding,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, OperatingSystem,
+    ParentElement as _, Pixels, PlatformInfo, PlatformInput, Render, Role, ScrollDelta,
+    ScrollHandle, StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestAppContext,
+    Window, actions, div, point, px,
 };
 use serde_json::Value;
 
@@ -1273,6 +1275,1044 @@ fn only_the_visible_button_answers(cx: &mut TestAppContext) {
         key(window, "alt-s", cx);
         assert_eq!(taken(&log), ["save"]);
     });
+}
+
+// --- scrolling to the control ------------------------------------------------
+
+/// Where the rows of a scroll region are.
+#[derive(Clone, Copy, Debug)]
+enum Region {
+    Page,
+    Dialog,
+    Drawer,
+    /// A region of the application's own, inside a dialog.
+    Nested,
+    /// A dialog that has all the rows in one child, taller than its body.
+    Tall,
+}
+
+impl Region {
+    /// The element that scrolls.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Dialog | Self::Tall => fluent_components::dialog::part::CONTENT,
+            Self::Drawer => fluent_components::drawer::part::BODY,
+            Self::Nested => "options",
+        }
+    }
+}
+
+/// Mounts thirty rows in `region`. The one in the middle is what `row` makes.
+fn mount_rows(
+    cx: &mut TestAppContext,
+    region: Region,
+    row: impl Fn(&Log, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
+) -> (AnyWindowHandle, Log) {
+    let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+    let (window, log) = mount_page(cx, move |log, window, cx| {
+        let filler = |from: usize| {
+            (from..from + 15).map(|i| {
+                Checkbox::new(("filler", i))
+                    .label(format!("Row {i}"))
+                    .into_any_element()
+            })
+        };
+        let rows = filler(0).chain(row(log, window, cx)).chain(filler(15));
+        vec![match region {
+            Region::Page => div()
+                .w(px(600.))
+                .h(px(300.))
+                .flex()
+                .flex_col()
+                .child(Page::new("page").title("Settings").children(rows))
+                .into_any_element(),
+            Region::Dialog => Dialog::new("settings", &dialog)
+                .title("Settings")
+                .children(rows)
+                .into_any_element(),
+            Region::Tall => Dialog::new("settings", &dialog)
+                .title("Settings")
+                .child(div().flex().flex_col().children(rows))
+                .into_any_element(),
+            Region::Drawer => Drawer::new("settings")
+                .open(true)
+                .title("Settings")
+                .children(rows)
+                .into_any_element(),
+            Region::Nested => {
+                let options = div()
+                    .id("options")
+                    .test_support()
+                    .h(px(120.))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .children(rows.map(KeptInView::new));
+                Dialog::new("settings", &dialog)
+                    .title("Settings")
+                    .child(reveal_tab_focus(options, &scroll))
+                    .into_any_element()
+            }
+        }]
+    });
+    on(cx, window, settle);
+    (window, log)
+}
+
+/// Scrolls `region` so that its bottom edge is `shown` below the top of `id`.
+fn scroll_to_edge(
+    window: &mut Window,
+    cx: &mut App,
+    region: Region,
+    id: &'static str,
+    shown: Pixels,
+) {
+    let bottom = bounds_of(window, region.id()).bottom();
+    let shift = bottom - shown - bounds_of(window, id).top();
+    window.scroll(region.id(), ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    settle(window, cx);
+    let top = bounds_of(window, id).top();
+    assert!(
+        (bottom - shown - top).abs() <= px(1.),
+        "{region:?}: {id} at {top:?}, not {shown:?} above {bottom:?}"
+    );
+}
+
+/// Scrolls `region` so that the top of `id` is cut off.
+fn cut_off_the_top(window: &mut Window, cx: &mut App, region: Region, id: &'static str) {
+    let top = bounds_of(window, region.id()).top();
+    let shift = top - px(8.) - bounds_of(window, id).top();
+    window.scroll(region.id(), ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    settle(window, cx);
+    assert!(!is_in_view(window, region, id), "{region:?}");
+}
+
+fn is_in_view(window: &Window, region: Region, id: &'static str) -> bool {
+    let (outer, inner) = (bounds_of(window, region.id()), bounds_of(window, id));
+    inner.top() >= outer.top() && inner.bottom() <= outer.bottom()
+}
+
+fn send_key(window: &mut Window, keystroke: &'static str, is_held: bool, cx: &mut App) {
+    let event = KeyDownEvent {
+        keystroke: Keystroke::parse(keystroke).unwrap(),
+        is_held,
+        prefer_character_input: false,
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
+    settle(window, cx);
+}
+
+fn release(window: &mut Window, keystroke: &'static str, cx: &mut App) {
+    let event = KeyUpEvent {
+        keystroke: Keystroke::parse(keystroke).unwrap(),
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
+    settle(window, cx);
+}
+
+fn save_row(log: &Log, _: &mut Window, _: &mut App) -> Vec<AnyElement> {
+    vec![button(log, "save", "Save", 's').into_any_element()]
+}
+
+#[gpui_kit::test]
+fn the_key_scrolls_to_the_control_it_focuses(cx: &mut TestAppContext) {
+    for region in [Region::Page, Region::Dialog, Region::Drawer, Region::Nested] {
+        for scale in [1., 2.] {
+            let (window, log) = mount_rows(cx, region, save_row);
+            cx.update(|cx| {
+                fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx)
+            });
+            on(cx, window, |window, cx| {
+                settle(window, cx);
+                scroll_to_edge(window, cx, region, "save", px(8.));
+                key(window, "alt-s", cx);
+                assert!(is_focused(window, "save"), "{region:?}");
+                assert!(is_in_view(window, region, "save"), "{region:?} {scale}x");
+
+                cut_off_the_top(window, cx, region, "save");
+                key(window, "alt-s", cx);
+                assert!(is_in_view(window, region, "save"), "{region:?} {scale}x");
+                assert_eq!(taken(&log), ["save", "save"], "{region:?}");
+
+                // In view already, it stays where it is.
+                let before = bounds_of(window, "save");
+                key(window, "alt-s", cx);
+                assert_eq!(bounds_of(window, "save"), before, "{region:?}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_keeps_a_control_of_a_tall_part_in_view(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Tall, save_row);
+    on(cx, window, |window, cx| {
+        // Well inside the body, it stays where it is.
+        scroll_to_edge(window, cx, Region::Tall, "save", px(100.));
+        assert!(is_in_view(window, Region::Tall, "save"));
+        let before = bounds_of(window, "save");
+        key(window, "alt-s", cx);
+        assert!(is_focused(window, "save"));
+        assert_eq!(bounds_of(window, "save"), before);
+
+        // Cut off at either edge, it comes into view itself.
+        scroll_to_edge(window, cx, Region::Tall, "save", px(8.));
+        key(window, "alt-s", cx);
+        assert!(is_in_view(window, Region::Tall, "save"), "at the bottom");
+        cut_off_the_top(window, cx, Region::Tall, "save");
+        key(window, "alt-s", cx);
+        assert!(is_in_view(window, Region::Tall, "save"), "at the top");
+        assert_eq!(taken(&log), ["save"; 3]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_key_scrolls_to_a_fields_control(cx: &mut TestAppContext) {
+    for region in [Region::Page, Region::Dialog, Region::Nested] {
+        let state: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let (window, _) = mount_rows(cx, region, {
+            let state = state.clone();
+            move |_, window, cx| {
+                let input = window.use_keyed_state("text", cx, InputState::new);
+                *state.borrow_mut() = Some(input.clone());
+                vec![
+                    Field::new("field", "Name")
+                        .access_key('n')
+                        .child(div().id("holder").test_support().child(Input::new(&input)))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = state.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            scroll_to_edge(window, cx, region, "holder", px(8.));
+            key(window, "alt-n", cx);
+            assert!(
+                input.read(cx).focus_handle(cx).is_focused(window),
+                "{region:?}"
+            );
+            assert!(is_in_view(window, region, "holder"), "{region:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_shared_key_scrolls_to_each_control_and_presses_none(cx: &mut TestAppContext) {
+    for region in [Region::Dialog, Region::Nested] {
+        let (window, log) = mount_rows(cx, region, |log, _, _| {
+            vec![
+                button(log, "first", "Save", 's').into_any_element(),
+                button(log, "second", "Send", 's').into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            scroll_to_edge(window, cx, region, "second", px(8.));
+            let first = bounds_of(window, "first");
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, "first"));
+            assert_eq!(bounds_of(window, "first"), first);
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, "second"));
+            assert!(is_in_view(window, region, "second"), "{region:?}");
+            cut_off_the_top(window, cx, region, "first");
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, "first"));
+            assert!(is_in_view(window, region, "first"), "{region:?}");
+            assert_eq!(taken(&log), [""; 0]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_scrolls_however_it_is_held_and_released(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Dialog, save_row);
+    on(cx, window, |window, cx| {
+        // Alt first, then the letter.
+        scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+        hold_alt(window, true, cx);
+        send_key(window, "alt-s", false, cx);
+        hold_alt(window, false, cx);
+        release(window, "s", cx);
+        assert!(is_in_view(window, Region::Dialog, "save"));
+
+        // Held until it repeats.
+        scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+        send_key(window, "alt-s", false, cx);
+        send_key(window, "alt-s", true, cx);
+        send_key(window, "alt-s", true, cx);
+        release(window, "alt-s", cx);
+        assert!(is_in_view(window, Region::Dialog, "save"));
+        assert_eq!(taken(&log), ["save", "save"]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_key_does_not_scroll_once_something_else_is_done(cx: &mut TestAppContext) {
+    let (window, _) = mount_rows(cx, Region::Dialog, save_row);
+    let doings: [fn(&mut Window, &mut App); 3] = [
+        |window, cx| window.click("save", cx),
+        |window, cx| send_key(window, "alt-x", false, cx),
+        |window, cx| {
+            window.focus_next(cx);
+            settle(window, cx);
+        },
+    ];
+    for (which, doing) in doings.into_iter().enumerate() {
+        on(cx, window, |window, cx| {
+            scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+            send_key(window, "alt-s", false, cx);
+            let before = bounds_of(window, "save");
+            doing(window, cx);
+            release(window, "alt-s", cx);
+            assert_eq!(bounds_of(window, "save"), before, "{which}");
+        });
+    }
+    // Nor after the release went to another window.
+    on(cx, window, |window, cx| {
+        scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+        send_key(window, "alt-s", false, cx);
+    });
+    let before = on(cx, window, |window, _| bounds_of(window, "save"));
+    gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+    activate(cx, window);
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        release(window, "alt-s", cx);
+        assert_eq!(bounds_of(window, "save"), before);
+    });
+}
+
+// --- a control out of view ---------------------------------------------------
+
+/// Scrolls `region` so that `id` is out of view altogether, over its top or
+/// under its bottom.
+fn scroll_out(
+    window: &mut Window,
+    cx: &mut App,
+    region: Region,
+    id: &'static str,
+    over_the_top: bool,
+) {
+    let (outer, inner) = (bounds_of(window, region.id()), bounds_of(window, id));
+    let shift = match over_the_top {
+        true => outer.top() - px(20.) - inner.bottom(),
+        false => outer.bottom() + px(20.) - inner.top(),
+    };
+    window.scroll(region.id(), ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    settle(window, cx);
+    assert!(is_out_of_view(window, region, id), "{region:?}: {id}");
+}
+
+fn is_out_of_view(window: &Window, region: Region, id: &'static str) -> bool {
+    let (outer, inner) = (bounds_of(window, region.id()), bounds_of(window, id));
+    inner.bottom() <= outer.top() || inner.top() >= outer.bottom()
+}
+
+/// Presses `keystroke` and draws the frames it takes, as a held key does.
+fn press(cx: &mut TestAppContext, window: AnyWindowHandle, keystroke: &'static str) {
+    on(cx, window, |window, cx| {
+        send_key(window, keystroke, false, cx)
+    });
+    cx.run_until_parked();
+    on(cx, window, settle);
+}
+
+fn fillers(from: usize, count: usize) -> impl Iterator<Item = AnyElement> {
+    (from..from + count).map(|i| {
+        Checkbox::new(("more", i))
+            .label(format!("More {i}"))
+            .into_any_element()
+    })
+}
+
+#[gpui_kit::test]
+fn the_key_brings_a_control_into_view_and_presses_it_once(cx: &mut TestAppContext) {
+    for region in [
+        Region::Page,
+        Region::Dialog,
+        Region::Drawer,
+        Region::Nested,
+        Region::Tall,
+    ] {
+        for scale in [1., 2.] {
+            let (window, log) = mount_rows(cx, region, save_row);
+            cx.update(|cx| {
+                fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx)
+            });
+            on(cx, window, settle);
+            for over_the_top in [false, true] {
+                let case = format!("{region:?} at {scale}x, over the top: {over_the_top}");
+                on(cx, window, |window, cx| {
+                    window.blur(cx);
+                    scroll_out(window, cx, region, "save", over_the_top);
+                });
+                press(cx, window, "alt-s");
+                let shown = on(cx, window, |window, _| {
+                    assert!(is_focused(window, "save"), "{case}");
+                    assert!(is_in_view(window, region, "save"), "{case}");
+                    bounds_of(window, "save")
+                });
+                assert_eq!(taken(&log), ["save"], "{case}");
+                // The release has nothing left to do.
+                on(cx, window, |window, cx| release(window, "alt-s", cx));
+                on(cx, window, |window, _| {
+                    assert_eq!(bounds_of(window, "save"), shown, "{case}");
+                });
+                assert_eq!(taken(&log), [""; 0], "{case}");
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_brings_a_region_inside_a_region_into_view(cx: &mut TestAppContext) {
+    for is_tall in [false, true] {
+        let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+        let (window, log) = mount_page(cx, move |log, _, _| {
+            let rows = fillers(0, 6)
+                .chain([button(log, "save", "Save", 's').into_any_element()])
+                .chain(fillers(6, 6));
+            let options = div()
+                .id("options")
+                .test_support()
+                .h(px(100.))
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .children(rows.map(KeptInView::new));
+            let options = reveal_tab_focus(options, &scroll).into_any_element();
+            let all = fillers(20, 15).chain([options]).chain(fillers(40, 15));
+            let dialog = Dialog::new("settings", &dialog).title("Settings");
+            vec![
+                match is_tall {
+                    true => dialog.child(div().flex().flex_col().children(all)),
+                    false => dialog.children(all),
+                }
+                .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert!(is_out_of_view(window, Region::Dialog, "options"));
+            assert!(is_out_of_view(window, Region::Nested, "save"));
+        });
+        press(cx, window, "alt-s");
+        on(cx, window, |window, _| {
+            assert!(is_focused(window, "save"));
+            assert!(is_in_view(window, Region::Nested, "save"));
+            assert!(
+                is_in_view(window, Region::Dialog, "save"),
+                "tall: {is_tall}"
+            );
+        });
+        assert_eq!(taken(&log), ["save"]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_control_out_of_view_is_pressed_once_however_the_keys_go(cx: &mut TestAppContext) {
+    // Each without letting the key finish in between: it does so with the next
+    // event, or after the last.
+    type Keys = fn(&mut Window, &mut App);
+    let ways: [(&str, Keys); 4] = [
+        ("held", |window, cx| {
+            for is_held in [false, true, true] {
+                send_key(window, "alt-s", is_held, cx);
+            }
+            release(window, "alt-s", cx);
+        }),
+        ("Alt released first", |window, cx| {
+            hold_alt(window, true, cx);
+            send_key(window, "alt-s", false, cx);
+            hold_alt(window, false, cx);
+            release(window, "s", cx);
+        }),
+        ("up before the draw", |window, cx| {
+            let keystroke = Keystroke::parse("alt-s").unwrap();
+            let down = KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            window.dispatch_event(down.to_platform_input(), cx);
+            window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+        }),
+        ("another key", |window, cx| {
+            send_key(window, "alt-s", false, cx);
+            send_key(window, "alt-x", false, cx);
+        }),
+    ];
+    for (which, way) in ways {
+        let (window, log) = mount_rows(cx, Region::Dialog, save_row);
+        on(cx, window, |window, cx| {
+            scroll_out(window, cx, Region::Dialog, "save", false);
+            way(window, cx);
+        });
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert!(is_focused(window, "save"), "{which}");
+            assert!(is_in_view(window, Region::Dialog, "save"), "{which}");
+        });
+        assert_eq!(taken(&log), ["save"], "{which}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_next_key_comes_after_the_one_that_scrolls(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let rows = fillers(0, 15).chain([button(log, "save", "Save", 's').into_any_element()]);
+        vec![
+            button(log, "other", "Other", 'o').into_any_element(),
+            div()
+                .h(px(300.))
+                .flex()
+                .flex_col()
+                .child(Page::new("page").title("Settings").children(rows))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        send_key(window, "alt-s", false, cx);
+        send_key(window, "alt-o", false, cx);
+        assert_eq!(taken(&log), ["save", "other"]);
+        assert!(is_focused(window, "other"));
+    });
+    cx.run_until_parked();
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+#[gpui_kit::test]
+fn a_control_that_scrolling_does_not_show_is_left_alone(cx: &mut TestAppContext) {
+    type Hide = fn(Button) -> gpui_kit::Div;
+    let ways: [(&str, Hide); 2] = [
+        ("no height", |button| {
+            div().h_0().overflow_hidden().child(button)
+        }),
+        ("cut off sideways", |button| {
+            div()
+                .relative()
+                .size(px(20.))
+                .overflow_hidden()
+                .child(button.absolute().left(px(40.)))
+        }),
+    ];
+    for (which, hide) in ways {
+        for has_other in [false, true] {
+            let case = format!("{which}, with another: {has_other}");
+            let (window, log) = mount_rows(cx, Region::Page, move |log, _, _| {
+                let hidden = hide(button(log, "hidden", "Save", 's')).into_any_element();
+                let other = has_other.then(|| button(log, "other", "Send", 's').into_any_element());
+                [hidden].into_iter().chain(other).collect()
+            });
+            let before = on(cx, window, |window, _| {
+                assert!(is_out_of_view(window, Region::Page, "hidden"), "{case}");
+                bounds_of(window, "hidden")
+            });
+            press(cx, window, "alt-s");
+            on(cx, window, |window, _| {
+                assert!(!is_focused(window, "hidden"), "{case}");
+                if has_other {
+                    assert!(is_focused(window, "other"), "{case}");
+                    assert!(is_in_view(window, Region::Page, "other"), "{case}");
+                } else {
+                    assert!(is_focused(window, "document"), "{case}");
+                    assert_eq!(bounds_of(window, "hidden"), before, "{case}");
+                }
+            });
+            let pressed = taken(&log);
+            assert!(!pressed.contains(&"hidden".to_string()), "{case}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_bar_comes_before_a_control_out_of_view(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let rows = fillers(0, 15).chain([button(log, "find", "Find", 'f').into_any_element()]);
+        vec![
+            bar().into_any_element(),
+            div()
+                .h(px(300.))
+                .flex()
+                .flex_col()
+                .child(Page::new("page").title("Settings").children(rows))
+                .into_any_element(),
+        ]
+    });
+    let before = on(cx, window, |window, _| {
+        assert!(is_out_of_view(window, Region::Page, "find"));
+        bounds_of(window, "find")
+    });
+    press(cx, window, "alt-f");
+    on(cx, window, |window, _| {
+        assert!(is_file_open(window));
+        assert_eq!(bounds_of(window, "find"), before);
+    });
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+#[gpui_kit::test]
+fn controls_that_share_a_key_take_turns_out_of_view_too(cx: &mut TestAppContext) {
+    for (first_in_view, up_at_once) in [(false, false), (true, false), (true, true)] {
+        let (window, log) = mount_rows(cx, Region::Page, |log, _, _| {
+            let first = button(log, "first", "Save", 's').into_any_element();
+            let second = button(log, "second", "Send", 's').into_any_element();
+            let apart = fillers(0, 12);
+            [first].into_iter().chain(apart).chain([second]).collect()
+        });
+        on(cx, window, |window, cx| {
+            if first_in_view {
+                scroll_to_edge(window, cx, Region::Page, "first", px(60.));
+            } else {
+                assert!(is_out_of_view(window, Region::Page, "first"));
+            }
+            assert!(is_out_of_view(window, Region::Page, "second"));
+        });
+        for id in ["first", "second", "first", "second"] {
+            on(cx, window, |window, cx| {
+                send_key(window, "alt-s", false, cx);
+                // Before the key is done, it does not bring back the control
+                // that the last press focused.
+                if up_at_once {
+                    release(window, "alt-s", cx);
+                }
+            });
+            on(cx, window, |window, cx| {
+                settle(window, cx);
+                let case = format!("{id}, first in view: {first_in_view}, {up_at_once}");
+                assert!(is_focused(window, id), "{case}");
+                assert!(is_in_view(window, Region::Page, id), "{case}");
+                release(window, "alt-s", cx);
+            });
+        }
+        assert_eq!(taken(&log), [""; 0]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_modal_dialog_hides_what_is_out_of_view_on_the_page(cx: &mut TestAppContext) {
+    for opens_late in [false, true] {
+        let dialog = DialogHandle::new(false);
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                let rows =
+                    fillers(0, 15).chain([button(log, "save", "Save", 's').into_any_element()]);
+                vec![
+                    div()
+                        .h(px(300.))
+                        .flex()
+                        .flex_col()
+                        .child(Page::new("page").title("Settings").children(rows))
+                        .into_any_element(),
+                    Dialog::new("dialog", &dialog)
+                        .title("Send")
+                        .action(button(log, "forward", "Forward", 'f'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let before = on(cx, window, |window, _| bounds_of(window, "save"));
+        if opens_late {
+            on(cx, window, |window, cx| {
+                // Not drawn yet: only the scroll offset has changed.
+                let keystroke = Keystroke::parse("alt-s").unwrap();
+                window.dispatch_keystroke(keystroke, cx);
+                dialog.open(window, cx);
+            });
+        } else {
+            on(cx, window, |window, cx| dialog.open(window, cx));
+            on(cx, window, settle);
+            press(cx, window, "alt-s");
+        }
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert!(!is_focused(window, "save"), "opens late: {opens_late}");
+            assert_eq!(
+                bounds_of(window, "save"),
+                before,
+                "opens late: {opens_late}"
+            );
+            assert!(window.try_find("forward").is_some());
+        });
+        assert_eq!(taken(&log), [""; 0], "opens late: {opens_late}");
+    }
+}
+
+/// A view with a page of its own, or with a row of one.
+struct CachedRows {
+    log: Log,
+    has_page: bool,
+}
+
+impl Render for CachedRows {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let save = button(&self.log, "save", "Save", 's').into_any_element();
+        if self.has_page {
+            let rows = fillers(0, 15).chain([save]).chain(fillers(20, 5));
+            div()
+                .size_full()
+                .child(Page::new("page").title("Settings").children(rows))
+        } else {
+            div().child(save)
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_reaches_out_of_view_through_a_cached_view(cx: &mut TestAppContext) {
+    for has_page in [false, true] {
+        let view = cx.new(|_| CachedRows {
+            log: Rc::default(),
+            has_page,
+        });
+        let (window, _) = mount_page(cx, {
+            let view = view.clone();
+            move |_, _, _| {
+                let cached = |height| {
+                    let style = StyleRefinement::default().w(px(400.)).h(px(height));
+                    gpui_kit::AnyView::from(view.clone())
+                        .cached(style)
+                        .into_any_element()
+                };
+                let page = div().h(px(300.)).flex().flex_col();
+                vec![
+                    if has_page {
+                        page.child(cached(300.))
+                    } else {
+                        let rows = fillers(0, 15).chain([cached(40.)]).chain(fillers(20, 5));
+                        page.child(Page::new("page").title("Settings").children(rows))
+                    }
+                    .into_any_element(),
+                ]
+            }
+        });
+        let log = cx.read(|cx| view.read(cx).log.clone());
+        on(cx, window, |window, cx| {
+            // Not `render_frame`, which draws every view afresh.
+            window.draw(cx).clear(cx);
+            window.draw(cx).clear(cx);
+            assert!(is_out_of_view(window, Region::Page, "save"));
+            window.dispatch_keystroke(Keystroke::parse("alt-s").unwrap(), cx);
+        });
+        cx.run_until_parked();
+        on(cx, window, |window, _| {
+            assert!(is_focused(window, "save"), "page in the view: {has_page}");
+            assert!(is_in_view(window, Region::Page, "save"));
+        });
+        assert_eq!(taken(&log), ["save"], "page in the view: {has_page}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_field_answers_with_only_its_label_or_only_its_control_in_view(cx: &mut TestAppContext) {
+    for only_label in [true, false] {
+        let state: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let (window, _) = mount_rows(cx, Region::Dialog, {
+            let state = state.clone();
+            move |_, window, cx| {
+                let input = window.use_keyed_state("text", cx, InputState::new);
+                *state.borrow_mut() = Some(input.clone());
+                vec![
+                    Field::new("named", "Name")
+                        .access_key('n')
+                        .child(div().id("holder").test_support().child(Input::new(&input)))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = state.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            let region = Region::Dialog;
+            if only_label {
+                scroll_to_edge(window, cx, region, "holder", px(-2.));
+                assert!(is_out_of_view(window, region, "holder"));
+                let body = bounds_of(window, region.id());
+                assert!(bounds_of(window, "named").top() < body.bottom());
+            } else {
+                let top = bounds_of(window, region.id()).top();
+                let shift = top + px(1.) - bounds_of(window, "holder").top();
+                window.scroll(region.id(), ScrollDelta::Pixels(point(px(0.), shift)), cx);
+                settle(window, cx);
+                assert!(is_in_view(window, region, "holder"));
+            }
+        });
+        press(cx, window, "alt-n");
+        on(cx, window, |window, cx| {
+            assert!(
+                input.read(cx).focus_handle(cx).is_focused(window),
+                "only the label: {only_label}"
+            );
+            assert!(is_in_view(window, Region::Dialog, "holder"));
+        });
+    }
+}
+
+/// A list that makes its rows as they are scrolled to. The one after the four
+/// that fit has the key S.
+struct Virtual {
+    log: Log,
+    scroll: VirtualListScrollHandle,
+}
+
+impl Render for Virtual {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sizes = Rc::new(vec![gpui_kit::size(px(200.), px(40.)); 50]);
+        let list = VirtualList::vertical(
+            "list",
+            cx.entity(),
+            sizes,
+            &self.scroll,
+            |this: &mut Self, range, _: &mut Window, _: &mut Context<Self>| {
+                range
+                    .map(|row| match row {
+                        4 => div().child(button(&this.log, "save", "Save", 's')),
+                        _ => div().child(Button::new(("row", row)).label("Row")),
+                    })
+                    .collect::<Vec<_>>()
+            },
+        );
+        div().w(px(200.)).h(px(160.)).child(list)
+    }
+}
+
+#[gpui_kit::test]
+fn a_row_that_a_virtual_list_cuts_off_is_not_pressed(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let list = cx.new(|_| Virtual {
+        log: log.clone(),
+        scroll: VirtualListScrollHandle::new(),
+    });
+    let (window, _) = mount_rows(cx, Region::Page, move |_, _, _| {
+        vec![list.clone().into_any_element()]
+    });
+    let before = on(cx, window, |window, cx| {
+        settle(window, cx);
+        let list = bounds_of(window, "list");
+        assert!(list.top() > bounds_of(window, "page").bottom());
+        // The row is drawn, past the end of the list.
+        assert!(bounds_of(window, "save").top() >= list.bottom());
+        list
+    });
+    press(cx, window, "alt-s");
+    on(cx, window, |window, _| {
+        assert_eq!(bounds_of(window, "list"), before);
+        assert!(is_focused(window, "document"));
+    });
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+#[gpui_kit::test]
+fn a_button_out_of_view_that_leaves_focus_alone_is_pressed(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Page, |log, _, _| {
+        vec![
+            button(log, "save", "Save", 's')
+                .focus_on_press(false)
+                .into_any_element(),
+        ]
+    });
+    press(cx, window, "alt-s");
+    on(cx, window, |window, _| {
+        assert!(is_focused(window, "document"));
+        assert!(is_in_view(window, Region::Page, "save"));
+    });
+    assert_eq!(taken(&log), ["save"]);
+}
+
+#[gpui_kit::test]
+fn a_press_or_a_change_of_focus_drops_the_key_that_scrolls(cx: &mut TestAppContext) {
+    let doings: [fn(&mut Window, &mut App); 2] = [
+        |window, cx| window.click("document", cx),
+        |window, cx| window.blur(cx),
+    ];
+    for (which, doing) in doings.into_iter().enumerate() {
+        let (window, log) = mount_rows(cx, Region::Page, save_row);
+        let before = on(cx, window, |window, _| bounds_of(window, "save"));
+        on(cx, window, |window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("alt-s").unwrap(), cx);
+            doing(window, cx);
+        });
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert!(!is_focused(window, "save"), "{which}");
+            assert_eq!(bounds_of(window, "save"), before, "{which}");
+        });
+        assert_eq!(taken(&log), [""; 0], "{which}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_next_key_after_a_failed_scroll_does_not_press_an_unseen_control(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Page, |log, _, _| {
+        vec![
+            div()
+                .h_0()
+                .overflow_hidden()
+                .child(button(log, "hidden", "Save", 's'))
+                .into_any_element(),
+            button(log, "delete", "Delete", 'd')
+                .focus_on_press(false)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        assert!(is_out_of_view(window, Region::Page, "delete"));
+        send_key(window, "alt-s", false, cx);
+        send_key(window, "alt-d", false, cx);
+    });
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        assert!(is_in_view(window, Region::Page, "delete"));
+    });
+    assert_eq!(taken(&log), ["delete"]);
+}
+
+#[gpui_kit::test]
+fn a_next_key_after_a_scrolled_press_respects_the_new_view(cx: &mut TestAppContext) {
+    for opens_modal in [true, false] {
+        let dialog = DialogHandle::new(false);
+        let other_disabled = Rc::new(std::cell::Cell::new(false));
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            let other_disabled = other_disabled.clone();
+            move |log, _, _| {
+                let save = {
+                    let log = log.clone();
+                    let dialog = dialog.clone();
+                    let other_disabled = other_disabled.clone();
+                    Button::new("save").label("Save").access_key('s').on_click(
+                        move |_, window, cx| {
+                            log.borrow_mut().push("save".into());
+                            if opens_modal {
+                                dialog.open(window, cx);
+                            } else {
+                                other_disabled.set(true);
+                                window.refresh();
+                            }
+                        },
+                    )
+                };
+                let rows = fillers(0, 15).chain([save.into_any_element()]);
+                vec![
+                    button(log, "other", "Other", 'o')
+                        .disabled(other_disabled.get())
+                        .into_any_element(),
+                    div()
+                        .h(px(300.))
+                        .flex()
+                        .flex_col()
+                        .child(Page::new("page").title("Settings").children(rows))
+                        .into_any_element(),
+                    Dialog::new("dialog", &dialog)
+                        .title("Confirm")
+                        .action(button(log, "forward", "Forward", 'f'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            send_key(window, "alt-s", false, cx);
+            send_key(window, "alt-o", false, cx);
+        });
+        cx.run_until_parked();
+        on(cx, window, settle);
+        assert_eq!(taken(&log), ["save"], "opens_modal: {opens_modal}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_control_removed_or_disabled_before_the_draw_leaves_the_page_put(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy)]
+    enum Change {
+        RemoveButton,
+        DisableButton,
+        DisableFieldChild,
+    }
+    for change in [
+        Change::RemoveButton,
+        Change::DisableButton,
+        Change::DisableFieldChild,
+    ] {
+        let changed = Rc::new(std::cell::Cell::new(false));
+        let (window, log) = mount_rows(cx, Region::Page, {
+            let changed = changed.clone();
+            move |log, _, _| {
+                let mut rows = vec![
+                    div()
+                        .id("anchor")
+                        .test_support()
+                        .child("Anchor")
+                        .into_any_element(),
+                ];
+                match change {
+                    Change::RemoveButton => {
+                        if !changed.get() {
+                            rows.push(button(log, "save", "Save", 's').into_any_element());
+                        }
+                    }
+                    Change::DisableButton => {
+                        rows.push(
+                            button(log, "save", "Save", 's')
+                                .disabled(changed.get())
+                                .into_any_element(),
+                        );
+                    }
+                    Change::DisableFieldChild => {
+                        rows.push(
+                            Field::new("named", "Save")
+                                .access_key('s')
+                                .child(Button::new("inner").label("Inner").disabled(changed.get()))
+                                .into_any_element(),
+                        );
+                    }
+                }
+                rows
+            }
+        });
+        let before = on(cx, window, |window, _| bounds_of(window, "anchor"));
+        on(cx, window, |window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("alt-s").unwrap(), cx);
+            changed.set(true);
+            window.refresh();
+        });
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert!(is_focused(window, "document"));
+            assert_eq!(bounds_of(window, "anchor"), before);
+        });
+        assert_eq!(taken(&log), [""; 0]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_popup_leaves_the_region_around_its_trigger_where_it_is(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Tall, |log, _, _| {
+        vec![
+            Popover::new("popover")
+                .trigger(Button::new("details").label("Details").access_key('d'))
+                .child(button(log, "inside", "Inside", 'i'))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        scroll_to_edge(window, cx, Region::Tall, "details", px(100.))
+    });
+    press(cx, window, "alt-d");
+    let before = on(cx, window, |window, cx| {
+        release(window, "alt-d", cx);
+        assert!(window.try_find("inside").is_some());
+        bounds_of(window, "details")
+    });
+    press(cx, window, "alt-i");
+    on(cx, window, |window, cx| {
+        release(window, "alt-i", cx);
+        assert_eq!(bounds_of(window, "details"), before);
+    });
+    assert_eq!(taken(&log), ["inside"]);
 }
 
 #[gpui_kit::test]

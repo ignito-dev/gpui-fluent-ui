@@ -75,7 +75,7 @@ pub mod icon;
 mod ids;
 mod keys;
 pub mod layout;
-#[cfg(any(feature = "dropdown", feature = "politestatus"))]
+#[cfg(any(feature = "dropdown", feature = "messagebar", feature = "politestatus"))]
 mod live_status;
 pub mod localization;
 mod paint;

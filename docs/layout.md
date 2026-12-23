@@ -79,8 +79,8 @@ gutter.
 | `Page`, `Section` | The page's margins, its heading, and the sections stacked on it |
 | `Grid`, `Span` | The column grid, and how many columns a child takes at each size class |
 | `GridLines` | Where the columns of a region start and end, in whole pixels |
-| `KeptInView` | A row or group to bring into view when Tab moves focus into it |
-| `reveal_tab_focus` | Brings the focused part of an application scroll region into view on Tab release |
+| `KeptInView` | A row or group to bring into view when Tab or an access key moves focus into it |
+| `reveal_tab_focus` | Brings the focused part of an application scroll region into view on release of Tab or an access key |
 | `NavigationToggle` | The title bar's button that shows and hides the navigation |
 | `show_grid_overlay`, `GridOverlay` | The grid drawn over the window, to look at a layout against |
 | `LayoutCheck` | The same rule asserted in a UI test |
@@ -251,9 +251,11 @@ stands alone, such as a document, may draw its title larger with
 A scrolling `Page`, a `Dialog` body and a `Drawer` body scroll vertically
 when you release Tab or Shift+Tab. They show the direct child that contains
 focus, moving only as far as needed. Each `Grid` cell also counts as a part
-to show. If a part is taller than the viewport, its top comes into view.
-For a tall group, wrap each row in `KeptInView` so the innermost marked
-row determines where to scroll.
+to show. In a part taller than the viewport, the control itself comes into
+view. For a tall group, wrap each row in `KeptInView` so that the whole row is
+shown, its label and hint too. Do so for a `List`, a `Tree`, a grid or an
+element of your own that takes focus in a tall part: Tab shows the part's top
+for those.
 
 ```rust
 use gpui_fluent_ui::component::layout::{KeptInView, Page, Section, Space, stack};
@@ -292,10 +294,12 @@ fn options(scroll: &ScrollHandle) -> impl IntoElement {
 }
 ```
 
-This handles vertical scrolling on Tab release only. Pointer focus and
-programmatic focus leave the offset alone. To reveal a row when you move
-focus from code, call `scroll.scroll_to_item(row_index)` for a direct child
-of the region and `window.refresh()`.
+This handles vertical scrolling on release of Tab or a control's [access
+key](components/README.md#access-keys) only. An access key also scrolls, when
+it is pressed, to a control that is out of view altogether. Pointer focus and
+programmatic focus leave the offset alone. To reveal a row when you move focus
+from code, call `scroll.scroll_to_item(row_index)` for a direct child of the
+region and `window.refresh()`.
 
 A page that holds nothing that takes focus, such as a page of text or of
 reference tables, cannot be read by keyboard at all unless it is a Tab
@@ -559,14 +563,14 @@ from large to xxx-large.
 ## Keyboard and accessibility
 
 The module adds nothing to the tab order and no role of its own, except
-where asked: a page that is a `tab_stop()` is one stop, a region named by
-its title, and the `NavigationToggle` is a button named by what a press
-does ("Show navigation", "Hide navigation"). A page's title is a level 1
-heading and a section's a level 2 heading, so a screen reader's heading
-navigation walks the page. The frame's regions are in reading order: title
-bar, navigation, banner, page, side panel. A folded navigation's drawer
-takes focus when it opens and gives it back to the toggle when it closes.
-A page brings what Tab focuses into view. The overlay is paint only.
+where asked: a page that is a `tab_stop()` is one stop, a region named by its
+title, and the `NavigationToggle` is a button named by what a press does ("Show
+navigation", "Hide navigation"). A page's title is a level 1 heading and a
+section's a level 2 heading, so a screen reader's heading navigation walks the
+page. The frame's regions are in reading order: title bar, navigation, banner,
+page, side panel. A folded navigation's drawer takes focus when it opens and
+gives it back to the toggle when it closes. A page brings what Tab or an access
+key focuses into view. The overlay is paint only.
 
 ## Differences from Fluent UI React
 

@@ -176,10 +176,11 @@ with a name is a `Role::Group` with that name. The close button is named
 | Escape | With focus in an overlay drawer, or in an inline drawer given a `DrawerState`, asks to close. From the page behind a non-modal drawer it does nothing |
 | Enter, Space | Activate the close button and the actions |
 
-On release of Tab or Shift+Tab, the drawer body scrolls vertically to reveal
-the direct child that contains focus. For a group taller than the viewport,
-wrap each row in `layout::KeptInView` so the body can show the focused row.
-A nested scroll region can opt in with [`layout::reveal_tab_focus`](../layout.md#keyboard).
+On release of Tab, Shift+Tab or a control's access key, the drawer body scrolls
+vertically to reveal the direct child that contains focus. For a group taller
+than the viewport, wrap each row in `layout::KeptInView` so the body can show
+the focused row. A nested scroll region can opt in with
+[`layout::reveal_tab_focus`](../layout.md#keyboard).
 
 A drawer that closes or reports a close request on Escape stops the key.
 If the caller keeps the drawer open, the next press reports once again.

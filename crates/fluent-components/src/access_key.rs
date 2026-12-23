@@ -5,6 +5,12 @@
 //! answers Alt and a letter once, from one keystroke observer, and decides
 //! when the underlines show. A window without that surface has no
 //! access keys but the menu bar's own.
+//!
+//! What is in view answers first, the menu bar included. Only then does a
+//! control answer that is scrolled out of view: its regions scroll, and once
+//! that is drawn and the control is seen to be there, the key acts on it. Until
+//! then it is [`Pending`]. A control that scrolling does not show, as one in a
+//! collapsed box, never acts, and the regions go back.
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
@@ -12,15 +18,17 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 
+use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::{
-    App, ClickEvent, DispatchPhase, FocusHandle, Global, HighlightStyle, InputPreference,
+    App, Bounds, ClickEvent, DispatchPhase, FocusHandle, Global, HighlightStyle, InputPreference,
     IntoElement, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, Keystroke,
-    Modifiers, ModifiersChangedEvent, MouseUpEvent, OperatingSystem, Pixels, SharedString,
-    Styled as _, StyledText, Subscription, UnderlineStyle, Window, WindowId, canvas,
+    Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseUpEvent, OperatingSystem, Pixels,
+    SharedString, Styled as _, StyledText, Subscription, UnderlineStyle, Window, WindowId, canvas,
 };
 use web_time::{Duration, Instant};
 
 use crate::focus::layer_priority;
+use crate::layout::{Reach, Way, way_to};
 
 /// Whether `typed` is the access key `key`, whatever the case of either.
 pub(crate) fn is_key(key: char, typed: char) -> bool {
@@ -75,7 +83,7 @@ pub(crate) fn shortcut(key: char, cx: &App) -> Option<SharedString> {
         .then(|| format!("Alt+{}", crate::keys::uppercase_key_char(key)).into())
 }
 
-fn single_char(text: &str) -> Option<char> {
+pub(crate) fn single_char(text: &str) -> Option<char> {
     let mut chars = text.chars();
     chars.next().filter(|_| chars.next().is_none())
 }
@@ -119,6 +127,39 @@ struct Target {
     /// What the key does beyond focusing the control.
     activate: Option<Activate>,
     click: ClickEvent,
+    /// The control with its border and the focus ring around it.
+    bounds: Bounds<Pixels>,
+    /// What cuts it off.
+    clip: Bounds<Pixels>,
+    /// Whether any of it shows.
+    in_view: bool,
+}
+
+/// A key that waits for its control to be scrolled into view.
+struct Pending {
+    key: char,
+    /// The controls that have the key, from the one to go to first.
+    matching: Vec<FocusHandle>,
+    /// Whether there is only the one, which the key presses.
+    press: bool,
+    /// The regions scrolled for the first control, and where they were. Empty
+    /// while they are on their way back from one that did not show.
+    before: Way,
+    /// What had focus when the key was pressed.
+    focused: Option<FocusHandle>,
+    /// Whether the scrolled frame is drawn, or being drawn.
+    drawn: bool,
+}
+
+/// Puts back each scroll region in `before`. Returns whether any was put back.
+fn restore(before: &mut Way) -> bool {
+    if before.is_empty() {
+        return false;
+    }
+    for (scroll, offset) in before.drain(..) {
+        scroll.set_offset(offset);
+    }
+    true
 }
 
 /// What a surface over the page does to the search for an access key.
@@ -140,7 +181,27 @@ impl SurfaceKind {
 }
 
 impl Target {
-    fn take_focus(&self, window: &mut Window, cx: &mut App) {
+    /// How the regions around it have to scroll for it, if that would show it.
+    fn way(&self, window: &mut Window, cx: &mut App) -> Way {
+        way_to(&self.focus, self.bounds, self.clip, window, cx)
+    }
+
+    /// Does what its key does. One of several is only focused. Returns whether
+    /// anything took focus or ran.
+    fn act(&self, press: bool, window: &mut Window, cx: &mut App) -> bool {
+        let focused = if self.takes_focus || !press {
+            self.take_focus(window, cx)
+        } else {
+            false
+        };
+        if press && let Some(activate) = &self.activate {
+            activate(&self.click, window, cx);
+            return true;
+        }
+        focused
+    }
+
+    fn take_focus(&self, window: &mut Window, cx: &mut App) -> bool {
         let before = window.focused(cx).filter(|_| self.is_box);
         self.focus.focus(window, cx);
         if self.is_box {
@@ -151,8 +212,10 @@ impl Target {
                     Some(before) => before.focus(window, cx),
                     None => window.blur(cx),
                 }
+                return false;
             }
         }
+        true
     }
 }
 
@@ -194,6 +257,13 @@ pub(crate) struct AccessKeys {
     composing: Cell<bool>,
     /// The last key answered, until it is seen to be released.
     answered: Cell<Option<(char, Instant)>>,
+    /// Where a control that got focus is left to be scrolled into view.
+    reach: Reach,
+    /// A control out of view that a key is on its way to.
+    pending: RefCell<Option<Pending>>,
+    /// Whether [`finish`](Self::finish) ran in this keystroke's interceptor,
+    /// leaving targets and surfaces behind what it did.
+    stale: Cell<bool>,
 }
 
 #[derive(Default)]
@@ -334,9 +404,7 @@ fn paint_target(
                 return;
             };
             // A scroll container still paints its fully clipped children.
-            if bounds.intersect(&window.content_mask().bounds).is_empty() {
-                return;
-            }
+            let clip = window.content_mask().bounds;
             let target = Rc::new(Target {
                 key,
                 focus,
@@ -347,6 +415,9 @@ fn paint_target(
                     button: KeyboardButton::Enter,
                     bounds,
                 }),
+                bounds: bounds.dilate(cx.fluent().stroke.thick),
+                clip,
+                in_view: !bounds.intersect(&clip).is_empty(),
             });
             add(&keys.targets, &target);
             hold(target, window);
@@ -395,9 +466,12 @@ pub(crate) struct AccessKeyListeners {
 }
 
 impl AccessKeyListeners {
-    pub(crate) fn new(window: &Window, cx: &mut App) -> Self {
+    pub(crate) fn new(reach: Reach, window: &Window, cx: &mut App) -> Self {
         let id = window.window_handle();
-        let keys = Rc::new(AccessKeys::default());
+        let keys = Rc::new(AccessKeys {
+            reach,
+            ..AccessKeys::default()
+        });
         let windows = &mut cx.default_global::<Windows>().keys;
         windows.retain(|_, keys| keys.strong_count() > 0);
         windows.insert(id.window_id(), Rc::downgrade(&keys));
@@ -406,8 +480,14 @@ impl AccessKeyListeners {
             // listeners hear it. Interceptors come before bindings.
             _before: cx.intercept_keystrokes({
                 let keys = keys.clone();
-                move |event, window, _| {
+                move |event, window, cx| {
                     if window.window_handle() == id {
+                        // The next key can come before the last one is done.
+                        let finished = keys.finish(window, cx);
+                        keys.stale.set(finished);
+                        if finished {
+                            cx.propagate();
+                        }
                         keys.repeat.set(None);
                         keys.composing.set(false);
                         let key = &event.keystroke.key;
@@ -442,10 +522,18 @@ impl AccessKeyListeners {
         &self.keys
     }
 
-    /// Takes the underlines away when focus or activation is lost: the release
-    /// of Alt is then not heard. This can run at the end of a draw, which
-    /// ignores a refresh.
+    /// Drops a key that waits, and takes the underlines away, when focus or
+    /// activation is lost.
     pub(crate) fn clear(&self, window: &mut Window, cx: &mut App) {
+        if self.keys.abort() {
+            window.defer(cx, |window, _| window.refresh());
+        }
+        self.let_go(window, cx);
+    }
+
+    /// Takes the underlines away when the release of Alt is not heard. This can
+    /// run at the end of a draw, which ignores a refresh.
+    fn let_go(&self, window: &mut Window, cx: &mut App) {
         self.keys.answered.set(None);
         if self.keys.shown.replace(false) {
             window.defer(cx, |window, _| window.refresh());
@@ -455,13 +543,21 @@ impl AccessKeyListeners {
     /// Before a frame: keeps underline visibility in step with whether Alt is
     /// still held in an active, focused window (recovering if a closing
     /// surface briefly cleared focus while Alt stayed down, and clearing if
-    /// Alt was released where the window could not hear it).
+    /// Alt was released where the window could not hear it). After it, a key
+    /// that waited for this frame goes on.
     pub(crate) fn prepare(&self, window: &mut Window, cx: &mut App) {
+        if let Some(pending) = self.keys.pending.borrow_mut().as_mut() {
+            pending.drawn = true;
+            let keys = self.keys.clone();
+            window.defer(cx, move |window, cx| {
+                keys.finish(window, cx);
+            });
+        }
         let held = window.is_window_active()
             && window.focused(cx).is_some()
             && is_alt(window.modifiers(), cx);
         if self.keys.shown.get() && !held {
-            self.clear(window, cx);
+            self.let_go(window, cx);
         } else if !self.keys.shown.get() && held && self.keys.has_targets() {
             self.keys.shown.set(true);
             window.defer(cx, |window, _| window.refresh());
@@ -504,6 +600,21 @@ impl AccessKeys {
                 keys.answered.set(None);
             }
         });
+        let keys = self.clone();
+        window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
+            if phase == DispatchPhase::Capture && keys.abort() {
+                window.refresh();
+            }
+        });
+    }
+
+    /// Where the control that `focus` belongs to is, if it has an access key,
+    /// and what cuts it off.
+    pub(crate) fn place_of(&self, focus: &FocusHandle) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
+        let targets = self.targets.borrow();
+        let mut targets = targets.iter().filter_map(Weak::upgrade);
+        let target = targets.find(|target| target.focus == *focus)?;
+        Some((target.bounds, target.clip))
     }
 
     fn has_targets(&self) -> bool {
@@ -556,8 +667,18 @@ impl AccessKeys {
     }
 
     /// Finds the controls `typed` is for, nearest to focus first, and acts on
-    /// the first layer that has any. Returns whether one had.
+    /// the first layer that has any in view, or else on the menu bar, or else
+    /// on the first layer that has any to scroll to. Returns whether one had.
     fn search(&self, typed: char, window: &mut Window, cx: &mut App) -> bool {
+        if self.stale.replace(false) {
+            // `finish` ran in the interceptor, after GPUI's pre-key draw: a
+            // press may have changed the view or a rollback moved a region.
+            window.draw(cx).clear(cx);
+            while self.finish(window, cx) {
+                window.draw(cx).clear(cx);
+            }
+            cx.propagate();
+        }
         if self.targets.borrow().is_empty() && self.bars.borrow().is_empty() {
             return false;
         }
@@ -577,6 +698,26 @@ impl AccessKeys {
             return false;
         }
 
+        let (layers, trapped) = self.layers(typed, window, cx);
+        let in_view = layers
+            .iter()
+            .find(|layer| layer.iter().any(|target| target.in_view));
+        if let Some(layer) = in_view {
+            return self.go_to(typed, layer, window, cx);
+        }
+        // A bar behind a modal surface answers nothing itself.
+        if !trapped && bars.iter().any(|bar| bar.open(typed, window, cx)) {
+            return true;
+        }
+        layers
+            .iter()
+            .any(|layer| self.go_to(typed, layer, window, cx))
+    }
+
+    /// The controls that have the key `typed`, in view or not, in each layer the
+    /// keyboard reaches, nearest to focus first; and whether focus is held in a
+    /// surface that hides the menu bar.
+    fn layers(&self, typed: char, window: &Window, cx: &App) -> (Vec<Vec<Rc<Target>>>, bool) {
         let surfaces = live(&self.surfaces);
         // How many surfaces a handle is inside, itself included.
         let depth = |handle: &FocusHandle| {
@@ -617,21 +758,140 @@ impl AccessKeys {
                 (around.max_by_key(|s| depth(&s.root)), target)
             })
             .collect();
-        let matching = layers.into_iter().find_map(|layer| {
+        let layers = layers.into_iter().map(|layer| {
             let layer = layer.map(Rc::as_ptr);
-            let matching: Vec<_> = targets
+            targets
                 .iter()
                 .filter(|(home, _)| home.map(Rc::as_ptr) == layer)
                 .map(|(_, target)| target.clone())
-                .collect();
-            (!matching.is_empty()).then_some(matching)
+                .collect()
         });
-        if let Some(matching) = matching {
-            activate(&matching, window, cx);
+        (layers.collect(), trapped)
+    }
+
+    /// Activates the one control of `layer` that can be got to, or focuses the
+    /// next of several. Returns whether there is one.
+    fn go_to(&self, typed: char, layer: &[Rc<Target>], window: &mut Window, cx: &mut App) -> bool {
+        let mut matching: Vec<_> = layer
+            .iter()
+            .filter(|target| target.in_view || !target.way(window, cx).is_empty())
+            .cloned()
+            .collect();
+        if matching.is_empty() {
+            return false;
+        }
+        let focused = matching
+            .iter()
+            .position(|t| t.focus.contains_focused(window, cx));
+        let first = match focused {
+            Some(at) => (at + 1) % matching.len(),
+            None => matching.iter().position(|t| t.in_view).unwrap_or(0),
+        };
+        matching.rotate_left(first);
+        let press = matching.len() == 1;
+        let target = &matching[0];
+        if !target.in_view {
+            self.scroll_to(typed, &matching, press, window, cx);
             return true;
         }
-        // A bar behind a modal surface answers nothing itself.
-        !trapped && bars.iter().any(|bar| bar.open(typed, window, cx))
+        if target.takes_focus || !press {
+            self.reach.reached(&target.focus, target.key);
+        }
+        target.act(press, window, cx);
+        true
+    }
+
+    /// Scrolls to the first of `matching`, which has a way to it, and leaves
+    /// the rest to [`finish`](Self::finish).
+    fn scroll_to(
+        &self,
+        key: char,
+        matching: &[Rc<Target>],
+        press: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let way = matching[0].way(window, cx);
+        let before = way
+            .iter()
+            .map(|(scroll, _)| (scroll.clone(), scroll.offset()))
+            .collect();
+        for (scroll, to) in way {
+            scroll.set_offset(to);
+        }
+        self.reach.forget();
+        self.pending.replace(Some(Pending {
+            key,
+            matching: matching.iter().map(|t| t.focus.clone()).collect(),
+            press,
+            before,
+            focused: window.focused(cx),
+            drawn: false,
+        }));
+        window.refresh();
+    }
+
+    /// Drops a waiting scroll and puts back any region it moved. Returns
+    /// whether a region moved back.
+    fn abort(&self) -> bool {
+        self.pending
+            .take()
+            .is_some_and(|mut pending| restore(&mut pending.before))
+    }
+
+    /// Acts on the control a key scrolled to, now that the frame is drawn, if
+    /// the control is in view in it. If it is not, puts the regions back and
+    /// goes on to the next one in the frame after. Returns whether a key waited
+    /// for this.
+    fn finish(&self, window: &mut Window, cx: &mut App) -> bool {
+        let pending = self.pending.borrow_mut().take_if(|pending| pending.drawn);
+        let Some(mut pending) = pending else {
+            return false;
+        };
+        if window.focused(cx) != pending.focused {
+            if restore(&mut pending.before) {
+                window.refresh();
+            }
+            return true;
+        }
+        // Drawn again, and a dialog may have opened over them.
+        let (layers, _) = self.layers(pending.key, window, cx);
+        let find = |focus: &FocusHandle| {
+            let mut targets = layers.iter().flatten();
+            targets.find(|target| target.focus == *focus).cloned()
+        };
+        if pending.before.is_empty() {
+            // Back from one that did not show.
+            let matching: Vec<_> = pending
+                .matching
+                .iter()
+                .filter_map(find)
+                .filter(|target| target.in_view || !target.way(window, cx).is_empty())
+                .collect();
+            match matching.first() {
+                Some(target) if target.in_view => {
+                    target.act(false, window, cx);
+                }
+                Some(_) => self.scroll_to(pending.key, &matching, false, window, cx),
+                None => {}
+            }
+            return true;
+        }
+        let target = find(&pending.matching[0]);
+        if let Some(target) = target.as_ref().filter(|target| target.in_view)
+            && target.act(pending.press, window, cx)
+        {
+            return true;
+        }
+        if restore(&mut pending.before) {
+            window.refresh();
+        }
+        pending.matching.remove(0);
+        if target.is_some() && !pending.matching.is_empty() {
+            pending.drawn = false;
+            self.pending.replace(Some(pending));
+        }
+        true
     }
 }
 
@@ -641,25 +901,6 @@ use crate::menu::is_focus_in_popup;
 #[cfg(not(feature = "menu"))]
 fn is_focus_in_popup(_: &Window, _: &App) -> bool {
     false
-}
-
-/// Activates the one control that has the key, or focuses the next of
-/// several.
-fn activate(matching: &[Rc<Target>], window: &mut Window, cx: &mut App) {
-    if let [only] = matching {
-        if only.takes_focus {
-            only.take_focus(window, cx);
-        }
-        if let Some(activate) = &only.activate {
-            activate(&only.click, window, cx);
-        }
-        return;
-    }
-    let at = matching
-        .iter()
-        .position(|t| t.focus.contains_focused(window, cx));
-    let next = at.map_or(0, |at| (at + 1) % matching.len());
-    matching[next].take_focus(window, cx);
 }
 
 #[cfg(test)]

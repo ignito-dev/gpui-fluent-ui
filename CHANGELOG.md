@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- A long text with a `Tooltip` shrinks in a row as it does without one, when it
+  has a `min_w` of its own or hides what does not fit. A lone document tab with
+  a tooltip shrinks with its strip.
+- An element given to `TreeItemLayout::icon_element` shrinks to the row when it
+  is wider than the row. Icons and small elements keep their size.
+- Screen readers announce a `MessageBar` and a `Toast` when they appear and when
+  their text changes: the title and then the body, politely for a status and at
+  once for an alert.
+- A `MessageBar` is a `Role::Group` to screen readers, and the toasts of a
+  toaster are a `Role::List` of `Role::ListItem`s, as in Fluent. A `Toast` on
+  its own is a group. They are no longer a `Role::Status` or `Role::Alert`: only
+  the announcement is one, and it is gone after a second.
+- An access key scrolls the control it focuses into view, as Tab does, and works
+  for a control that is scrolled out of view: it scrolls there first and then
+  acts. What is in view and the menu bar come before. Controls that share a
+  letter also share it with one that is out of view, so the key then only moves
+  between them. This works in a `Page`, a `Dialog`, a `Drawer` and a region with
+  `reveal_tab_focus`.
+- Tab no longer scrolls a control out of view when it is in a part taller than
+  its page, dialog or drawer, such as a dialog with one long form. The control
+  itself comes into view. Tab in a popup leaves the page under it where it is.
+
 ## 0.2.1-alpha (2026-12-22)
 
 - `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,

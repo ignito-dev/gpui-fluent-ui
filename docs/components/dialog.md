@@ -104,10 +104,11 @@ and its bottom padding is the first to be cut; the actions themselves pass
 the window edge only below their own bottom edge (133px in that example)
 and stay reachable by keyboard.
 
-On release of Tab or Shift+Tab, the body scrolls vertically to show the
-direct child that contains focus. For a group taller than the viewport,
-wrap each row in `layout::KeptInView` so the body can show the focused row.
-A nested scroll area needs its own [`layout::reveal_tab_focus`](../layout.md#keyboard).
+On release of Tab, Shift+Tab or a control's access key, the body scrolls
+vertically to show the direct child that contains focus. For a group taller
+than the viewport, wrap each row in `layout::KeptInView` so the body can show
+the focused row. A nested scroll area needs its own
+[`layout::reveal_tab_focus`](../layout.md#keyboard).
 
 For programmatic focus in a long form, give the form its own bounded scroll
 area that fits the available space, with each row a direct child of a

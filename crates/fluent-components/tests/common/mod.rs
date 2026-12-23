@@ -575,6 +575,88 @@ pub fn statuses_in_last_frame(window: &Window) -> Vec<(String, String, Value)> {
         .collect()
 }
 
+/// The nodes message bars and toasts are announced from, after an ordinary
+/// draw: each one's AccessKit id and what is said of it, in order of its text.
+pub fn announcements(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<(String, Value)> {
+    let activated = on(cx, handle, |window, _| {
+        window.debug_a11y_tree_json().is_some()
+    });
+    if !activated {
+        gpui_kit::VisualTestContext::from_window(handle, cx).simulate_accessibility_activation();
+    }
+    let json = on(cx, handle, |window, cx| {
+        window.draw(cx).clear(cx);
+        window
+            .debug_a11y_tree_json()
+            .expect("a tree was sent to assistive technology")
+    });
+    let tree: Value = serde_json::from_str(&json).expect("the tree is JSON");
+    let mut found: Vec<(String, Value)> = tree["nodes"]
+        .as_object()
+        .expect("the tree has nodes")
+        .values()
+        .filter(|node| {
+            node["element_id"]
+                .as_str()
+                .is_some_and(|id| id.contains("fluent-announcement"))
+        })
+        .map(|node| {
+            let id = node["accesskit_id"].as_str().unwrap_or_default();
+            (id.to_string(), node["aria"].clone())
+        })
+        .collect();
+    found.sort_by_key(|(_, aria)| aria["label"].as_str().map(str::to_owned));
+    found
+}
+
+/// Lets `duration` pass and returns what was announced meanwhile: the text of
+/// each announcement node that came or changed its words since `before`, which
+/// is when the platforms tell a screen reader. `before` is left as the last
+/// frame has it.
+pub fn announced_during(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    before: &mut Vec<(String, Value)>,
+    duration: std::time::Duration,
+) -> Vec<String> {
+    let step = std::time::Duration::from_millis(10);
+    let mut said = Vec::new();
+    let mut left = duration;
+    loop {
+        let now = announcements(cx, handle);
+        said.extend(
+            now.iter()
+                .filter(|node| !before.contains(node))
+                .filter_map(|(_, aria)| aria["label"].as_str().map(str::to_owned)),
+        );
+        *before = now;
+        if left.is_zero() {
+            return said;
+        }
+        cx.executor().advance_clock(step.min(left));
+        cx.run_until_parked();
+        left = left.saturating_sub(step);
+    }
+}
+
+/// How many nodes of the tree sent to assistive technology hold `text`.
+pub fn nodes_with(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> usize {
+    let nodes = announced(cx, handle);
+    nodes
+        .iter()
+        .filter(|(_, aria)| aria.to_string().contains(text))
+        .count()
+}
+
+/// Checks that `node` is announced as `role` and says `text`, in the label
+/// Windows and Linux read out and in the value macOS does.
+#[track_caller]
+pub fn assert_announcement((_, aria): &(String, Value), role: &str, text: &str) {
+    assert_eq!(aria["role"], role, "{aria}");
+    assert_eq!(aria["label"], text, "{aria}");
+    assert_eq!(aria["value"], text, "{aria}");
+}
+
 /// Every `Role::Status` node in the tree sent to assistive technology after an
 /// ordinary draw (no forced `window.refresh()`).
 ///

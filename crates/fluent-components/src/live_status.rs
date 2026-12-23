@@ -1,10 +1,12 @@
-//! Publish polite announcements from the uncached window root.
+//! Publish announcements from the uncached window root.
 
 use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+#[cfg(feature = "messagebar")]
+use gpui_kit::Task;
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Bounds, Context, Div, Element, ElementId, Empty,
@@ -14,8 +16,10 @@ use gpui_kit::{
     Subscription, WeakFocusHandle, Window, WindowId, accesskit, canvas, deferred, div, point, px,
     size,
 };
+#[cfg(feature = "messagebar")]
+use web_time::Duration;
 
-/// Deferred priority for a rootless polite live-status node: strictly
+/// Deferred priority for a rootless live-status node: strictly
 /// above every modal dialog (`10..=98`) and popup (`POPUP_PRIORITY = 100`) so
 /// same-frame modal openings have already prepainted before status messages are
 /// published to AccessKit.
@@ -37,24 +41,38 @@ pub(crate) fn in_foreground_at_layer(owner_layer: usize, window: &Window, cx: &A
     cx.active_window() == Some(window.window_handle())
 }
 
-/// Writes a polite status message into `node`, or leaves `live`, `label`, and
-/// `value` unset when `message` is absent or empty.
+/// Writes a message into `node` and marks it `live`, or leaves `live`, `label`,
+/// and `value` unset when `message` is absent or empty.
 ///
 /// Setting both `label` and `value` makes Windows UIA (which compares `Name`
-/// from `label` for `Role::Status`) and macOS NSAccessibility (which compares
+/// from `label`) and macOS NSAccessibility (which compares
 /// `value` and posts `AXAnnouncementRequested`) announce updates identically.
-pub(crate) fn write_polite_status(node: &mut accesskit::Node, message: Option<&str>) {
+pub(crate) fn write_live_status(
+    node: &mut accesskit::Node,
+    live: accesskit::Live,
+    message: Option<&str>,
+) {
     if let Some(message) = message.filter(|text| !text.is_empty()) {
         node.set_label(message.to_string());
         node.set_value(message.to_string());
-        node.set_live(accesskit::Live::Polite);
+        node.set_live(live);
     }
 }
 
-/// A stable, zero-size, out-of-flow `Role::Status` sibling that announces
-/// polite live-region updates without entering layout or tab order.
-pub(crate) fn polite_status(
+/// The role of an announcement as urgent as `live`.
+fn live_role(live: accesskit::Live) -> Role {
+    match live {
+        accesskit::Live::Assertive => Role::Alert,
+        _ => Role::Status,
+    }
+}
+
+/// A stable, zero-size, out-of-flow sibling that announces live-region
+/// updates without entering layout or tab order: a `Role::Status` when it is
+/// polite, a `Role::Alert` when it is assertive.
+fn live_status(
     id: impl Into<ElementId>,
+    live: accesskit::Live,
     message: Option<SharedString>,
 ) -> Stateful<Div> {
     div()
@@ -63,9 +81,9 @@ pub(crate) fn polite_status(
         .top_0()
         .left_0()
         .size_0()
-        .role(Role::Status)
+        .role(live_role(live))
         .a11y_synthetic_children(move |builder| {
-            write_polite_status(builder.parent_node(), message.as_deref());
+            write_live_status(builder.parent_node(), live, message.as_deref());
         })
 }
 
@@ -82,6 +100,129 @@ pub(crate) struct PoliteStatusSpec {
     pub message: Option<SharedString>,
 }
 
+/// The text to announce as the window now stands.
+type CurrentMessage = Rc<dyn Fn(&Window, &App) -> Option<SharedString>>;
+
+/// What the window root, or the local fallback, draws a live-status node
+/// from.
+#[derive(Clone)]
+struct LiveStatusSpec {
+    key: EntityId,
+    element_id: ElementId,
+    live: accesskit::Live,
+    keep_node: Rc<dyn Fn(&App) -> bool>,
+    message: CurrentMessage,
+}
+
+impl From<PoliteStatusSpec> for LiveStatusSpec {
+    fn from(spec: PoliteStatusSpec) -> Self {
+        let PoliteStatusSpec {
+            key,
+            element_id,
+            owner_layer,
+            focus,
+            is_open,
+            keep_node,
+            message,
+        } = spec;
+        Self {
+            key,
+            element_id,
+            live: accesskit::Live::Polite,
+            keep_node,
+            message: Rc::new(move |window, cx| {
+                resolve_live_message(
+                    owner_layer,
+                    focus.as_ref(),
+                    is_open.as_ref(),
+                    message.as_ref(),
+                    window,
+                    cx,
+                )
+            }),
+        }
+    }
+}
+
+/// How long an [`announcement`] stays in the accessibility tree. Then the
+/// message is there once, as what is on screen.
+///
+/// Fluent takes its text away after 500ms (`MESSAGE_DURATION`), which a browser
+/// has given to the screen reader by then. Here Windows is only told that there
+/// is an announcement, and the screen reader comes back to ask for the words.
+/// One that is busy speaking gets twice as long.
+#[cfg(feature = "messagebar")]
+const ANNOUNCED_FOR: Duration = Duration::from_secs(1);
+
+/// What an [`announcement`] says, under its element path.
+#[cfg(feature = "messagebar")]
+#[derive(Default)]
+struct Announced {
+    message: SharedString,
+    /// Runs while the message is in the tree.
+    showing: Option<Task<()>>,
+}
+
+#[cfg(feature = "messagebar")]
+impl Announced {
+    /// Shows `message` for [`ANNOUNCED_FOR`] if it is a new one. Returns
+    /// whether it is still in the tree.
+    fn show(&mut self, message: &SharedString, cx: &mut Context<Self>) -> bool {
+        if self.message != *message {
+            self.message = message.clone();
+            let timer = cx.background_executor().timer(ANNOUNCED_FOR);
+            self.showing = Some(cx.spawn(async move |this, cx| {
+                timer.await;
+                this.update(cx, |this, cx| {
+                    this.showing = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        self.showing.is_some()
+    }
+}
+
+/// Announces the text of a message that is on screen, once when it appears and
+/// again only when `message` changes.
+///
+/// It is announced from a node of its own. A live node's children are live
+/// too, so marking the message itself would also announce its buttons, and
+/// its name leaves out the body. The node goes after [`ANNOUNCED_FOR`], which
+/// no platform announces, so that the message is not read twice.
+///
+/// The text stays that long in the background or behind a dialog too: taking
+/// it away there would announce it again on the way back.
+#[cfg(feature = "messagebar")]
+pub(crate) fn announcement(
+    id: impl Into<ElementId>,
+    live: accesskit::Live,
+    message: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    if !window.is_a11y_active() {
+        return Empty.into_any_element();
+    }
+    let id = id.into();
+    let announced = window.use_keyed_state(id.clone(), cx, |_, _| Announced::default());
+    if !announced.update(cx, |announced, cx| announced.show(&message, cx)) {
+        return Empty.into_any_element();
+    }
+    live_status_anchor(
+        LiveStatusSpec {
+            key: announced.entity_id(),
+            element_id: id,
+            live,
+            keep_node: Rc::new(|_| true),
+            message: Rc::new(move |_, _| Some(message.clone())),
+        },
+        window,
+        cx,
+    )
+}
+
 struct WindowLiveStatuses {
     windows: HashMap<WindowId, LiveStatusHost>,
     _cleanup: Subscription,
@@ -90,7 +231,7 @@ struct WindowLiveStatuses {
 impl Global for WindowLiveStatuses {}
 
 struct LiveStatusEntry {
-    spec: PoliteStatusSpec,
+    spec: LiveStatusSpec,
     anchor: WeakFocusHandle,
 }
 
@@ -137,23 +278,28 @@ pub(crate) fn root_live_status_host(window: &Window, cx: &App) -> AnyElement {
     })
 }
 
+/// Announces a picker's or a control's [`PoliteStatusSpec`].
+pub(crate) fn polite_status_anchor(
+    spec: PoliteStatusSpec,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    live_status_anchor(spec.into(), window, cx)
+}
+
 /// GPUI 0.3.0 reuses a cached view's dispatch nodes but omits its AccessKit
 /// nodes. Give the anchor a private dispatch node and draw the actual status
 /// from the uncached root, even when the anchor itself was reused.
 ///
 /// Without Fluent's root the local fallback suppresses unchanged messages
 /// when a cached subtree rebuilds after a gap in the accessibility tree.
-pub(crate) fn polite_status_anchor(
-    spec: PoliteStatusSpec,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
+fn live_status_anchor(spec: LiveStatusSpec, window: &Window, cx: &App) -> AnyElement {
     let Some(host) = cx
         .try_global::<WindowLiveStatuses>()
         .and_then(|registry| registry.windows.get(&window.window_handle().window_id()))
         .cloned()
     else {
-        return LocalPoliteStatusAnchor { spec }.into_any_element();
+        return LocalLiveStatusAnchor { spec }.into_any_element();
     };
     if !window.is_a11y_active() {
         return Empty.into_any_element();
@@ -275,14 +421,7 @@ impl Element for LiveStatusHost {
             .size_0();
         for entry in entries.iter() {
             let spec = &entry.spec;
-            let text = resolve_live_message(
-                spec.owner_layer,
-                spec.focus.as_ref(),
-                spec.is_open.as_ref(),
-                spec.message.as_ref(),
-                window,
-                cx,
-            );
+            let text = (spec.message)(window, cx);
             container = container.child(
                 div()
                     .id(ElementId::View(spec.key))
@@ -290,7 +429,7 @@ impl Element for LiveStatusHost {
                     .top_0()
                     .left_0()
                     .size_0()
-                    .child(polite_status(spec.element_id.clone(), text)),
+                    .child(live_status(spec.element_id.clone(), spec.live, text)),
             );
         }
         drop(entries);
@@ -340,10 +479,10 @@ enum LocalStatusPublished {
     Suppressed(SharedString),
 }
 
-struct LocalPoliteStatusState {
+struct LocalLiveStatusState {
     probe: Entity<LocalCacheProbe>,
     probed: Rc<Cell<bool>>,
-    /// Set once `LocalPoliteStatusAnchor::prepaint` runs with `window.refreshing == false`
+    /// Set once `LocalLiveStatusAnchor::prepaint` runs with `window.refreshing == false`
     /// (i.e. `LocalCacheProbe` hits its cache), proving this anchor is not inside
     /// a `.cached(...)` view (since GPUI's `prepaint_view` unconditionally sets
     /// `window.refreshing = true` during every cached view rebuild).
@@ -351,11 +490,11 @@ struct LocalPoliteStatusState {
     published: Rc<RefCell<LocalStatusPublished>>,
 }
 
-struct LocalPoliteStatusAnchor {
-    spec: PoliteStatusSpec,
+struct LocalLiveStatusAnchor {
+    spec: LiveStatusSpec,
 }
 
-impl Element for LocalPoliteStatusAnchor {
+impl Element for LocalLiveStatusAnchor {
     type RequestLayoutState = ();
     type PrepaintState = AnyElement;
 
@@ -395,13 +534,13 @@ impl Element for LocalPoliteStatusAnchor {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let (probe, probed, ever_ran_uncached, published) = window
-            .with_element_state::<LocalPoliteStatusState, _>(
-                global_id.expect("LocalPoliteStatusAnchor has an ElementId"),
+            .with_element_state::<LocalLiveStatusState, _>(
+                global_id.expect("LocalLiveStatusAnchor has an ElementId"),
                 |previous, _| {
                     let state = previous.unwrap_or_else(|| {
                         let probed = Rc::new(Cell::new(false));
                         let probe = cx.new(|_| LocalCacheProbe(probed.clone()));
-                        LocalPoliteStatusState {
+                        LocalLiveStatusState {
                             probe,
                             probed,
                             ever_ran_uncached: Rc::new(Cell::new(false)),
@@ -434,16 +573,8 @@ impl Element for LocalPoliteStatusAnchor {
         }
         let suppress_repeat_on_rebuild = probed.get() && !ever_ran_uncached.get();
 
-        let mut deferred_status = LocalPoliteStatus {
-            spec: PoliteStatusSpec {
-                key: self.spec.key,
-                element_id: self.spec.element_id.clone(),
-                owner_layer: self.spec.owner_layer,
-                focus: self.spec.focus.clone(),
-                is_open: self.spec.is_open.clone(),
-                keep_node: self.spec.keep_node.clone(),
-                message: self.spec.message.clone(),
-            },
+        let mut deferred_status = LocalLiveStatus {
+            spec: self.spec.clone(),
             suppress_repeat_on_rebuild,
             published,
         }
@@ -472,13 +603,13 @@ impl Element for LocalPoliteStatusAnchor {
     }
 }
 
-struct LocalPoliteStatus {
-    spec: PoliteStatusSpec,
+struct LocalLiveStatus {
+    spec: LiveStatusSpec,
     suppress_repeat_on_rebuild: bool,
     published: Rc<RefCell<LocalStatusPublished>>,
 }
 
-impl Element for LocalPoliteStatus {
+impl Element for LocalLiveStatus {
     type RequestLayoutState = ();
     type PrepaintState = Option<AnyElement>;
 
@@ -518,14 +649,7 @@ impl Element for LocalPoliteStatus {
             *self.published.borrow_mut() = LocalStatusPublished::Idle;
             return None;
         }
-        let resolved = resolve_live_message(
-            self.spec.owner_layer,
-            self.spec.focus.as_ref(),
-            self.spec.is_open.as_ref(),
-            self.spec.message.as_ref(),
-            window,
-            cx,
-        );
+        let resolved = (self.spec.message)(window, cx);
         let mut published = self.published.borrow_mut();
         let text = match resolved {
             None => {
@@ -551,7 +675,8 @@ impl Element for LocalPoliteStatus {
             }
         };
         drop(published);
-        let mut element = polite_status(self.spec.element_id.clone(), text).into_any_element();
+        let mut element =
+            live_status(self.spec.element_id.clone(), self.spec.live, text).into_any_element();
         element.prepaint_as_root(
             point(px(0.), px(0.)),
             size(px(0.), px(0.)).into(),
@@ -573,6 +698,37 @@ impl Element for LocalPoliteStatus {
     ) {
         if let Some(element) = element.as_mut() {
             element.paint(window, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Role, accesskit};
+
+    use super::{live_role, write_live_status};
+
+    #[test]
+    fn an_announcement_is_a_live_node_as_urgent_as_its_role() {
+        for (live, role) in [
+            (accesskit::Live::Polite, Role::Status),
+            (accesskit::Live::Assertive, Role::Alert),
+        ] {
+            assert_eq!(live_role(live), role);
+            let mut node = accesskit::Node::new(role);
+            write_live_status(&mut node, live, Some("Saved The report is on the server."));
+            assert_eq!(node.live(), Some(live));
+            // Windows and Linux read the label out, macOS the value.
+            assert_eq!(node.label(), Some("Saved The report is on the server."));
+            assert_eq!(node.value(), Some("Saved The report is on the server."));
+
+            for silent in [None, Some("")] {
+                let mut node = accesskit::Node::new(role);
+                write_live_status(&mut node, live, silent);
+                assert_eq!(node.live(), None);
+                assert_eq!(node.label(), None);
+                assert_eq!(node.value(), None);
+            }
         }
     }
 }

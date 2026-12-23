@@ -369,6 +369,23 @@ fn single_tab_shrinks_without_scroll_buttons_in_narrow_container(cx: &mut TestAp
     });
 }
 
+#[gpui_kit::test]
+fn a_lone_tab_shrinks_with_a_tooltip_too(cx: &mut TestAppContext) {
+    let title = "Quarterly household budget and travel expense summary";
+    let widths = [None, Some("/home/documents/budget.xlsx".into())].map(|tooltip| {
+        let mut doc = Doc::new("budget", title);
+        doc.tooltip = tooltip;
+        let h = mount_strip(cx, size(px(180.), px(240.)), vec![doc], "budget", |s| s);
+        on(cx, h.window, |window, _| {
+            let strip = bounds_of(window, "strip");
+            let tab = bounds_of(window, part::tab("budget"));
+            assert!(tab.right() <= strip.right(), "{tab:?} in {strip:?}");
+            tab.size.width
+        })
+    });
+    assert_eq!(widths[0], widths[1]);
+}
+
 // --- Selection, closing and middle-click -------------------------------------
 
 #[gpui_kit::test]

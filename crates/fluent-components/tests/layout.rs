@@ -11,8 +11,8 @@ use fluent_components::layout::{
     show_grid_overlay, stack,
 };
 use fluent_components::{
-    Button, Card, Checkbox, Dialog, DialogHandle, Drawer, DrawerPlacement, DrawerSize, Text,
-    TextRole, TitleBar, dialog, drawer,
+    Button, Card, Checkbox, Dialog, DialogHandle, Drawer, DrawerPlacement, DrawerSize, Popover,
+    Text, TextRole, TitleBar, dialog, drawer,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use gpui_kit::base::{Root, TestSupportExt as _};
@@ -1291,6 +1291,229 @@ fn tab_release_after_a_click_does_not_reveal(cx: &mut TestAppContext) {
         window.click(("option", 0usize), cx);
         release_tab(window, cx);
     });
+}
+
+/// Scrolls `region` so that the top of `id` is `at` below the region's.
+fn scroll_to(
+    window: &mut Window,
+    cx: &mut App,
+    region: &'static str,
+    id: (&'static str, usize),
+    at: Pixels,
+) {
+    let shift = window.find(region).bounds().top() + at - window.find(id).bounds().top();
+    window.scroll(region, ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    window.render_frame(cx);
+}
+
+/// Presses `key` and lets go of it, with the frames in between that a person's
+/// press has.
+fn press_and_release(cx: &mut TestAppContext, window: AnyWindowHandle, key: &'static str) {
+    on(cx, window, |w, cx| key_down(w, cx, key));
+    on(cx, window, |w, cx| w.render_frame(cx));
+    on(cx, window, |w, cx| release_key(w, cx, key));
+}
+
+#[gpui_kit::test]
+fn tab_keeps_a_control_of_a_tall_part_in_view(cx: &mut TestAppContext) {
+    fn rows() -> AnyElement {
+        let rows = (0..40usize).map(|i| match i % 2 {
+            0 => Checkbox::new(("option", i))
+                .label(format!("Option {i}"))
+                .into_any_element(),
+            _ => Button::new(("option", i))
+                .label(format!("Option {i}"))
+                .into_any_element(),
+        });
+        stack(Space::S).children(rows).into_any_element()
+    }
+    fn options(scroll: &ScrollHandle) -> AnyElement {
+        let options = div()
+            .id("options")
+            .test_support()
+            .h(px(200.))
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .child(KeptInView::new(rows()));
+        reveal_tab_focus(options, scroll).into_any_element()
+    }
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for region in ["page", dialog::part::CONTENT, drawer::part::BODY, "options"] {
+        let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+        let window = mount(cx, size(px(640.), px(480.)), move |_, _| match region {
+            "page" => Page::new("page")
+                .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            dialog::part::CONTENT => Dialog::new("settings", &dialog)
+                .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            drawer::part::BODY => Drawer::new("settings")
+                .open(true)
+                .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            _ => options(&scroll),
+        });
+        let is_in_view = |w: &Window, id: (&'static str, usize)| {
+            let (outer, inner) = (w.find(region).bounds(), w.find(id).bounds());
+            inner.top() >= outer.top() && inner.bottom() <= outer.bottom()
+        };
+        let [from, to] = [("option", 20usize), ("option", 21usize)];
+        on(cx, window, |w, cx| {
+            scroll_to(w, cx, region, from, px(40.));
+            w.click(from, cx);
+        });
+        let before = on(cx, window, |w, _| {
+            assert!(is_in_view(w, to), "{region}");
+            w.find(to).bounds()
+        });
+        press_and_release(cx, window, "tab");
+        on(cx, window, |w, _| {
+            assert_eq!(w.find(to).focused(), Some(true), "{region}");
+            assert_eq!(w.find(to).bounds(), before, "{region}");
+        });
+
+        // Cut off at the top, it comes into view itself.
+        on(cx, window, |w, cx| scroll_to(w, cx, region, from, px(-8.)));
+        press_and_release(cx, window, "shift-tab");
+        on(cx, window, |w, cx| {
+            assert_eq!(w.find(from).focused(), Some(true), "{region}");
+            assert!(is_in_view(w, from), "{region}");
+            // As it does from under the bottom edge.
+            let height = w.find(region).bounds().size.height;
+            scroll_to(w, cx, region, to, height + px(8.));
+        });
+        press_and_release(cx, window, "tab");
+        on(cx, window, |w, _| {
+            assert_eq!(w.find(to).focused(), Some(true), "{region}");
+            assert!(is_in_view(w, to), "{region}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn tab_brings_a_region_inside_a_tall_part_into_view(cx: &mut TestAppContext) {
+    // Where Tab finds the control in view in the region, and where not.
+    for is_scrolled in [false, true] {
+        let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+        let region = scroll.clone();
+        let window = mount(cx, size(px(640.), px(480.)), move |_, _| {
+            let options = div()
+                .id("options")
+                .test_support()
+                .h(px(120.))
+                .flex_none()
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .children((0..10usize).map(|i| {
+                    KeptInView::new(Checkbox::new(("option", i)).label(format!("Option {i}")))
+                }));
+            Dialog::new("settings", &dialog)
+                .title("Settings")
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(Button::new("before").label("Before"))
+                        .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                        .child(reveal_tab_focus(options, &scroll))
+                        .children((0..40).map(|line| Text::new(format!("Line {line}")))),
+                )
+                .into_any_element()
+        });
+        on(cx, window, |w, cx| {
+            w.click("before", cx);
+            let body = w.find(dialog::part::CONTENT).bounds();
+            assert!(w.find("options").bounds().top() > body.bottom());
+            if is_scrolled {
+                region.set_offset(point(px(0.), -region.max_offset().y));
+                w.render_frame(cx);
+            }
+        });
+        press_and_release(cx, window, "tab");
+        on(cx, window, |w, _| {
+            let first = w.find(("option", 0usize));
+            assert_eq!(first.focused(), Some(true));
+            let body = w.find(dialog::part::CONTENT).bounds();
+            let options = w.find("options").bounds();
+            let first = first.bounds();
+            for view in [options, body] {
+                assert!(
+                    first.top() >= view.top() && first.bottom() <= view.bottom(),
+                    "scrolled: {is_scrolled}: {first:?} in {view:?}"
+                );
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn tab_in_a_popup_leaves_the_region_around_its_trigger_where_it_is(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    // A popup with a region of its own, and triggers in both a tall part and a
+    // direct child partly cut off at the top.
+    for in_tall_part in [true, false] {
+        for has_region in [false, true] {
+            let case = format!("tall: {in_tall_part}, region: {has_region}");
+            let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+            let window = mount(cx, size(px(640.), px(480.)), move |_, _| {
+                let buttons = stack(Space::S)
+                    .child(Button::new("first").label("First"))
+                    .child(Button::new("second").label("Second"));
+                let options = div()
+                    .id("options")
+                    .max_h(px(200.))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll);
+                let content = if has_region {
+                    reveal_tab_focus(options.child(buttons), &scroll).into_any_element()
+                } else {
+                    buttons.into_any_element()
+                };
+                let popover = Popover::new("popover")
+                    .trigger(Button::new(("details", 0usize)).label("Details"))
+                    .child(content);
+                let dialog = Dialog::new("settings", &dialog).title("Settings");
+                if in_tall_part {
+                    dialog
+                        .child(
+                            div()
+                                .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                                .child(popover)
+                                .children((0..40).map(|line| Text::new(format!("Line {line}")))),
+                        )
+                        .into_any_element()
+                } else {
+                    dialog
+                        .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                        .child(popover)
+                        .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                        .into_any_element()
+                }
+            });
+            on(cx, window, |w, cx| {
+                // The popup opens above it, over the title.
+                let at = if in_tall_part { px(8.) } else { px(-8.) };
+                scroll_to(w, cx, dialog::part::CONTENT, ("details", 0), at);
+                w.click(("details", 0usize), cx);
+            });
+            cx.run_until_parked();
+            let before = on(cx, window, |w, cx| {
+                w.render_frame(cx);
+                w.click("first", cx);
+                let body = w.find(dialog::part::CONTENT).bounds();
+                assert!(w.find("first").bounds().top() < body.top(), "{case}");
+                w.find(("details", 0usize)).bounds()
+            });
+            press_and_release(cx, window, "tab");
+            on(cx, window, |w, _| {
+                assert_eq!(w.find("second").focused(), Some(true), "{case}");
+                assert_eq!(w.find(("details", 0usize)).bounds(), before, "{case}");
+            });
+        }
+    }
 }
 
 #[gpui_kit::test]

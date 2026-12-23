@@ -145,15 +145,19 @@ once.
 
 ## Keyboard and accessibility
 
-A toast is `Role::Status` when it is polite and `Role::Alert` when it is
-assertive, named by its title and described by its body. In a toaster, each
-toast is a tab stop, the oldest first; focus in one pauses every timer. The
-dismiss link is `Role::Link`, named by its text or by `dismiss_label`, and is
-the first stop inside its toast, before the footer's links. What `media` and
-`body_child` build announces itself as it would anywhere: a `Spinner` as a
-progress indicator, a `ProgressBar` with its value; neither shows words, so
-give each an `accessibility_label`. The toast's description is the body's
-text alone.
+A toast is named by its title and described by its body. In a toaster it is a
+`Role::ListItem`, in a `Role::List` of the toasts at the same placement, and on
+its own a `Role::Group`. A screen reader announces the title and then the body
+when the toast appears, and again only when that text changes: when the reader
+is next idle for a polite toast, at once for an assertive one. The announcement
+is a `Role::Status` or `Role::Alert` of its own, which leaves the accessibility
+tree after a second, so the text is then there once. In a toaster, each toast
+is a tab stop, the oldest first; focus in one pauses every timer. The dismiss
+link is `Role::Link`, named by its text or by `dismiss_label`, and is the first
+stop inside its toast, before the footer's links. What `media` and `body_child`
+build announces itself as it would anywhere: a `Spinner` as a progress
+indicator, a `ProgressBar` with its value; neither shows words, so give each an
+`accessibility_label`. The toast's description is the body's text alone.
 
 | Key | Does |
 | --- | --- |

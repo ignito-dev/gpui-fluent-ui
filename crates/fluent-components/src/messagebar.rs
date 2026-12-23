@@ -32,8 +32,8 @@ use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels,
     Point, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, StyledText, TextStyle, Window, canvas, div, point, prelude::FluentBuilder as _, px,
-    transparent_black,
+    Styled, StyledText, TextStyle, Window, accesskit, canvas, div, point,
+    prelude::FluentBuilder as _, px, transparent_black,
 };
 use smallvec::SmallVec;
 
@@ -497,6 +497,24 @@ fn reach_of<E: gpui_kit::ParentElement + IntoElement>(
 
 impl RenderOnce for MessageBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let name = self
+            .accessibility_label
+            .clone()
+            .or_else(|| self.title.clone())
+            .unwrap_or_else(|| self.body.clone());
+        // An info bar is announced when the screen reader is next idle and
+        // the others at once, as Fluent does with success too.
+        let live = match self.intent {
+            MessageBarIntent::Info => accesskit::Live::Polite,
+            _ => accesskit::Live::Assertive,
+        };
+        let announcement = crate::live_status::announcement(
+            ElementId::from((self.id.clone(), ANNOUNCEMENT)),
+            live,
+            announced_text(&name, Some(&self.body)),
+            window,
+            cx,
+        );
         let rtl = LayoutDirection::global(cx).is_rtl();
         let reflow: Option<SharedReflow> = (self.layout == MessageBarLayout::Auto).then(|| {
             window
@@ -686,11 +704,6 @@ impl RenderOnce for MessageBar {
             reach_of(row, measuring.clone()).test_support()
         });
 
-        let name = self
-            .accessibility_label
-            .clone()
-            .or_else(|| self.title.clone())
-            .unwrap_or_else(|| self.body.clone());
         let radius = match self.shape {
             MessageBarShape::Rounded => theme.radius.medium,
             MessageBarShape::Square => theme.radius.none,
@@ -698,13 +711,7 @@ impl RenderOnce for MessageBar {
 
         let root = div()
             .id(self.id)
-            // A status is announced when the screen reader is next idle, an
-            // alert at once: Fluent's `polite` for info and its `assertive`
-            // for the rest, which it gives success too.
-            .role(match self.intent {
-                MessageBarIntent::Info => Role::Status,
-                _ => Role::Alert,
-            })
+            .role(Role::Group)
             .aria_label(name)
             .when(self.title.is_some(), |this| {
                 this.aria_description(self.body.clone())
@@ -789,8 +796,21 @@ impl RenderOnce for MessageBar {
                 }
             })
         })
+        .child(announcement)
         .refine_style(&self.style)
         .test_support()
+    }
+}
+
+/// The node a bar or a toast is announced from.
+pub(crate) const ANNOUNCEMENT: &str = "fluent-announcement";
+
+/// What is announced for a message: its name, then its body where the name
+/// does not say it already.
+pub(crate) fn announced_text(name: &SharedString, body: Option<&SharedString>) -> SharedString {
+    match body.filter(|body| !name.contains(body.as_ref())) {
+        Some(body) => format!("{name} {body}").into(),
+        None => name.clone(),
     }
 }
 
@@ -813,6 +833,7 @@ pub enum MessageBarGroupAnimation {
 /// leave.
 struct GroupedBar {
     key: SharedString,
+    generation: u64,
     build: BarBuilder,
     entered_at: Option<Instant>,
     leaving_at: Option<Instant>,
@@ -853,6 +874,7 @@ type BarBuilder = Rc<dyn Fn(&mut Window, &mut App) -> MessageBar>;
 pub struct MessageBarGroupState {
     bars: Vec<GroupedBar>,
     animation: MessageBarGroupAnimation,
+    next_generation: u64,
 }
 
 impl MessageBarGroupState {
@@ -861,6 +883,7 @@ impl MessageBarGroupState {
         Self {
             bars: Vec::new(),
             animation: MessageBarGroupAnimation::default(),
+            next_generation: 0,
         }
     }
 
@@ -932,10 +955,13 @@ impl MessageBarGroupState {
         // A bar still fading out under the same key gives its place up now.
         self.bars.retain(|bar| bar.key != key);
         let index = index.min(self.bars.len());
+        let generation = self.next_generation;
+        self.next_generation += 1;
         self.bars.insert(
             index,
             GroupedBar {
                 key,
+                generation,
                 build,
                 entered_at,
                 leaving_at: None,
@@ -1087,6 +1113,7 @@ impl RenderOnce for MessageBarGroup {
             .map(|bar| {
                 (
                     bar.key.clone(),
+                    bar.generation,
                     bar.build.clone(),
                     bar.entered_at.filter(|_| !reduce_motion),
                     bar.leaving_at,
@@ -1097,7 +1124,7 @@ impl RenderOnce for MessageBarGroup {
         let mut animating = false;
         let children: Vec<_> = bars
             .into_iter()
-            .map(|(key, build, entered_at, leaving_at, height)| {
+            .map(|(key, generation, build, entered_at, leaving_at, height)| {
                 let (opacity, above, moving) =
                     grouped_presence(entered_at, leaving_at, now, duration);
                 animating |= moving;
@@ -1106,7 +1133,7 @@ impl RenderOnce for MessageBarGroup {
                 let offset = height.get().map_or(px(0.), |height| height * -above);
                 let bar = build(window, cx);
                 div()
-                    .id(ElementId::NamedInteger(key, 0))
+                    .id(ElementId::NamedInteger(key, generation))
                     .relative()
                     .flex()
                     .flex_col()
