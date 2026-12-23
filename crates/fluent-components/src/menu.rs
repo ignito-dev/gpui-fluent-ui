@@ -4993,12 +4993,20 @@ fn draw_item_row(
                 let recolor = move |hovered: StyleRefinement| hovered.text_color(icon_hover);
                 match hover_icon.filter(|_| interactive) {
                     // One glyph, recoloured under the pointer.
-                    None => this.child(icon.into_svg(icon_slot, shown).hover_on(hovered, recolor)),
+                    None => this.child(
+                        icon.into_svg(icon_slot, shown)
+                            .id("glyph")
+                            .test_support()
+                            .hover_on(hovered, recolor),
+                    ),
                     // Two, of which the filled one shows under the pointer.
                     Some(hover_icon) => {
                         let (regular, filled) = glyph_pair(
-                            icon.into_svg(icon_slot, shown),
-                            hover_icon.into_svg(icon_slot, shown),
+                            icon.into_svg(icon_slot, shown).id("glyph").test_support(),
+                            hover_icon
+                                .into_svg(icon_slot, shown)
+                                .id("glyph-filled")
+                                .test_support(),
                             hovered,
                             lit,
                             recolor,

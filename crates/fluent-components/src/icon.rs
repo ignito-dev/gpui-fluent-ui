@@ -225,6 +225,21 @@ impl Icon {
         self.path.clone()
     }
 
+    /// Whether the path is one of Fluent's (`Icon::new`), as opposed to an
+    /// application-supplied path (`Icon::from_path`).
+    pub(crate) fn is_fluent(&self) -> bool {
+        self.fluent
+    }
+
+    /// Rebuilds a plain icon from a stored path and origin, without any edge,
+    /// colour or style refinement of its own.
+    pub(crate) fn from_stored(path: SharedString, fluent: bool) -> Self {
+        Self {
+            fluent,
+            ..Self::from_path(path)
+        }
+    }
+
     /// The edge of the square the glyph takes up where `slot` is the
     /// control's own.
     pub(crate) fn edge_or(&self, slot: IconSlot) -> Pixels {

@@ -568,7 +568,7 @@ impl RenderOnce for AccordionItem {
                 .items_center()
                 .h(glyph_edge)
                 .pe(gap, cx)
-                .child(icon.into_svg(icon_slot, color))
+                .child(icon.into_svg(icon_slot, color).id("glyph").test_support())
         });
 
         // The label is drawn as text, which makes no node of its own, so the

@@ -2379,7 +2379,8 @@ impl RenderOnce for Dialog {
         // the first one. A medium one is taller, and starts where the row does.
         let title_line = TextRole::Subtitle1.token(cx.fluent()).line_height;
         let close_drop = (close_size == FluentSize::Small)
-            .then(|| (title_line - close_size.control_height()) / 2.);
+            .then(|| (title_line - close_size.control_height()) / 2.)
+            .filter(|drop| *drop > px(0.));
         let close_button = {
             let text = crate::TextOverrides::current(cx);
             let handle = self.handle.clone();

@@ -559,11 +559,16 @@ impl RenderOnce for CommandPalette {
             .with_role(Role::EditableComboBox)
             .with_expanded(state.open)
             .with_appearance(InputAppearance::Underline)
-            .before(Icon::new(IconName::Search).into_svg(
-                // The field's own glyph is 20px at every size.
-                IconSlot::at(FluentSize::Medium.icon_size(), size, cx),
-                colors.neutral_foreground_3,
-            ));
+            .before(
+                Icon::new(IconName::Search)
+                    .into_svg(
+                        // The field's own glyph is 20px at every size.
+                        IconSlot::at(FluentSize::Medium.icon_size(), size, cx),
+                        colors.neutral_foreground_3,
+                    )
+                    .id("glyph")
+                    .test_support(),
+            );
         let results = state.results.clone();
         let count = results.count;
         let active = results.enabled.get(state.active).copied();

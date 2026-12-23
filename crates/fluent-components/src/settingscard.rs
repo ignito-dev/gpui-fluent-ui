@@ -273,7 +273,11 @@ fn leading_parts(
                 .flex()
                 .flex_none()
                 .size(metrics.glyph)
-                .child(icon.into_svg(icon_slot, foreground))
+                .child(
+                    icon.into_svg(icon_slot, foreground)
+                        .id("svg")
+                        .test_support(),
+                )
                 .into_any_element(),
         ),
         None if keep_glyph_column => Some(
