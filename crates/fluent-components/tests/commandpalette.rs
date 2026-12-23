@@ -348,6 +348,27 @@ fn a_disabled_selection_has_a_ring_inside_its_row_and_no_highlight(cx: &mut Test
                     "{case}: {replace:#?}"
                 );
                 key(window, "up", cx);
+
+                // Whole device pixels at any display scale.
+                for device in [1.25, 1.5, 2., 1.] {
+                    window.set_scale_factor(device);
+                    window.render_frame(cx);
+                    let ring = painted_boxes(window)
+                        .into_iter()
+                        .find(|painted| {
+                            painted.border_color == ring && painted.has_uniform_radius(radius)
+                        })
+                        .expect("the disabled selection has a ring");
+                    let edge = ring.border_widths[0].as_f32() * device;
+                    assert!(
+                        ring.has_uniform_border(ring.border_widths[0]),
+                        "{case}: {ring:?}"
+                    );
+                    assert!(
+                        edge == edge.round() && (edge - width.as_f32() * device).abs() <= 0.5,
+                        "{case} at {device}x: {edge}"
+                    );
+                }
             });
         }
     }

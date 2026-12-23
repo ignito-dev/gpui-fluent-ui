@@ -5229,14 +5229,12 @@ fn draw_item_row(
             // option has marks it, inside the row because the list clips.
             .when(option.active && disabled, |this| {
                 let theme = cx.fluent();
-                this.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .border(theme.stroke.thick)
-                        .border_color(theme.colors.stroke_focus_2)
-                        .rounded(look.radius),
-                )
+                this.child(crate::focus::inset_outline(
+                    window,
+                    theme.stroke.thick,
+                    theme.colors.stroke_focus_2,
+                    look.radius,
+                ))
             })
             .a11y_disabled(disabled);
         return hover.track(row).into_any_element();
