@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A long text with a `Tooltip` shrinks in a row as it does without one, when it
+  has a `min_w` of its own or hides what does not fit. A lone document tab with
+  a tooltip shrinks with its strip.
+
 ## 0.2.1-alpha (2026-12-22)
 
 - `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,

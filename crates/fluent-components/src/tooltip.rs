@@ -20,10 +20,11 @@ use gpui_kit::base::{
     TooltipPositioner, TooltipRequest,
 };
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Bounds, Context, ElementId, Entity, EntityId,
-    FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, MouseMoveEvent,
-    ParentElement as _, Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement,
-    Styled as _, Subscription, WeakEntity, Window, actions, canvas, div, px,
+    AnyElement, AnyView, App, AppContext as _, Bounds, Context, DefiniteLength, ElementId, Entity,
+    EntityId, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, Length,
+    MouseMoveEvent, Overflow, ParentElement as _, Pixels, Render, RenderOnce, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled as _, Subscription, WeakEntity, Window,
+    actions, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::Button;
@@ -124,6 +125,12 @@ pub trait TooltipTarget: IntoElement {
     fn named_by_tooltip(self, text: SharedString) -> Self;
     /// Describes the control with the tooltip's text.
     fn described_by_tooltip(self, text: SharedString) -> Self;
+    /// The style the control was given, where the tooltip reads how far it
+    /// may shrink.
+    #[doc(hidden)]
+    fn style_for_tooltip(&mut self) -> Option<&StyleRefinement> {
+        None
+    }
 }
 
 impl<E: StatefulInteractiveElement + IntoElement> TooltipTarget for E {
@@ -134,6 +141,10 @@ impl<E: StatefulInteractiveElement + IntoElement> TooltipTarget for E {
     fn described_by_tooltip(self, text: SharedString) -> Self {
         self.aria_description(text)
     }
+
+    fn style_for_tooltip(&mut self) -> Option<&StyleRefinement> {
+        Some(&self.interactivity().base_style)
+    }
 }
 
 impl TooltipTarget for Button {
@@ -143,6 +154,28 @@ impl TooltipTarget for Button {
 
     fn described_by_tooltip(self, text: SharedString) -> Self {
         self.accessibility_description(text)
+    }
+
+    fn style_for_tooltip(&mut self) -> Option<&StyleRefinement> {
+        Some(self.style())
+    }
+}
+
+/// The least width a control with this style takes in a row, where it is less
+/// than its content's: the one it was given, or none where it cuts off what
+/// does not fit. A control that keeps its size has no other.
+fn least_width(style: &StyleRefinement) -> Option<Length> {
+    if style.flex_shrink == Some(0.) {
+        return None;
+    }
+    match style.min_size.width {
+        Some(width @ Length::Definite(DefiniteLength::Absolute(_))) => Some(width),
+        Some(Length::Definite(DefiniteLength::Fraction(_))) => None,
+        Some(Length::Auto) | None => style
+            .overflow
+            .x
+            .is_some_and(|overflow| matches!(overflow, Overflow::Hidden | Overflow::Scroll))
+            .then(|| px(0.).into()),
     }
 }
 
@@ -165,6 +198,8 @@ pub struct Tooltip {
     id: ElementId,
     text: SharedString,
     trigger: Option<TriggerBuilder>,
+    /// How narrow the trigger's own style lets it be.
+    least_width: Option<Length>,
     appearance: TooltipAppearance,
     placement: SurfacePlacement,
     arrow: bool,
@@ -181,6 +216,7 @@ impl Tooltip {
             id: id.into(),
             text: text.into(),
             trigger: None,
+            least_width: None,
             appearance: TooltipAppearance::default(),
             placement: SurfacePlacement::default(),
             arrow: false,
@@ -194,7 +230,11 @@ impl Tooltip {
     /// The control the tooltip is about. It is given the tooltip's text as
     /// its name or its description, whichever the
     /// [relationship](Self::with_relationship) is.
-    pub fn trigger<T: TooltipTarget + 'static>(self, trigger: T) -> Self {
+    ///
+    /// In a row the trigger shrinks as it does without a tooltip: as far as
+    /// its own `min_w` or hidden overflow lets it.
+    pub fn trigger<T: TooltipTarget + 'static>(mut self, mut trigger: T) -> Self {
+        self.least_width = trigger.style_for_tooltip().and_then(least_width);
         self.trigger_with(trigger, IntoElement::into_any_element)
     }
 
@@ -918,6 +958,9 @@ impl RenderOnce for Tooltip {
             // the size it has without a tooltip.
             .flex()
             .items_start()
+            // Without this the box would be no narrower than the text in the
+            // trigger, whatever the trigger allows.
+            .when_some(self.least_width, |this, width| this.min_w(width))
             .key_context(KEY_CONTEXT)
             .track_focus(&focus)
             .on_action({

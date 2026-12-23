@@ -67,6 +67,11 @@ takes accessibility attributes, and `Button`. The readers `appearance()`,
 `placement()`, `has_arrow()` and `relationship()` give back what the
 builders set.
 
+A trigger with a `min_w` of its own, or with `overflow_hidden()`, shrinks in a
+row as far as it would without the tooltip, so a long name can end in an
+ellipsis. A trigger with neither keeps its content's width, and one that is
+`flex_none()` keeps its size.
+
 The window has one tooltip at a time. It waits before showing, lingers for a
 grace period after the pointer leaves, and moves at once to the next trigger
 the pointer reaches inside that period. One line is 28px tall, and a longer

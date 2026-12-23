@@ -11,17 +11,21 @@ mod common;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use common::{SMALL_WINDOW, announced, bounds_of, mount, on};
+use fluent_assets::IconName;
 use fluent_components::tooltip::part;
 use fluent_components::{
-    Button, SurfacePlacement, Tooltip, TooltipAppearance, TooltipRelationship,
+    Button, FluentSize, Sizable as _, SurfacePlacement, Text, Tooltip, TooltipAppearance,
+    TooltipRelationship,
 };
-use fluent_theme::ActiveFluentTheme as _;
-use gpui_kit::base::{TestSupportExt as _, TooltipDefaults};
+use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
+use gpui_kit::base::{
+    LayoutDirection, LogicalStyledExt as _, TestSupportExt as _, TooltipDefaults,
+};
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Role,
-    StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window, div,
-    point, px,
+    AnyElement, AnyWindowHandle, Bounds, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Pixels, Role, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px, size,
 };
 
 /// What the tooltip asked for, in order.
@@ -829,6 +833,162 @@ fn an_open_tooltip_follows_a_changed_label_without_pointer_motion(cx: &mut TestA
         window.render_frame(cx);
         assert_eq!(bounds_of(window, part::SURFACE).size.width, width);
     });
+}
+
+// --- the room in a row ------------------------------------------------------
+
+const LONG: &str = "Quarterly household budget and travel expense summary for every region.xlsx";
+
+/// The bounds of a row, of the name in it and of the button after that.
+type RowBounds = (Bounds<Pixels>, Bounds<Pixels>, Bounds<Pixels>);
+
+/// The bounds of `"name"` and of the `"close"` button after it, in a row as
+/// wide as a 320px window, for two frames.
+fn in_a_narrow_row(
+    cx: &mut TestAppContext,
+    tooltip: bool,
+    (direction, scale): (LayoutDirection, f32),
+    name: impl Fn() -> gpui_kit::Stateful<gpui_kit::Div> + 'static,
+) -> [RowBounds; 2] {
+    let window = mount(cx, size(px(320.), px(240.)), move |_, cx| {
+        let name = name().test_support();
+        let name = match tooltip {
+            true => Tooltip::new("tip", LONG).trigger(name).into_any_element(),
+            false => name.into_any_element(),
+        };
+        vec![
+            div()
+                .id("row")
+                .test_support()
+                .w_full()
+                .flex_row_dir(cx)
+                .child(name)
+                .child(div().flex_none().child(Button::new("close").label("Close")))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| {
+        direction.set_global(cx);
+        FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+    });
+    [(); 2].map(|()| {
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            (
+                bounds_of(window, "row"),
+                bounds_of(window, "name"),
+                bounds_of(window, "close"),
+            )
+        })
+    })
+}
+
+fn inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    inner.left() >= outer.left() - px(0.5) && inner.right() <= outer.right() + px(0.5)
+}
+
+#[gpui_kit::test]
+fn a_text_that_may_shrink_does_so_with_a_tooltip_too(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for scale in [1., 2.] {
+            // By a minimum of none, by a minimum of its own, and by cutting
+            // off what does not fit.
+            let names: [fn() -> gpui_kit::Stateful<gpui_kit::Div>; 3] = [
+                || div().id("name").min_w_0().child(Text::new(LONG).truncate()),
+                || {
+                    div()
+                        .id("name")
+                        .min_w(px(60.))
+                        .child(Text::new(LONG).truncate())
+                },
+                || {
+                    div()
+                        .id("name")
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(LONG)
+                },
+            ];
+            for (which, name) in names.into_iter().enumerate() {
+                let case = format!("{direction:?} at {scale}x, name {which}");
+                let with = in_a_narrow_row(cx, true, (direction, scale), name);
+                let without = in_a_narrow_row(cx, false, (direction, scale), name);
+                let sides = |frames: [RowBounds; 2]| {
+                    frames.map(|(_, name, close)| {
+                        [name.left(), name.right(), close.left(), close.right()]
+                    })
+                };
+                assert_eq!(sides(with), sides(without), "{case}");
+                for (row, name, close) in with {
+                    assert!(name.size.width > px(0.), "{case}");
+                    assert!(inside(name, row) && inside(close, row), "{case}");
+                    assert!(!name.intersects(&close), "{case}: {name:?} {close:?}");
+                }
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_trigger_with_a_least_width_keeps_it(cx: &mut TestAppContext) {
+    let [(_, name, close), _] = in_a_narrow_row(cx, true, (LayoutDirection::Ltr, 1.), || {
+        div()
+            .id("name")
+            .min_w(px(260.))
+            .child(Text::new(LONG).truncate())
+    });
+    // The row has less than that left, and the button gives way.
+    assert_eq!(name.size.width, px(260.));
+    assert_eq!(close.left(), name.right());
+}
+
+#[gpui_kit::test]
+fn a_trigger_that_keeps_its_size_is_not_drawn_over_by_its_neighbour(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for control in [FluentSize::Small, FluentSize::Medium] {
+            // The widths in a row with room, and in one with none.
+            let [roomy, tight] = [600., 60.].map(|width| {
+                let window = mount(cx, SMALL_WINDOW, move |_, cx| {
+                    let tip = |id: &'static str, trigger: Button| -> AnyElement {
+                        Tooltip::new(id, TEXT)
+                            .trigger(trigger.with_size(control))
+                            .into_any_element()
+                    };
+                    vec![
+                        div()
+                            .w(px(width))
+                            .flex_row_dir(cx)
+                            .child(tip("a", Button::new("save").icon(IconName::Save)))
+                            .child(tip("b", Button::new("words").label("Save a copy")))
+                            .child(tip("c", Button::new("plain").label("Print").disabled(true)))
+                            .child(
+                                Tooltip::new("d", TEXT).trigger(
+                                    div()
+                                        .id("fixed")
+                                        .test_support()
+                                        .flex_none()
+                                        .overflow_hidden()
+                                        .size(px(24.)),
+                                ),
+                            )
+                            .child(div().id("last").test_support().flex_none().size(px(24.)))
+                            .into_any_element(),
+                    ]
+                });
+                cx.update(|cx| direction.set_global(cx));
+                on(cx, window, |window, cx| {
+                    window.render_frame(cx);
+                    ["save", "words", "plain", "fixed", "last"].map(|id| bounds_of(window, id))
+                })
+            });
+            for (roomy, tight) in roomy.iter().zip(&tight) {
+                assert_eq!(roomy.size, tight.size, "{direction:?} {control:?}");
+            }
+            for pair in tight.windows(2) {
+                assert!(!pair[0].intersects(&pair[1]), "{direction:?}: {pair:?}");
+            }
+        }
+    }
 }
 
 // Focusing the trigger shows the tooltip, with a focused accessible trigger
