@@ -229,6 +229,11 @@ impl Icon {
         self.fluent
     }
 
+    /// The colour the glyph is painted in where its control's is `fallback`.
+    pub(crate) fn color_or(&self, fallback: Hsla) -> Hsla {
+        self.color.unwrap_or(fallback)
+    }
+
     /// Rebuilds a plain icon from a stored path and origin, without any edge,
     /// colour or style refinement of its own.
     pub(crate) fn from_stored(path: SharedString, fluent: bool) -> Self {

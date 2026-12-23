@@ -50,6 +50,10 @@ pub mod part {
     pub const ICON: &str = "icon";
     /// A tab's title label box.
     pub const TITLE: &str = "title";
+    /// The 16×16 slot of a tab's status icon, after the title.
+    pub const STATUS_ICON: &str = "status-icon";
+    /// The 2px line in the application's colour at a tab's top edge.
+    pub const COLOR_LINE: &str = "color-line";
     /// Prefix for a tab's close button id (see [`close`]).
     pub const CLOSE: &str = "close";
     /// Prefix for a modified tab's unsaved dot id (see [`unsaved`]).
@@ -255,6 +259,8 @@ pub struct DocumentTab {
     compact: bool,
     closable: bool,
     tooltip: Option<SharedString>,
+    color_line: Option<(Hsla, SharedString)>,
+    status_icon: Option<Box<(Icon, SharedString)>>,
     accessibility_label: Option<SharedString>,
     part_ids: Option<(ElementId, ElementId, ElementId)>,
 }
@@ -272,6 +278,8 @@ impl DocumentTab {
             compact: false,
             closable: true,
             tooltip: None,
+            color_line: None,
+            status_icon: None,
             accessibility_label: None,
             part_ids: None,
         }
@@ -337,6 +345,33 @@ impl DocumentTab {
         self
     }
 
+    /// Draws a 2px line in `color` along the tab's top edge, for a colour the
+    /// user or the application gave the document. `label` says in words what
+    /// the colour stands for, such as the name of a group: it joins the tab's
+    /// accessible description and its entry in the all-tabs menu.
+    ///
+    /// The line keeps its colour while the tab is hovered, pressed or
+    /// selected, so choose one that is clear on the strip and on the page. In
+    /// high contrast it is drawn in the theme's highlight colour instead, and
+    /// only the label tells two lines apart. The keyboard focus ring takes its
+    /// place.
+    pub fn color_line(mut self, color: Hsla, label: impl Into<SharedString>) -> Self {
+        self.color_line = Some((color, label.into()));
+        self
+    }
+
+    /// Shows a 16×16 glyph after the title, for a state of the document such
+    /// as read-only. `label` says it in words, in the tab's accessible
+    /// description and its entry in the all-tabs menu.
+    ///
+    /// The glyph follows the colour of the tab's icon unless `icon` has one of
+    /// its own, which it keeps in high contrast too. A compact pinned tab has
+    /// no room for the glyph and only announces the label.
+    pub fn status_icon(mut self, icon: impl Into<Icon>, label: impl Into<SharedString>) -> Self {
+        self.status_icon = Some(Box::new((icon.into(), label.into())));
+        self
+    }
+
     /// Overrides the tab's accessible name. Defaults to `title`.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
@@ -376,6 +411,21 @@ impl DocumentTab {
     /// The tooltip text, if set.
     pub fn tooltip_text(&self) -> Option<&SharedString> {
         self.tooltip.as_ref()
+    }
+
+    /// The colour of the line at the tab's top edge, if it has one.
+    pub fn line_color(&self) -> Option<Hsla> {
+        self.color_line.as_ref().map(|(color, _)| *color)
+    }
+
+    /// What the line at the tab's top edge stands for, if the tab has one.
+    pub fn line_label(&self) -> Option<&SharedString> {
+        self.color_line.as_ref().map(|(_, label)| label)
+    }
+
+    /// What the glyph after the title stands for, if the tab has one.
+    pub fn status_icon_label(&self) -> Option<&SharedString> {
+        self.status_icon.as_deref().map(|(_, label)| label)
     }
 }
 
@@ -1186,6 +1236,7 @@ pub struct DocumentTabs {
     in_title_bar: bool,
     compact_pinned: bool,
     all_tabs_menu: bool,
+    brand_unsaved_marks: bool,
     new_tab_tooltip: Option<SharedString>,
     accessibility_label: Option<SharedString>,
     on_select: Option<TabIdHandler>,
@@ -1213,6 +1264,7 @@ impl DocumentTabs {
             in_title_bar: false,
             compact_pinned: false,
             all_tabs_menu: false,
+            brand_unsaved_marks: false,
             new_tab_tooltip: None,
             accessibility_label: None,
             on_select: None,
@@ -1316,6 +1368,18 @@ impl DocumentTabs {
     /// Whether the all-tabs menu button is shown.
     pub fn has_all_tabs_menu(&self) -> bool {
         self.all_tabs_menu
+    }
+
+    /// Draws the unsaved marks of every tab in the brand colour. By default
+    /// each has its tab's text colour.
+    pub fn brand_unsaved_marks(mut self, brand: bool) -> Self {
+        self.brand_unsaved_marks = brand;
+        self
+    }
+
+    /// Whether the unsaved marks are drawn in the brand colour.
+    pub fn has_brand_unsaved_marks(&self) -> bool {
+        self.brand_unsaved_marks
     }
 
     /// Overrides the tooltip on the new-tab button. When unset, uses `"New tab"`
@@ -1521,10 +1585,22 @@ fn tab_colors(
     }
 }
 
-/// Computes the accessible description for a tab from its pinned and modified
-/// flags (and optional tooltip when it adds information beyond the title).
-fn tab_description(tab: &DocumentTab, label: &str, text: &TextOverrides) -> Option<SharedString> {
+/// `ink`, or `fallback` where `ink` would vanish into `fill`: in high contrast
+/// the brand colours equal the fill of a hovered or pressed tab.
+fn ink_on(fill: Hsla, ink: Hsla, fallback: Hsla) -> Hsla {
+    if ink == fill { fallback } else { ink }
+}
+
+/// What is known of a tab besides its title, in words: its pinned and modified
+/// flags, its status icon and its coloured line. `menu` picks the wording of
+/// the all-tabs menu over that of the accessible description.
+fn tab_facts(
+    tab: &DocumentTab,
+    menu: bool,
+    text: &TextOverrides,
+) -> impl Iterator<Item = SharedString> {
     let status = match (tab.pinned, tab.modified) {
+        (true, true) if menu => Some("Pinned · Modified"),
         (true, true) => Some("Pinned, Modified"),
         (true, false) => Some("Pinned"),
         (false, true) => Some("Modified"),
@@ -1535,22 +1611,43 @@ fn tab_description(tab: &DocumentTab, label: &str, text: &TextOverrides) -> Opti
             Msg::TabStatus {
                 pinned: tab.pinned,
                 modified: tab.modified,
-                menu: false,
+                menu,
             },
             english,
         )
     });
+    let labels = [tab.status_icon_label(), tab.line_label()]
+        .into_iter()
+        .flatten()
+        .filter(|label| !label.trim().is_empty())
+        .cloned();
+    status.into_iter().chain(labels)
+}
+
+/// `parts` in one line, or `None` without any.
+fn joined(mut parts: impl Iterator<Item = SharedString>, between: &str) -> Option<SharedString> {
+    let first = parts.next()?;
+    let Some(second) = parts.next() else {
+        return Some(first);
+    };
+    let mut line = first.to_string();
+    for part in std::iter::once(second).chain(parts) {
+        line.push_str(between);
+        line.push_str(&part);
+    }
+    Some(line.into())
+}
+
+/// Computes the accessible description for a tab from its [facts](tab_facts)
+/// (and optional tooltip when it adds information beyond the title).
+fn tab_description(tab: &DocumentTab, label: &str, text: &TextOverrides) -> Option<SharedString> {
     let extra_tip = tab
         .tooltip
         .as_deref()
         .map(str::trim)
-        .filter(|tip| !tip.is_empty() && *tip != label.trim());
-    match (status, extra_tip) {
-        (Some(status), Some(tip)) => Some(format!("{status}. {tip}").into()),
-        (Some(status), None) => Some(status),
-        (None, Some(tip)) => Some(tip.to_owned().into()),
-        (None, None) => None,
-    }
+        .filter(|tip| !tip.is_empty() && *tip != label.trim())
+        .map(|tip| tip.to_owned().into());
+    joined(tab_facts(tab, false, text).chain(extra_tip), ". ")
 }
 
 /// Bounds of a tab's pinned/unpinned group (`start..end` in visual order).
@@ -1652,6 +1749,7 @@ impl RenderOnce for DocumentTabs {
             )
         });
         let strip_id = self.id.clone();
+        let brand_unsaved_marks = self.brand_unsaved_marks;
         let on_select = self.on_select.clone();
         let on_double_click = self.on_double_click.clone();
         let on_close = self.on_close.clone();
@@ -1779,6 +1877,31 @@ impl RenderOnce for DocumentTabs {
                         )
                 });
 
+                let status_icon_el =
+                    tab.status_icon
+                        .as_deref()
+                        .filter(|_| !is_compact)
+                        .map(|(icon, _)| {
+                            let icon_pressed = icon.color_or(palette.icon_pressed);
+                            div()
+                                .id(part::STATUS_ICON)
+                                .test_support()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(TAB_ICON_EDGE)
+                                .child(
+                                    icon.clone()
+                                        .into_svg(icon_slot, tab_icon_color)
+                                        .id("status-glyph")
+                                        .test_support()
+                                        .group_pressed(TAB_GROUP, move |style| {
+                                            style.text_color(icon_pressed)
+                                        }),
+                                )
+                        });
+
                 // Title: body1 (Medium) or caption1 (Small) with ellipsis.
                 // Underline holds semibold width so selecting never shifts
                 // neighbours, matching TabList.
@@ -1845,6 +1968,21 @@ impl RenderOnce for DocumentTabs {
                     }
                 });
 
+                let (unsaved_fg, unsaved_pressed) = if brand_unsaved_marks {
+                    let rest = if is_hovered {
+                        colors.compound_brand_foreground_1_hover
+                    } else {
+                        colors.compound_brand_foreground_1
+                    };
+                    let pressed = colors.compound_brand_foreground_1_pressed;
+                    (
+                        ink_on(tab_bg, rest, tab_fg),
+                        ink_on(palette.bg_pressed, pressed, palette.fg_pressed),
+                    )
+                } else {
+                    (tab_fg, palette.fg_pressed)
+                };
+
                 // Trailing slot (24×24 at Medium, 20×20 at Small): pin glyph
                 // (pinned), unsaved dot -> close button on hover (modified),
                 // or close button (closable).
@@ -1872,7 +2010,6 @@ impl RenderOnce for DocumentTabs {
                     } else if is_modified && !is_hovered {
                         // Unsaved dot at rest (whether selected or unselected);
                         // hovering the tab replaces it with the close button.
-                        let fg_pressed = palette.fg_pressed;
                         div()
                             .id(parts.unsaved.clone())
                             .test_support()
@@ -1883,10 +2020,10 @@ impl RenderOnce for DocumentTabs {
                             .size(metrics.trailing_size)
                             .child(
                                 Icon::new(IconName::Circle12Filled)
-                                    .into_svg(UNSAVED_EDGE, tab_fg)
+                                    .into_svg(UNSAVED_EDGE, unsaved_fg)
                                     .id("unsaved-glyph")
                                     .group_pressed(TAB_GROUP, move |style| {
-                                        style.text_color(fg_pressed)
+                                        style.text_color(unsaved_pressed)
                                     }),
                             )
                             .into_any_element()
@@ -2003,7 +2140,6 @@ impl RenderOnce for DocumentTabs {
                         close_hover.track(close).into_any_element()
                     } else {
                         // Modified but non-closable and hovered: keep the dot.
-                        let fg_pressed = palette.fg_pressed;
                         div()
                             .id(parts.unsaved.clone())
                             .test_support()
@@ -2014,10 +2150,10 @@ impl RenderOnce for DocumentTabs {
                             .size(metrics.trailing_size)
                             .child(
                                 Icon::new(IconName::Circle12Filled)
-                                    .into_svg(UNSAVED_EDGE, tab_fg)
+                                    .into_svg(UNSAVED_EDGE, unsaved_fg)
                                     .id("unsaved-glyph")
                                     .group_pressed(TAB_GROUP, move |style| {
-                                        style.text_color(fg_pressed)
+                                        style.text_color(unsaved_pressed)
                                     }),
                             )
                             .into_any_element()
@@ -2071,6 +2207,45 @@ impl RenderOnce for DocumentTabs {
                         .rounded(theme.radius.circular)
                         .bg(rest_c)
                         .group_pressed(TAB_GROUP, move |style| style.bg(pressed_c))
+                });
+
+                let is_small = metrics.effective_size == FluentSize::Small;
+                // The layout border of a selected Medium Connected tab. What
+                // is placed absolutely is placed inside it.
+                let border = if !is_small && palette.selected_border.is_some() {
+                    crate::focus::snapped_stroke(window, theme.stroke.thin)
+                } else {
+                    px(0.)
+                };
+
+                // Coloured line on the straight part of the top edge. The
+                // focus ring lies there too, and is drawn alone.
+                let color_line = tab.line_color().filter(|_| !focus_visible).map(|color| {
+                    let (rest, pressed) = if theme.appearance.is_high_contrast() {
+                        let brand = colors.compound_brand_stroke;
+                        (
+                            ink_on(tab_bg, brand, tab_fg),
+                            ink_on(palette.bg_pressed, brand, palette.fg_pressed),
+                        )
+                    } else {
+                        (color, color)
+                    };
+                    let inset = if is_connected {
+                        metrics.connected_top_radius
+                    } else {
+                        metrics.indicator_inset
+                    } - border;
+                    div()
+                        .id(part::COLOR_LINE)
+                        .test_support()
+                        .absolute()
+                        .top(-border)
+                        .left(inset)
+                        .right(inset)
+                        .h(theme.stroke.thick)
+                        .rounded(theme.radius.circular)
+                        .bg(rest)
+                        .group_pressed(TAB_GROUP, move |style| style.bg(pressed))
                 });
 
                 // Drag insertion line (2px brand stroke at the drop edge).
@@ -2161,9 +2336,8 @@ impl RenderOnce for DocumentTabs {
                     metrics.underline_pad_end_plain
                 };
 
-                let is_small = metrics.effective_size == FluentSize::Small;
                 // What is left of the tab when its title has no room at all:
-                // the icon, the trailing square and the space around them.
+                // the icons, the trailing square and the space around them.
                 let title_inset = if !is_connected {
                     theme.spacing.horizontal.xxs
                 } else if in_title_bar {
@@ -2171,16 +2345,13 @@ impl RenderOnce for DocumentTabs {
                 } else {
                     px(0.)
                 };
-                let border = if !is_small && palette.selected_border.is_some() {
-                    theme.stroke.thin
-                } else {
-                    px(0.)
-                };
                 let snap = |width| window.pixel_snap(width);
-                let mut narrowest = snap(pad_start)
-                    + snap(pad_end)
-                    + (snap(title_inset) + crate::focus::snapped_stroke(window, border)) * 2.;
+                let mut narrowest =
+                    snap(pad_start) + snap(pad_end) + (snap(title_inset) + border) * 2.;
                 if icon_el.is_some() {
+                    narrowest += snap(TAB_ICON_EDGE) + snap(metrics.tab_gap);
+                }
+                if status_icon_el.is_some() {
                     narrowest += snap(TAB_ICON_EDGE) + snap(metrics.tab_gap);
                 }
                 if has_trailing {
@@ -2213,14 +2384,20 @@ impl RenderOnce for DocumentTabs {
                 };
                 // Small uses an overlay. Medium keeps the layout border for
                 // the tab width and focus ring inset, with bottom padding to
-                // balance the top stroke when centring the row.
-                let selected_border_overlay = is_small
+                // balance the top stroke when centring the row. GPUI paints an
+                // element's own border over its children, so a coloured line
+                // needs the overlay at Medium as well.
+                let border_overlaid = is_small || color_line.is_some();
+                let selected_border_overlay = border_overlaid
                     .then_some(palette.selected_border)
                     .flatten()
                     .map(|border_color| {
                         div()
                             .absolute()
-                            .inset_0()
+                            .top(-border)
+                            .left(-border)
+                            .right(-border)
+                            .bottom_0()
                             .border_t(theme.stroke.thin)
                             .border_l(theme.stroke.thin)
                             .border_r(theme.stroke.thin)
@@ -2268,7 +2445,7 @@ impl RenderOnce for DocumentTabs {
                                 .pb(theme.stroke.thin)
                                 .border_l(theme.stroke.thin)
                                 .border_r(theme.stroke.thin)
-                                .border_color(border_color)
+                                .when(!border_overlaid, |this| this.border_color(border_color))
                         })
                     })
                     // Drive hover fill and foreground directly from `is_hovered`
@@ -2439,11 +2616,13 @@ impl RenderOnce for DocumentTabs {
                     })
                     .children(icon_el)
                     .children(title_el)
+                    .children(status_icon_el)
                     .children(trailing_el)
                     .children(hover_indicator)
                     .children(indicator)
                     .children(insertion)
                     .children(selected_border_overlay)
+                    .children(color_line)
                     .children(focus_ring);
 
                 if let Some(decorate) = &self.tab_interaction {
@@ -2659,21 +2838,8 @@ impl RenderOnce for DocumentTabs {
                 if let Some(icon) = tab.icon.as_deref().cloned() {
                     item = item.icon(icon);
                 }
-                let status = match (tab.pinned, tab.modified) {
-                    (true, true) => Some("Pinned · Modified"),
-                    (true, false) => Some("Pinned"),
-                    (false, true) => Some("Modified"),
-                    (false, false) => None,
-                };
-                if let Some(status) = status {
-                    item = item.sub_text(text.label(
-                        Msg::TabStatus {
-                            pinned: tab.pinned,
-                            modified: tab.modified,
-                            menu: true,
-                        },
-                        status,
-                    ));
+                if let Some(facts) = joined(tab_facts(tab, true, &text), " · ") {
+                    item = item.sub_text(facts);
                 }
                 list = list.entry(item);
             }
