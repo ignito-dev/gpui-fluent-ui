@@ -6,11 +6,15 @@ The examples below use `0.1.0-alpha.1`. Substitute the version you're releasing.
 
 ## 1. Verify the registry dependencies
 
-Confirm the following registry pin in the root `Cargo.toml`.
+Confirm the following registry pins in the root `Cargo.toml`.
 
 ```toml
 gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }
+gpui-base = { version = "=1.0.0", default-features = false }
 ```
+
+GPUI Kit accepts any later 1.x `gpui-base`, so its own pin isn't enough: an
+app has no copy of this workspace's `Cargo.lock`. Move both pins together.
 
 In GPUI Kit 1.0.0, the `gpui-pre` feature selects standalone `gpui` 0.3.0.
 The separate `gpui-pre-macros` 0.3.16 dependency is expected. The Windows
@@ -22,13 +26,13 @@ cargo info gpui-kit@1.0.0 --registry crates-io
 for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
     cargo tree --locked --workspace --all-features --target "$target" --prefix none \
         > "/tmp/gpui-fluent-release-tree-$target.txt"
-    rg '^gpui(-kit|-pre|_renderer_d3d11)? v' "/tmp/gpui-fluent-release-tree-$target.txt" | sort -u
+    rg '^gpui(-kit|-base|-pre|_renderer_d3d11)? v' "/tmp/gpui-fluent-release-tree-$target.txt" | sort -u
     cargo tree --locked --workspace --all-features --target "$target" --duplicates
 done
 ```
 
 Check that `Cargo.lock` contains no Git sources. Each desktop tree should
-resolve one `gpui-kit` 1.0.0 and one `gpui` 0.3.0. Investigate any `gpui-pre`
+resolve one `gpui-kit` 1.0.0, one `gpui-base` 1.0.0 and one `gpui` 0.3.0. Investigate any `gpui-pre`
 runtime or second Windows renderer. The lockfile can also record dependencies
 for mobile targets. Review duplicates of `image`, `jiff` and
 `ashpd` in each target tree.
@@ -180,7 +184,9 @@ Check the six crates.io pages and their `0.1.0-alpha.1` docs.rs builds. In a fre
 consumer, use `gpui-fluent-ui = "=0.1.0-alpha.1"` and run `cargo check` on the facade
 README's first-window example. Check that the consumer also builds with
 `features = ["all-icons"]`, with `features = ["bundled-mono-font"]`, and with
-`default-features = false, features = ["button", "title_bar"]`. Tag the release commit as `v0.1.0-alpha.1` once the
+`default-features = false, features = ["button", "title_bar"]`. Compare the
+versions of `gpui-kit`, `gpui-base` and `gpui` in the consumer's new `Cargo.lock`
+with the workspace's: they must be the same. Tag the release commit as `v0.1.0-alpha.1` once the
 registry packages are confirmed.
 
 For this alpha, [deploy the browser demos](browser-demos.md#deploy-to-github-pages)

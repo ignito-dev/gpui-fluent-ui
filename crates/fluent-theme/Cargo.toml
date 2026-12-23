@@ -27,6 +27,7 @@ bundled-mono-font = ["fluent-assets/bundled-mono-font"]
 
 [dependencies]
 gpui-kit.workspace = true
+gpui-base.workspace = true
 fluent-tokens.workspace = true
 fluent-assets.workspace = true
 

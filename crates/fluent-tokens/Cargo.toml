@@ -15,6 +15,7 @@ include = ["/src/**/*.rs", "/README.md", "/LICENSE", "/LICENSE-FLUENTUI-TOKENS"]
 
 [dependencies]
 gpui-kit.workspace = true
+gpui-base.workspace = true
 
 [lints.cargo]
 redundant_homepage = "allow"

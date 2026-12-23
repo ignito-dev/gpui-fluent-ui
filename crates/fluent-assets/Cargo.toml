@@ -52,6 +52,7 @@ all-icons = ["dep:fluent-icons"]
 
 [dependencies]
 gpui-kit.workspace = true
+gpui-base.workspace = true
 fluent-icons = { workspace = true, optional = true }
 anyhow = "1"
 # Inflates the pre-compressed raw-DEFLATE font and icon blobs. The exact

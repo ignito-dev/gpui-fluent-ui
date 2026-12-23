@@ -134,6 +134,7 @@ charts = ["gpui-kit/component"]
 # GPUI uses web-time in the browser and std::time on native targets.
 web-time = "1.1"
 gpui-kit.workspace = true
+gpui-base.workspace = true
 fluent-tokens.workspace = true
 fluent-theme.workspace = true
 fluent-assets.workspace = true

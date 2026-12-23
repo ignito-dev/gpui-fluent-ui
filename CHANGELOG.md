@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.3-alpha (2026-12-23)
+
+- **Fixes dialogs in new apps.** The library now pins `gpui-base` to `=1.0.0`,
+  as it pins `gpui-kit`. Without that pin, a new app or a `cargo update` since
+  2026-12-21 got `gpui-base` 1.1.0, which earlier versions of this library
+  don't work with. There, Enter in a modal dialog didn't run its default
+  button, a `Dropdown`, `Combobox` or `DatePicker` list, a held-open tooltip or
+  a drawer opened inside a dialog was drawn behind it, and the window buttons
+  couldn't be pressed while a dialog was open. After moving to this version,
+  `cargo tree -i gpui-base` shows 1.0.0. To stay on an earlier version, add
+  `gpui-base = { version = "=1.0.0", default-features = false }` to the app.
+- Nothing else has changed since 0.2.2-alpha.
+
 ## 0.2.2-alpha (2026-12-23)
 
 - In an application made small with `change_control_size`, icons fit their small
