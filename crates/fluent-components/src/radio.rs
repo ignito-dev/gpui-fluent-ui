@@ -401,10 +401,13 @@ impl RenderOnce for Radio {
             .access_key
             .and_then(|key| crate::access_key::shortcut(key, cx));
         let access_key = self.access_key.filter(|_| interactive);
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if !interactive {
+                return crate::access_key::claim(key).into_any_element();
+            }
             let on_change = self.on_change.as_ref().filter(|_| !self.checked);
             let change = crate::access_key::change(on_change, true);
-            crate::access_key::target(key, &focus_handle, true, change)
+            crate::access_key::target(key, &focus_handle, true, change).into_any_element()
         });
         // The circle, the dot and the label take the pointer's colours from
         // one answer.

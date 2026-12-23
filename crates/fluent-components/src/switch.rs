@@ -506,9 +506,12 @@ impl RenderOnce for Switch {
             .access_key
             .and_then(|key| crate::access_key::shortcut(key, cx));
         let access_key = self.access_key.filter(|_| interactive);
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if !interactive {
+                return crate::access_key::claim(key).into_any_element();
+            }
             let change = crate::access_key::change(self.on_change.as_ref(), !self.checked);
-            crate::access_key::target(key, &focus_handle, true, change)
+            crate::access_key::target(key, &focus_handle, true, change).into_any_element()
         });
         // The track and the thumb take the pointer's colours from one
         // answer.

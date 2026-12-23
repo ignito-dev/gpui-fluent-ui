@@ -1252,11 +1252,15 @@ impl RenderOnce for Button {
             .access_key
             .and_then(|key| crate::access_key::shortcut(key, cx));
         let access_key = self.access_key.filter(|_| interactive);
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if !interactive {
+                return crate::access_key::claim(key).into_any_element();
+            }
             #[cfg(feature = "popover")]
             if self.expanded.is_some() && crate::popover::in_trigger(window) {
                 let toggle = crate::expand::toggle_popover(&focus_handle);
-                return crate::access_key::target(key, &focus_handle, true, Some(toggle));
+                return crate::access_key::target(key, &focus_handle, true, Some(toggle))
+                    .into_any_element();
             }
             crate::access_key::target(
                 key,
@@ -1264,6 +1268,7 @@ impl RenderOnce for Button {
                 self.focus_on_press,
                 self.on_click.clone(),
             )
+            .into_any_element()
         });
         // Everything the pointer changes is drawn from this one answer: the
         // fill, the stroke, the label and the glyphs.

@@ -413,6 +413,14 @@ impl BarState {
         })
     }
 
+    /// Whether a menu has the access key `typed`, disabled or not.
+    fn has_access_key(&self, typed: char) -> bool {
+        self.slots.iter().any(|slot| {
+            slot.access_key
+                .is_some_and(|key| crate::access_key::is_key(key.key(), typed))
+        })
+    }
+
     /// The enabled menu one step from `from`, round the ends: forward or
     /// back. Never returns `from` itself.
     fn neighbour(&self, from: usize, forward: bool) -> Option<usize> {
@@ -609,10 +617,20 @@ impl Bar {
                 self.enter(first, false, true, window, cx);
             }
         } else if !crate::access_key::is_answered(window, cx)
-            && let Some(typed) = crate::access_key::typed(keystroke, preference, cx)
+            && let Some(letters) = crate::access_key::asked(keystroke, preference, cx)
         {
-            self.open_by_key(typed, window, cx);
+            for letter in letters.each() {
+                if self.open_by_key(letter, window, cx) || self.has_key(letter, window, cx) {
+                    return;
+                }
+            }
         }
+    }
+
+    /// Whether a menu has the access key `typed` and the window's keys are the
+    /// bar's, on a disabled menu too.
+    fn has_key(&self, typed: char, window: &Window, cx: &App) -> bool {
+        self.state.read(cx).has_access_key(typed) && self.has_window_keys(window, cx)
     }
 
     /// Opens the menu with the access key `typed` from anywhere in the
@@ -676,6 +694,10 @@ impl crate::access_key::Bar for Letters {
     fn open(&self, typed: char, window: &mut Window, cx: &mut App) -> bool {
         self.bar()
             .is_some_and(|bar| bar.open_by_key(typed, window, cx))
+    }
+
+    fn has(&self, typed: char, window: &Window, cx: &App) -> bool {
+        self.bar().is_some_and(|bar| bar.has_key(typed, window, cx))
     }
 }
 
@@ -934,15 +956,10 @@ impl RenderOnce for MenuBar {
                     if state.open.is_some() || state.focused(window).is_none() {
                         return;
                     }
-                    let text = keystroke
-                        .key_char
-                        .clone()
-                        .unwrap_or_else(|| keystroke.key.clone());
-                    let mut chars = text.chars();
-                    let (Some(typed), None) = (chars.next(), chars.next()) else {
-                        return;
-                    };
-                    if let Some(index) = state.by_access_key(typed) {
+                    let letter = crate::access_key::letters(keystroke)
+                        .each()
+                        .find(|letter| state.has_access_key(*letter));
+                    if let Some(index) = letter.and_then(|letter| state.by_access_key(letter)) {
                         cx.stop_propagation();
                         bar.enter(index, true, true, window, cx);
                     }

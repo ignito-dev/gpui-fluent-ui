@@ -75,6 +75,20 @@ Checkbox::new("match-case").label("Match case").access_key(AccessKey::new('c').a
 The place decides only what is underlined. One that does not hold the key's
 letter is ignored, as after a change to the label's text.
 
+Any letter a key types without AltGr can be an access key: `'н'`, `'ö'`, `'ı'`.
+On a keyboard layout with letters of another script, a key first stands for the
+letter it types, everywhere in the window, and only if no control has that for
+the Latin letter in its place. So Alt and н, which is also Y, works a control
+with `'н'` before one with `'y'`, and a caption that stayed in English keeps
+working on a Russian layout. A disabled control keeps its letter: the key does
+nothing then, rather than work another control.
+
+- A letter typed with AltGr or after a dead key, as Polish ą on many layouts,
+  cannot be pressed with Alt. Choose another letter of the label.
+- For Chinese, Japanese and Korean, add a Latin letter to the label in brackets.
+- In Turkish, `'i'` and `'ı'` are different letters, and so are `'İ'` and `'ı'`.
+  `'I'` answers to both keys: write the small letter, `'ı'`, for the key ı alone.
+
 The items of a menu have access keys too, pressed without Alt while the menu
 is open. A menu that the keyboard opened underlines them, and its submenus do
 too. One that the pointer opened does not. On macOS only the menus of a

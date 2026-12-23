@@ -2999,3 +2999,337 @@ fn translated_and_truncated_labels_keep_their_size(cx: &mut TestAppContext) {
         });
     }
 }
+
+// --- layouts of other letters ---------------------------------------------------
+
+/// Presses the key the platform names `name` where the layout types `types`.
+fn type_key(window: &mut Window, name: &str, types: &str, modifiers: Modifiers, cx: &mut App) {
+    type_held(window, name, types, modifiers, false, cx);
+}
+
+fn type_held(
+    window: &mut Window,
+    name: &str,
+    types: &str,
+    modifiers: Modifiers,
+    is_held: bool,
+    cx: &mut App,
+) {
+    let event = KeyDownEvent {
+        keystroke: Keystroke {
+            modifiers,
+            key: name.to_owned(),
+            key_char: Some(types.to_owned()),
+        },
+        is_held,
+        prefer_character_input: false,
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
+    settle(window, cx);
+}
+
+fn let_go(window: &mut Window, name: &str, cx: &mut App) {
+    let event = KeyUpEvent {
+        keystroke: Keystroke {
+            key: name.to_owned(),
+            ..Keystroke::default()
+        },
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
+    settle(window, cx);
+}
+
+const ALT: Modifiers = Modifiers {
+    control: false,
+    alt: true,
+    shift: false,
+    platform: false,
+    function: false,
+};
+
+/// The platforms whose Alt works access keys.
+const PLATFORMS: [OperatingSystem; 2] = [OperatingSystem::Linux, OperatingSystem::Windows];
+
+#[gpui_kit::test]
+fn the_letter_a_key_types_comes_before_the_letter_it_is_named_by(cx: &mut TestAppContext) {
+    // The controls, the key's name, what it types, and the control it works.
+    type Case = (
+        &'static [&'static str],
+        &'static str,
+        &'static str,
+        &'static str,
+    );
+    let cases: &[Case] = &[
+        // Russian.
+        (&["y", "н"], "y", "н", "н"),
+        (&["Н"], "y", "н", "Н"),
+        (&["y"], "y", "н", "y"),
+        (&["f", "а"], "f", "а", "а"),
+        (&["F"], "f", "а", "F"),
+        (&["н"], "f", "а", ""),
+        // German, as Linux and Windows name the key.
+        (&[";", "ö"], ";", "ö", "ö"),
+        (&["Ö"], "ö", "ö", "Ö"),
+        (&[";"], ";", "ö", ""),
+        // Turkish, which has two letters i.
+        (&["ı", "i"], "i", "i", "i"),
+        (&["i", "ı"], "i", "ı", "ı"),
+        (&["i"], "i", "ı", "i"),
+        (&["ı"], "i", "i", ""),
+        (&["İ"], "i", "i", "İ"),
+        (&["I"], "i", "ı", "I"),
+        // Greek, whose Q types a semicolon, as Windows names it.
+        (&["Q"], "q", ";", "Q"),
+        (&["Ω"], "v", "ω", "Ω"),
+        // A key that types another Latin letter is that letter only.
+        (&["q", "a"], "q", "a", "a"),
+        (&["q"], "q", "a", ""),
+    ];
+    for os in PLATFORMS {
+        for &(letters, name, types, expected) in cases {
+            let case = format!("{os:?}: {name} types {types}, among {letters:?}");
+            let (window, log) = mount_page(cx, move |log, _, _| {
+                let control = |id: &'static str| {
+                    let key = id.chars().next().unwrap();
+                    button(log, id, id, key).into_any_element()
+                };
+                letters.iter().copied().map(control).collect()
+            });
+            set_os(cx, os);
+            on(cx, window, |window, cx| {
+                type_key(window, name, types, ALT, cx);
+                match expected {
+                    "" => {
+                        assert_eq!(taken(&log), [""; 0], "{case}");
+                        assert!(is_focused(window, "document"), "{case}");
+                    }
+                    _ => assert_eq!(taken(&log), [expected], "{case}"),
+                }
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_typed_letter_out_of_view_comes_before_the_other_in_view(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Page, |log, _, _| {
+        let mut rows = vec![button(log, "typed", "Найти", 'н').into_any_element()];
+        rows.extend(fillers(0, 15));
+        rows.push(button(log, "named", "Yes", 'y').into_any_element());
+        rows
+    });
+    on(cx, window, |window, cx| {
+        scroll_to_edge(window, cx, Region::Page, "named", px(80.));
+        assert!(is_out_of_view(window, Region::Page, "typed"));
+        type_key(window, "y", "н", ALT, cx);
+    });
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        assert!(is_focused(window, "typed"));
+        assert!(is_in_view(window, Region::Page, "typed"));
+    });
+    assert_eq!(taken(&log), ["typed"]);
+}
+
+#[gpui_kit::test]
+fn a_disabled_control_keeps_its_letter_from_the_other_control_of_the_key(cx: &mut TestAppContext) {
+    const NAME: &str = "Найти";
+    for os in PLATFORMS {
+        for kind in 0..8 {
+            let (window, log) = mount_page(cx, move |log, window, cx| {
+                let choice = window.use_keyed_state("choice", cx, DropdownState::new);
+                let off = match kind {
+                    0 => Button::new("off")
+                        .label(NAME)
+                        .access_key('н')
+                        .disabled(true)
+                        .into_any_element(),
+                    1 => CompoundButton::new("off")
+                        .label(NAME)
+                        .access_key('н')
+                        .disabled(true)
+                        .into_any_element(),
+                    2 => SplitButton::new("off")
+                        .label(NAME)
+                        .access_key('н')
+                        .disabled(true)
+                        .into_any_element(),
+                    3 => Checkbox::new("off")
+                        .label(NAME)
+                        .access_key('н')
+                        .disabled(true)
+                        .into_any_element(),
+                    4 => Radio::new("off")
+                        .label(NAME)
+                        .access_key('н')
+                        .disabled(true)
+                        .into_any_element(),
+                    5 => Switch::new("off")
+                        .label(NAME)
+                        .access_key('н')
+                        .disabled(true)
+                        .into_any_element(),
+                    6 => Field::new("off", NAME)
+                        .access_key('н')
+                        .control(Dropdown::new("in-field", &choice).disabled(true))
+                        .into_any_element(),
+                    _ => MenuBar::new("bar")
+                        .menus([
+                            MenuBarMenu::new("off", NAME)
+                                .access_key('н')
+                                .disabled(true)
+                                .item(MenuItem::new("item", "Item")),
+                            MenuBarMenu::new("on", "Файл").item(MenuItem::new("other", "Item")),
+                        ])
+                        .into_any_element(),
+                };
+                vec![off, button(log, "yes", "Yes", 'y').into_any_element()]
+            });
+            set_os(cx, os);
+            on(cx, window, |window, cx| {
+                hold_alt(window, true, cx);
+                assert_eq!(underlines(window), 1, "{kind}: only Yes is underlined");
+                hold_alt(window, false, cx);
+                key(window, "escape", cx);
+                type_key(window, "y", "н", ALT, cx);
+                assert_eq!(taken(&log), [""; 0], "{kind}");
+                let_go(window, "y", cx);
+                // Its own letter still works it.
+                type_key(window, "y", "y", ALT, cx);
+                assert_eq!(taken(&log), ["yes"], "{kind}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_disabled_control_behind_a_modal_dialog_keeps_nothing(cx: &mut TestAppContext) {
+    let dialog = DialogHandle::new(false);
+    let (window, log) = mount_page(cx, {
+        let dialog = dialog.clone();
+        move |log, _, _| {
+            vec![
+                button(log, "find", "Найти", 'н')
+                    .disabled(true)
+                    .into_any_element(),
+                button(log, "zoom", "Масштаб", 'м').into_any_element(),
+                Dialog::new("dialog", &dialog)
+                    .title("Send")
+                    .action(button(log, "yes", "Yes", 'y'))
+                    .action(button(log, "off", "Масштаб", 'м').disabled(true))
+                    .action(button(log, "view", "View", 'v'))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        type_key(window, "v", "м", ALT, cx);
+        assert_eq!(taken(&log), ["zoom"]);
+        let_go(window, "v", cx);
+        dialog.open(window, cx);
+        settle(window, cx);
+        type_key(window, "y", "н", ALT, cx);
+        assert_eq!(taken(&log), ["yes"]);
+        let_go(window, "y", cx);
+        type_key(window, "v", "м", ALT, cx);
+        assert_eq!(taken(&log), [""; 0]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_menu_bar_answers_the_typed_letter_and_then_the_other(cx: &mut TestAppContext) {
+    let bar = || {
+        MenuBar::new("bar").menus([
+            MenuBarMenu::new("file", "Файл")
+                .access_key('ф')
+                .item(MenuItem::new("new", "New")),
+            MenuBarMenu::new("edit", "Edit")
+                .access_key('e')
+                .item(MenuItem::new("cut", "Cut")),
+        ])
+    };
+    let is_open = |window: &Window, item: &'static str| window.try_find(item).is_some();
+    for os in PLATFORMS {
+        let (window, log) = mount_page(cx, move |log, _, _| {
+            vec![
+                bar().into_any_element(),
+                button(log, "all", "All", 'a').into_any_element(),
+            ]
+        });
+        set_os(cx, os);
+        on(cx, window, |window, cx| {
+            // The bar has what is typed, and the page only the other letter.
+            type_key(window, "a", "ф", ALT, cx);
+            assert!(is_open(window, "new"));
+            key(window, "escape", cx);
+            key(window, "escape", cx);
+            type_key(window, "e", "у", ALT, cx);
+            assert!(is_open(window, "cut"));
+            key(window, "escape", cx);
+            // Focus is on a name, where a letter alone will do.
+            type_key(window, "a", "ф", Modifiers::default(), cx);
+            assert!(is_open(window, "new"));
+            key(window, "escape", cx);
+            type_key(window, "e", "у", Modifiers::default(), cx);
+            assert!(is_open(window, "cut"));
+        });
+        assert_eq!(taken(&log), [""; 0]);
+    }
+}
+
+#[gpui_kit::test]
+fn an_open_menu_takes_what_is_typed_before_the_keys_other_letter(cx: &mut TestAppContext) {
+    let logged = |log: &Log, id: &'static str, text: &'static str| {
+        let log = log.clone();
+        MenuItem::new(id, text).on_click(move |_, _, _| log.borrow_mut().push(id.into()))
+    };
+    for os in PLATFORMS {
+        let (window, log) = mount_page(cx, move |log, _, _| {
+            vec![
+                Menu::new("menu")
+                    .trigger(Button::new("more").label("More").access_key('m'))
+                    .item(logged(log, "yes", "Yes").access_key('y'))
+                    .item(logged(log, "find", "Искать (Н)").access_key('н'))
+                    .item(logged(log, "file", "File").access_key('f'))
+                    .item(logged(log, "auto", "Авто"))
+                    .item(logged(log, "view", "View").access_key('v'))
+                    .into_any_element(),
+            ]
+        });
+        set_os(cx, os);
+        on(cx, window, |window, cx| {
+            let none = Modifiers::default();
+            key(window, "alt-m", cx);
+            type_key(window, "y", "н", none, cx);
+            assert_eq!(taken(&log), ["find"]);
+            key(window, "alt-m", cx);
+            // An item starts with а, so F is not asked for.
+            type_key(window, "f", "а", none, cx);
+            assert_eq!(taken(&log), [""; 0]);
+            key(window, "enter", cx);
+            assert_eq!(taken(&log), ["auto"]);
+            key(window, "alt-m", cx);
+            type_key(window, "v", "м", none, cx);
+            assert_eq!(taken(&log), ["view"]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_held_key_of_another_script_presses_once_and_its_release_reveals(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Page, |log, _, _| {
+        vec![button(log, "auto", "Авто", 'а').into_any_element()]
+    });
+    on(cx, window, |window, cx| {
+        scroll_to_edge(window, cx, Region::Page, "auto", px(8.));
+        type_key(window, "f", "а", ALT, cx);
+        for _ in 0..3 {
+            type_held(window, "f", "а", ALT, true, cx);
+        }
+        assert_eq!(taken(&log), ["auto"]);
+        assert!(!is_in_view(window, Region::Page, "auto"));
+        let_go(window, "f", cx);
+        assert!(is_in_view(window, Region::Page, "auto"));
+    });
+}

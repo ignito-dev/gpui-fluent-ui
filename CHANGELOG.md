@@ -89,6 +89,16 @@
   its label: `access_key(AccessKey::new('c').at(6))` underlines the c of "case" in
   "Match case". Every `access_key` now takes `impl Into<AccessKey>`, so
   `access_key('c')` still compiles.
+- Letters outside ASCII work as access keys, such as `access_key('н')` or
+  `access_key('ö')`. Alt and a key first works the control that has the letter
+  the key types. On a layout of another script, if no control has that, it works
+  the one with the key's Latin letter, such as `access_key('y')`. Before, only
+  the name the platform gives the key counted with Alt, and only what it types in
+  an open menu. Both now ask for the two letters in the same order. İ and i, and I
+  and ı, count as one letter in two cases.
+- **Behaviour change:** a disabled control or menu keeps its access key. Where a
+  key stands for two letters it then does nothing, rather than work the control
+  with the other one.
 
 ## 0.2.3-alpha (2026-12-23)
 

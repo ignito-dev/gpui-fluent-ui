@@ -569,7 +569,10 @@ impl RenderOnce for Field {
         let access_key = self.access_key.filter(|_| !disabled);
         // The box of a control that is a child, whose own focus is not known.
         let mut control_box = None;
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if disabled {
+                return crate::access_key::claim(key).into_any_element();
+            }
             if let Some(control) = &focus_handle {
                 return crate::access_key::target(key, control, true, None).into_any_element();
             }

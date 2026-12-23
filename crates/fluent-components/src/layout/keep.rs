@@ -29,7 +29,7 @@ use gpui_kit::{
     WindowId, div, point, px,
 };
 
-use crate::access_key::{AccessKeys, is_key, single_char};
+use crate::access_key::AccessKeys;
 
 /// The origin during dispatch and the destination while the key is held.
 enum Traversal {
@@ -41,8 +41,12 @@ enum Traversal {
         target: WeakFocusHandle,
         shifted: bool,
     },
-    /// The access key `key` focused `target`, or a tab stop inside it.
-    Reached { target: WeakFocusHandle, key: char },
+    /// An access key, which the platform names `key`, focused `target`, or a
+    /// tab stop inside it.
+    Reached {
+        target: WeakFocusHandle,
+        key: String,
+    },
 }
 
 /// Where the window's access keys say what they focused, for the release of
@@ -51,11 +55,12 @@ enum Traversal {
 pub(crate) struct Reach(Rc<Cell<Option<Traversal>>>);
 
 impl Reach {
-    /// The access key `key` has focused `target`, or a tab stop inside it.
-    pub(crate) fn reached(&self, target: &FocusHandle, key: char) {
+    /// An access key, which the platform names `key`, has focused `target`, or
+    /// a tab stop inside it.
+    pub(crate) fn reached(&self, target: &FocusHandle, key: &str) {
         self.0.set(Some(Traversal::Reached {
             target: target.downgrade(),
-            key,
+            key: key.to_owned(),
         }));
     }
 
@@ -111,7 +116,7 @@ impl TabFocus {
             let pending = pressed.take();
             // The letter of an access key repeats while it is held.
             if let Some(Traversal::Reached { key: held, .. }) = &pending
-                && single_char(&key.key).is_some_and(|typed| is_key(*held, typed))
+                && *held == key.key
             {
                 return pressed.set(pending);
             }

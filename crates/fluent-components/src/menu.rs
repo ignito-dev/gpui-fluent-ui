@@ -2337,12 +2337,16 @@ fn step(
 }
 
 /// Moves the active row to the next item after the active one whose text starts
-/// with `typed`, whatever its case.
-fn jump(host: &Host, level: usize, slots: &[Slot], typed: char, window: &mut Window, cx: &mut App) {
+/// with `typed`, whatever its case. Returns whether there is one.
+fn jump(
+    host: &Host,
+    level: usize,
+    slots: &[Slot],
+    typed: char,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     let count = slots.len();
-    if count == 0 {
-        return;
-    }
     let from = active_index(host, level, slots, cx).map_or(0, |at| at + 1);
     let starts = |slot: &Slot| {
         slot.label
@@ -2350,12 +2354,13 @@ fn jump(host: &Host, level: usize, slots: &[Slot], typed: char, window: &mut Win
             .next()
             .is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()))
     };
-    if let Some(found) = (0..count)
+    let found = (0..count)
         .map(|offset| (from + offset) % count)
-        .find(|at| starts(&slots[*at]))
-    {
+        .find(|at| starts(&slots[*at]));
+    if let Some(found) = found {
         host.set_active(level, slots[found].id.clone(), window, cx);
     }
+    found.is_some()
 }
 
 /// Answers a typed character that is the access key of an item in `slots`:
@@ -3064,23 +3069,21 @@ fn list_keys<E: StatefulInteractiveElement>(
                 if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
                     return;
                 }
-                let text = keystroke
-                    .key_char
-                    .clone()
-                    .unwrap_or_else(|| keystroke.key.clone());
-                let mut typed = text.chars();
-                let (Some(typed), None) = (typed.next(), typed.next()) else {
+                let mut letters = crate::access_key::letters(keystroke).each();
+                let Some(typed) = letters.next() else {
                     return;
                 };
-                if typed.is_whitespace() || typed.is_control() {
-                    return;
-                }
                 // The key is this list's, whether or not an item matches: a
                 // submenu's typing must not move focus in its parent.
                 cx.stop_propagation();
                 host.navigate(level, cx);
-                if !access_key(&host, level, &slots, typed, window, cx) {
-                    jump(&host, level, &slots, typed, window, cx);
+                // An item that starts with what is typed comes before the
+                // access key of the key's other letter.
+                if !access_key(&host, level, &slots, typed, window, cx)
+                    && !jump(&host, level, &slots, typed, window, cx)
+                    && let Some(key) = letters.next()
+                {
+                    access_key(&host, level, &slots, key, window, cx);
                 }
             }
         })
