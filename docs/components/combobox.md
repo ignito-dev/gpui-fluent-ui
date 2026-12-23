@@ -68,8 +68,8 @@ option is chosen, and Escape puts the selection's text back.
 | Select | `on_select(impl Fn(&SharedString, &mut Window, &mut App) + 'static)` | The value of the chosen option. Not called in a multiselect combobox, nor when the selection is cleared. With both set, `on_change` is called first |
 | Multiselect | `multiselect(bool)` | Several options can be chosen, each with a checkbox. The field is then only for typing a query, and the list stays open as options are chosen |
 | Clearable | `clearable(bool)` | A button that clears the selection, in the chevron's place while something is chosen |
-| Size | `small()`, `medium()`, `large()` (`Sizable`) | 24px, 32px (default) and 40px tall. Single-line options are 24px in a small field and 32px otherwise |
-| Option size | `with_listbox_size(FluentSize)` | Overrides the field tier for options and group labels. Use `Medium` to keep Fluent UI React’s 32px rows in a compact field |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | 24px, 32px (default) and 40px tall. Single-line options are 24px in a small field and 32px otherwise, 2px apart. The 24px ones touch in a [compact application](README.md#compact-controls) |
+| Option size | `with_listbox_size(FluentSize)` | Overrides the field tier for options and group labels. Use `Medium` to keep Fluent UI React’s 32px rows, and the 2px between them, in a compact field |
 | Appearance | `with_appearance(InputAppearance)` | `Outline` (default), `Underline`, `FilledDarker`, `FilledLighter`, as an `Input`'s. `FilledLighter` has Background 1's fill (`neutral_background_1`) and is for a surface that is not: Fluent shows it on Background 3 (`neutral_background_3`), and `FilledDarker` on Background 1 |
 | Placeholder | `placeholder(impl Into<SharedString>)` | What the empty field shows |
 | Width | `with_min_width(Pixels)` | 250px unless set, Fluent's minimum for a field. A width set through `Styled` cannot go below it |

@@ -54,15 +54,37 @@
 - **Behaviour change:** Enter and Space on a focused document tab call
   `on_select` once, when the key is let go. They called it when the key went
   down, again when it was let go, and for each repeat of a held key.
-- Add three options to document tabs, all off by default.
-  `DocumentTab::color_line` draws a 2px line in a colour of your choice along the
-  top of a tab. `DocumentTab::status_icon` shows an icon after the title. Both
-  take a label for screen readers and the all-tabs menu.
-  `DocumentTabs::brand_unsaved_marks` draws the unsaved dots in the brand colour.
-  See [Marking tabs](docs/components/documenttabs.md#marking-tabs).
+- **Behaviour change:** the unsaved dots of document tabs in the Connected
+  appearance have the brand colour. They had the text colour of their tab, which
+  `DocumentTabs::brand_unsaved_marks(false)` gives them again.
+- **Behaviour change:** document tabs in the Underline appearance, and with them
+  the tabs of a dock, no longer show a dot for unsaved changes. They look as they
+  do without changes, and keep their close button. Screen readers and the all-tabs
+  menu still say "Modified". `DocumentTab::status_icon`, and
+  `DockPanel::status_icon` in a dock, can show the changes on a tab. See
+  [Unsaved changes on Underline
+  tabs](docs/components/documenttabs.md#unsaved-changes-on-underline-tabs).
+- Add `DocumentTab::status_icon`, which shows an icon after the title of a
+  document tab, with a label for screen readers and the all-tabs menu. See
+  [Marking tabs](docs/components/documenttabs.md#marking-tabs).
+- Add `DockPanel::status_icon`, which does the same for the tab of a docked
+  panel. Panels that don't implement it look as they did. See [Status
+  icons](docs/components/dock.md#status-icons).
+- **Behaviour change:** small menus have no gap between their rows in a compact
+  application, one that called `change_control_size(FluentSize::Small, cx)`. They
+  have a row every 24px, where it was every 26px. Medium menus, and small ones in
+  any other application, keep the 2px.
 - Add `MenuList::with_row_gap`, which sets the gap between the rows of a menu and
-  its submenus. With zero, a small menu has a row every 24px. The default is
-  still 2px. See [Menu](docs/components/menu.md#sizes).
+  its submenus. `with_row_gap(px(2.))` gives a compact application the gap it
+  had. See [Menu](docs/components/menu.md#sizes).
+- **Behaviour change:** the small lists of `Dropdown`, `Combobox`, `Select`,
+  `AutoSuggestBox`, `TagPicker` and `FontPicker` have no gap between their rows in
+  a compact application either. Lists with 32px rows, and small ones in any other
+  application, keep the 2px. `with_listbox_size(FluentSize::Medium)` keeps 32px
+  rows, with their gap, in the list of a compact `Dropdown` or `Combobox`.
+- Fix the open lists of `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox` and
+  `TagPicker` losing sight of the option the keyboard is on when the application
+  changes its density or text size.
 
 ## 0.2.3-alpha (2026-12-23)
 

@@ -35,7 +35,7 @@ Menu's own cases. What is new is where it opens, after WinUI's
 | surface shadow | | Menu's: `shadow16` | |
 | surface width | | Menu's (Fluent has no token) | 138 to 300, or up to the list's `with_max_width` (lowering the 138 minimum when smaller) |
 | item height | | Menu's (Fluent has no token) | at least 32 |
-| gap between items | | Menu's: `spacingVerticalXXS` | 2 |
+| gap between items | | Menu's: `spacingHorizontalXXS`, or none in a small menu of a compact application | 2; 0 |
 | item | rest, hover, pressed, focus, disabled | Menu's item | |
 | surface corner, opened by the pointer | | the top-start corner is the press point | 0 from the press |
 | surface corner, opened by the keyboard | | the top-start corner is the target's bottom-start corner | 0 from the corner |

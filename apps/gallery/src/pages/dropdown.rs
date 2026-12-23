@@ -7,7 +7,8 @@
 use std::collections::HashMap;
 
 use gpui_fluent_ui::component::{
-    Dropdown, DropdownState, InputAppearance, ListboxGroup, ListboxOption, Sizable as _,
+    Dropdown, DropdownState, FluentSize, InputAppearance, ListboxGroup, ListboxOption,
+    Sizable as _, change_control_size,
 };
 use gpui_fluent_ui::theme::ActiveFluentTheme as _;
 use gpui_fluent_ui::{
@@ -149,6 +150,10 @@ pub enum Mode {
     /// Two groups and then an option: the list whose groups are not its
     /// last entry, and so end in a line.
     Grouped,
+    /// A multiselect list of a compact application, whose rows touch. The
+    /// reference has one density, so it is a case of the Dropdown page alone.
+    /// The density is the application's: whoever builds the specimen sets it.
+    Compact,
 }
 
 impl Mode {
@@ -170,16 +175,17 @@ impl Mode {
             Self::Small => "open-small",
             Self::Large => "open-large",
             Self::Grouped => "open-grouped",
+            Self::Compact => "open-compact",
         }
     }
 
     pub fn multiselect(self) -> bool {
-        self == Self::Multiselect
+        matches!(self, Self::Multiselect | Self::Compact)
     }
 
     pub fn size(self) -> Size {
         match self {
-            Self::Small => Size::SMALL,
+            Self::Small | Self::Compact => Size::SMALL,
             Self::Large => Size::LARGE,
             Self::Single | Self::Multiselect | Self::Grouped => Size::MEDIUM,
         }
@@ -189,6 +195,7 @@ impl Mode {
     pub fn parts(self) -> Vec<ListPart> {
         match self {
             Self::Grouped => vec![ListPart::Listbox, ListPart::Group],
+            Self::Compact => vec![ListPart::Listbox],
             _ => ListPart::all().collect(),
         }
     }
@@ -338,6 +345,15 @@ pub fn open_specs() -> impl Iterator<Item = Open> {
     })
 }
 
+/// The list of a compact application.
+pub fn compact_case() -> Case {
+    let spec = Open {
+        mode: Mode::Compact,
+        part: ListPart::Listbox,
+    };
+    spec.case(PAGE.slug).picture_only()
+}
+
 /// Why a part of an open list has no isolated render.
 pub const REGION: &str = "A part of the open list, which is laid out in the window's \
      popup layer. <control>/open-<mode>/listbox/open renders the whole list; the reference \
@@ -429,6 +445,7 @@ fn cases() -> Vec<Case> {
         .map(|spec| spec.case(PAGE.slug))
         .chain(std::iter::once(TRUNCATED_SPEC.case(PAGE.slug)))
         .chain(open_specs().map(|spec| spec.case(PAGE.slug)))
+        .chain(std::iter::once(compact_case()))
         .collect()
 }
 
@@ -466,6 +483,9 @@ impl Shown {
                 focused: false,
             });
         }
+        if compact_case() == *case {
+            return Some(Self::Open(Mode::Compact));
+        }
         open_specs()
             .find(|spec| spec.case(slug) == *case)
             .map(|spec| Self::Open(spec.mode))
@@ -483,6 +503,9 @@ fn isolate(case: &Case, window: &mut Window, cx: &mut App) -> Option<Isolation> 
         },
         shown => shown,
     };
+    if shown == Shown::Open(Mode::Compact) {
+        change_control_size(FluentSize::Small, cx);
+    }
     let frame = match shown {
         Shown::Open(_) => Frame::Viewport(OPEN_VIEWPORT),
         _ => Frame::Fit,
@@ -621,7 +644,7 @@ impl DropdownPage {
         let selected = self.selected.get(&key).cloned().unwrap_or_default();
         // The reference's multiselect trigger shows two of its four.
         let value = match mode {
-            Mode::Multiselect => "Selected, Selected",
+            Mode::Multiselect | Mode::Compact => "Selected, Selected",
             Mode::Grouped => "First one",
             _ => "Selected",
         };
@@ -636,13 +659,17 @@ impl DropdownPage {
             let (options, group) = list_options();
             dropdown.options(options).group(group)
         };
+        let rows = match mode {
+            Mode::Compact => FluentSize::Small,
+            // React's reference specimens use 32px options at every field size.
+            _ => Size::MEDIUM.tier,
+        };
         dropdown
             .display_text(value)
             .selected_values(selected)
             .multiselect(mode.multiselect())
             .with_size(mode.size().tier)
-            // React's reference specimens use 32px options at every field size.
-            .with_listbox_size(Size::MEDIUM.tier)
+            .with_listbox_size(rows)
             .accessibility_label("Dropdown")
             .on_change(Self::on_change(key, cx))
             .into_any_element()
