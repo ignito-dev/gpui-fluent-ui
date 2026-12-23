@@ -249,10 +249,10 @@ children) is treated as app content over its whole bounds and stays blocked.
 The scrim covers the whole window. On the first frame it can take a press
 on the chrome before the bar draws the chrome over it. Close a visible
 dialog before hiding or removing its view. Otherwise a press on a drawer
-can reach a control behind it for one frame. A modal dialog drawn inside another overlay
-(another dialog's content, a `Drawer`, a `Popover`) covers the chrome too,
-until it closes: see [TitleBar](title_bar.md) for this and the other limits
-of what stays in reach. One limit is on the scrim itself: content the
+can reach a control behind it for one frame. The chrome works under a modal
+dialog drawn inside another overlay (another dialog's content, a `Drawer`, a
+`Popover`) as well: see [TitleBar](title_bar.md) for this and the limits of what
+stays in reach. One limit is on the scrim itself: content the
 application draws through two or more nested GPUI `deferred` wrappers, other
 than one of this library's own popups, can receive pointer input under a modal
 dialog until

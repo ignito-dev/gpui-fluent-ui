@@ -15,6 +15,9 @@
   before: 1010, and 1000 more for each one opened from another. What an app
   draws over dialogs itself, with GPUI's `deferred` and a priority under that, is
   now under them.
+- The window buttons, the free space of a `TitleBar` and the resize edges work
+  while a modal dialog inside another dialog, a `Drawer` or a `Popover` is open.
+  A press on them closed the inner dialog.
 - The caret in Arabic and Hebrew text is where the next letter goes: at the
   right of the first letter and the left of the last. A click and the ends of a
   selection follow.

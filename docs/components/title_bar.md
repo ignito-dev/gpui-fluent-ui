@@ -87,22 +87,26 @@ a visible dialog before hiding or removing its view. If its handle stays
 open, a press on a drawer on the first frame without the scrim can reach
 the bar or an application control behind the drawer.
 
-Three things follow from how GPUI 0.3.0 draws:
+This holds for a modal dialog inside another overlay as well: in another
+dialog's content, in an overlay `Drawer` or in a `Popover`. The chrome is then
+drawn over that overlay too. Once the dialog closes, any part of the bar the
+overlay covers belongs to the overlay again. An overlay `Drawer` opened from a
+modal dialog takes the presses on the part of the bar it covers, though window
+buttons there can still be seen: lay it out `within` `TitleBar::content_bounds`
+to keep them working.
 
-- A modal dialog drawn inside another overlay—in another dialog's content, in
-  an overlay `Drawer` or in a `Popover`—covers the chrome as well. Once it
-  closes, any part of the bar still covered by the host belongs to that
-  host. GPUI paints deferred draws in priority order, but puts the hitboxes
-  of nested deferred draws above those of everything deferred once, whatever
-  the priorities
+Two things follow from how GPUI 0.3.0 draws:
+
+- GPUI paints deferred draws in priority order, but puts the hitboxes of nested
+  deferred draws above those of everything deferred once, whatever the
+  priorities
   ([zed-industries/gpui#410](https://github.com/zed-industries/gpui/issues/410)).
-- For the same reason, content the application draws through two or more
-  nested `deferred` wrappers inside a direct child, other than one of this
-  library's own popups, can receive pointer input under a modal dialog:
-  presses, the wheel, hover and drags, a tab strip's selection and reordering
-  among them. Content drawn directly or through one `deferred` wrapper is
-  inert. Until the GPUI fault is fixed, do not nest `deferred` wrappers round
-  controls in the bar.
+  Content the application draws through two or more nested `deferred` wrappers
+  inside a direct child, other than one of this library's own popups, can
+  therefore receive pointer input under a modal dialog: presses, the wheel,
+  hover and drags, a tab strip's selection and reordering among them. Content
+  drawn directly or through one `deferred` wrapper is inert. Until the GPUI
+  fault is fixed, do not nest `deferred` wrappers round controls in the bar.
 - On Windows, do not put the title bar, or a tab strip that is in the title
   bar, inside a cached view (`Entity::cached`). GPUI does not replay
   window-control areas when it draws a view from its cache, so the caption

@@ -1047,7 +1047,7 @@ mod tests {
     // A popover defers its content, so the dialog inside it registers its
     // scrim in a later prepaint round than the lifted caption control.
     #[gpui_kit::test]
-    fn a_dialog_in_a_popover_covers_the_close_control_until_dismissed(cx: &mut TestAppContext) {
+    fn a_dialog_in_a_popover_covers_the_page_and_not_the_close_control(cx: &mut TestAppContext) {
         use crate::{Button, Dialog, DialogHandle, Popover};
 
         struct Caption {
@@ -1104,28 +1104,32 @@ mod tests {
             gpui_kit::base::Root::new(view, window, cx)
         });
         let close = point(CONTROL_WIDTH / 2., TITLE_BAR_HEIGHT / 2.);
-        for on_caption in [true, false] {
+        for _ in 0..3 {
             cx.run_until_parked();
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.render_frame(cx);
-                assert!(window.try_find(crate::dialog::part::BACKDROP).is_some());
-                let position = if on_caption {
-                    close
-                } else {
-                    window.try_find("save").unwrap().bounds().center()
-                };
-                window.pointer_move(position, None, cx);
-                assert!(!crate::chrome::is_window_chrome(position, window));
-                window.pointer_down(position, MouseButton::Left, cx);
-                assert!(!dialog.is_open(), "the scrim must take the press");
-                window.pointer_up(position, MouseButton::Left, cx);
-                assert_eq!((closes.get(), actions.get()), (0, 0));
-                if on_caption {
-                    dialog.open(window, cx);
-                }
-            })
-            .unwrap();
+            cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+                .unwrap();
         }
+        cx.run_until_parked();
+        // Windows handles the click through its native caption area.
+        let click = usize::from(!cfg!(target_os = "windows"));
+        cx.update_window(handle.into(), |_, window, cx| {
+            assert!(window.try_find(crate::dialog::part::BACKDROP).is_some());
+            window.pointer_move(close, None, cx);
+            assert!(crate::chrome::is_window_chrome(close, window));
+            window.pointer_down(close, MouseButton::Left, cx);
+            window.pointer_up(close, MouseButton::Left, cx);
+            assert!(dialog.is_open(), "the press is the button's");
+            assert_eq!((closes.get(), actions.get()), (click, 0));
+
+            let save = window.try_find("save").unwrap().bounds().center();
+            window.pointer_move(save, None, cx);
+            assert!(!crate::chrome::is_window_chrome(save, window));
+            window.pointer_down(save, MouseButton::Left, cx);
+            window.pointer_up(save, MouseButton::Left, cx);
+            assert!(!dialog.is_open(), "the scrim must take the press");
+            assert_eq!((closes.get(), actions.get()), (click, 0));
+        })
+        .unwrap();
         cx.run_until_parked();
         cx.update_window(handle.into(), |_, window, cx| {
             window.pointer_move(close, None, cx);
@@ -1134,11 +1138,7 @@ mod tests {
             assert!(crate::chrome::is_window_chrome(close, window));
             window.pointer_down(close, MouseButton::Left, cx);
             window.pointer_up(close, MouseButton::Left, cx);
-            // Windows handles the click through its native caption area.
-            if !cfg!(target_os = "windows") {
-                assert_eq!(closes.get(), 1);
-            }
-            assert_eq!(actions.get(), 0);
+            assert_eq!((closes.get(), actions.get()), (2 * click, 0));
         })
         .unwrap();
     }
@@ -1266,6 +1266,104 @@ mod tests {
                     assert!(w.try_find("cmd").is_none());
                     assert!(dialog.is_open());
                     assert_eq!(closes.get(), usize::from(!native));
+                })
+                .unwrap();
+            }
+        }
+    }
+
+    // Windows asks which control area is under the pointer: the first one
+    // whose hitbox nothing blocks. The scrim of a dialog inside another
+    // overlay is made after the caption's hitboxes, and must not block them.
+    #[cfg(feature = "drawer")]
+    #[gpui_kit::test]
+    fn caption_areas_are_over_the_scrim_of_a_dialog_in_another_overlay(cx: &mut TestAppContext) {
+        #[derive(Clone, Copy, Debug)]
+        enum Host {
+            Modal,
+            TwoModals,
+            Drawer,
+            Popover,
+        }
+        struct Caption {
+            host: Host,
+            area: WindowControlArea,
+            dialogs: [crate::DialogHandle; 3],
+        }
+        impl Render for Caption {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let ids = ["dialog-0", "dialog-1", "dialog-2"];
+                let dialog =
+                    |ix: usize| crate::Dialog::new(ids[ix], &self.dialogs[ix]).title("Title");
+                let caption = div()
+                    .relative()
+                    .w(CONTROL_WIDTH)
+                    .h(TITLE_BAR_HEIGHT)
+                    .window_control_area(self.area)
+                    .occlude()
+                    .child(crate::chrome::mark());
+                let over = match self.host {
+                    Host::Modal => dialog(0).child(dialog(1)).into_any_element(),
+                    Host::TwoModals => dialog(0)
+                        .child(dialog(1).child(dialog(2)))
+                        .into_any_element(),
+                    Host::Drawer => crate::Drawer::new("host")
+                        .overlay()
+                        .open(true)
+                        .child(dialog(0))
+                        .into_any_element(),
+                    Host::Popover => crate::Popover::new("host")
+                        .open(true)
+                        .trigger(crate::Button::new("open").label("Details"))
+                        .child(dialog(0))
+                        .into_any_element(),
+                };
+                div()
+                    .size_full()
+                    .child(crate::chrome::lift(caption, window, cx))
+                    .child(over)
+            }
+        }
+
+        cx.update(crate::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        for host in [Host::Modal, Host::TwoModals, Host::Drawer, Host::Popover] {
+            for area in [
+                WindowControlArea::Min,
+                WindowControlArea::Max,
+                WindowControlArea::Close,
+                WindowControlArea::Drag,
+            ] {
+                let dialogs: [_; 3] = std::array::from_fn(|_| crate::DialogHandle::new(true));
+                let handle = cx.open_window(size(px(960.), px(640.)), {
+                    let dialogs = dialogs.clone();
+                    move |window, cx| {
+                        let view = cx.new(|_| Caption {
+                            host,
+                            area,
+                            dialogs,
+                        });
+                        gpui_kit::base::Root::new(view, window, cx)
+                    }
+                });
+                for _ in 0..4 {
+                    cx.run_until_parked();
+                    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+                        .unwrap();
+                }
+                cx.run_until_parked();
+                cx.update_window(handle.into(), |_, window, cx| {
+                    let position = point(CONTROL_WIDTH / 2., TITLE_BAR_HEIGHT / 2.);
+                    window.pointer_move(position, None, cx);
+                    assert!(
+                        crate::chrome::is_window_chrome(position, window),
+                        "{host:?}: the scrim covers {area:?}"
+                    );
+                    click_caption(window, cx, true);
+                    assert!(
+                        dialogs.iter().all(|dialog| dialog.is_open()),
+                        "{host:?}: a click on {area:?} closed a dialog"
+                    );
                 })
                 .unwrap();
             }

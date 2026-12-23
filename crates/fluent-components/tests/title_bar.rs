@@ -2527,3 +2527,174 @@ fn an_applications_own_bar_height_stands(cx: &mut TestAppContext) {
         assert_eq!(TitleBar::content_bounds(window).top(), px(28.));
     });
 }
+
+/// What a modal dialog is opened from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DialogHost {
+    Page,
+    Modal,
+    TwoModals,
+    Drawer,
+    Popover,
+}
+
+// The window's buttons and the free space of the bar are the window's while
+// any modal dialog is open. GPUI 0.3.0 puts the hitboxes of a dialog that is
+// inside another overlay over those of everything deferred once, so its scrim
+// took the presses on buttons that were drawn over it, and closed it.
+#[gpui_kit::test]
+fn the_bar_works_while_a_modal_dialog_in_another_overlay_is_open(cx: &mut TestAppContext) {
+    use fluent_components::{Dialog, Drawer, Popover};
+    use gpui_kit::base::DialogHandle;
+    use gpui_kit::{Render, StyleRefinement};
+
+    struct Dialogs(DialogHost, [DialogHandle; 3], Rc<Cell<usize>>);
+    impl Render for Dialogs {
+        fn render(
+            &mut self,
+            _: &mut Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            self.2.set(self.2.get() + 1);
+            let ids = ["dialog-0", "dialog-1", "dialog-2"];
+            let dialog = |ix: usize| Dialog::new(ids[ix], &self.1[ix]).title("Review");
+            match self.0 {
+                DialogHost::Page => dialog(0).into_any_element(),
+                DialogHost::Modal => dialog(0).child(dialog(1)).into_any_element(),
+                DialogHost::TwoModals => dialog(0)
+                    .child(dialog(1).child(dialog(2)))
+                    .into_any_element(),
+                DialogHost::Drawer => Drawer::new("host")
+                    .overlay()
+                    .open(true)
+                    .child(dialog(0))
+                    .into_any_element(),
+                DialogHost::Popover => Popover::new("host")
+                    .open(true)
+                    .trigger(Button::new("open").label("Details"))
+                    .child(dialog(0))
+                    .into_any_element(),
+            }
+        }
+    }
+
+    for host in [
+        DialogHost::Page,
+        DialogHost::Modal,
+        DialogHost::TwoModals,
+        DialogHost::Drawer,
+        DialogHost::Popover,
+    ] {
+        for cached in [false, true] {
+            let case = format!("{host:?}, cached {cached}");
+            let cx = &mut cx.new_app();
+            cx.update(|cx| cx.set_reduce_motion(true));
+            let dialogs: [_; 3] = std::array::from_fn(|_| DialogHandle::new(true));
+            let renders = Rc::new(Cell::new(0));
+            let closes = Rc::new(Cell::new(0));
+            let view = cx.new(|_| Dialogs(host, dialogs.clone(), renders.clone()));
+            let window = mount(cx, VIEWPORT, {
+                let closes = closes.clone();
+                move |_, _| {
+                    let closes = closes.clone();
+                    let page = if cached {
+                        div()
+                            .size(px(300.))
+                            .child(
+                                view.clone()
+                                    .cached(StyleRefinement::default().size(px(300.))),
+                            )
+                            .into_any_element()
+                    } else {
+                        view.clone().into_any_element()
+                    };
+                    vec![
+                        TitleBar::new()
+                            .title("Fluent")
+                            .w_full()
+                            .on_close_window(move |_, _, _| closes.set(closes.get() + 1))
+                            .into_any_element(),
+                        page,
+                    ]
+                }
+            });
+            on(cx, window, |window, _| window.activate_window());
+            draw_frames(cx, window, 6);
+            let drawn = renders.get();
+            draw_frames(cx, window, 2);
+            assert_eq!(renders.get() == drawn, cached, "{case}: drawn from a cache");
+            let open = |case: &str| {
+                assert!(
+                    dialogs.iter().all(|dialog| dialog.is_open()),
+                    "{case}: the press closed a dialog"
+                );
+            };
+
+            for from_end in (0..3).rev() {
+                let position = control_center(from_end);
+                if cfg!(target_os = "macos") {
+                    // The system draws the buttons.
+                    break;
+                }
+                on(cx, window, |window, cx| move_to(window, position, cx));
+                draw_frames(cx, window, 2);
+                on(cx, window, |window, cx| {
+                    let colors = &cx.fluent().colors;
+                    let hover = if from_end == 0 {
+                        colors.status_danger_background_3
+                    } else {
+                        colors.subtle_background_hover
+                    };
+                    assert!(
+                        painted_with(window, control_bounds(from_end), hover),
+                        "{case}: button {from_end} does not see the pointer"
+                    );
+                    // A press on a button is the system's on Windows, and
+                    // goes on; elsewhere it is the button's.
+                    let goes_on = down_goes_on(window, position, cx);
+                    assert_eq!(goes_on, cfg!(target_os = "windows"), "{case}");
+                    open(&format!("{case}, button {from_end}"));
+                    // The test platform cannot minimise or maximise, and
+                    // panics when it is asked to: only Close is let go of
+                    // over the button.
+                    let release = if from_end == 0 {
+                        position
+                    } else {
+                        point(VIEWPORT.width / 2., VIEWPORT.height / 2.)
+                    };
+                    move_to(window, release, cx);
+                    window.pointer_up(release, MouseButton::Left, cx);
+                });
+                draw_frames(cx, window, 2);
+                open(&format!("{case}, button {from_end}"));
+            }
+            assert_eq!(
+                closes.get(),
+                usize::from(cfg!(not(any(target_os = "macos", target_os = "windows")))),
+                "{case}: a click on Close"
+            );
+
+            // The free space is the system's to drag by: the press goes on,
+            // and the move that follows asks for the window to be moved. The
+            // test platform cannot, and panics.
+            on(cx, window, |window, cx| {
+                let position = bar_bounds().center();
+                move_to(window, position, cx);
+                assert!(down_goes_on(window, position, cx), "{case}: the free space");
+                open(&format!("{case}, free space"));
+                let moved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    window.dispatch_event(
+                        gpui_kit::MouseMoveEvent {
+                            position: position + point(px(12.), px(6.)),
+                            pressed_button: Some(MouseButton::Left),
+                            modifiers: window.modifiers(),
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                }));
+                assert!(moved.is_err(), "{case}: a drag does not move the window");
+            });
+        }
+    }
+}

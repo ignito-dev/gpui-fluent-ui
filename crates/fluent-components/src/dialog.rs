@@ -871,6 +871,13 @@ struct OpenDialogEntry {
     /// skips) so a visible or newly shown modal blocks lower deferred layers
     /// on the same frame before `paint` runs.
     prepainted_this_frame: bool,
+    /// Whether a modal dialog's scrim has been prepainted in this frame. One
+    /// in a cached view is not.
+    scrim_prepainted: bool,
+    /// The round of deferred draws by which the scrim was prepainted, as the
+    /// window's chrome found it: see [`scrims_come_after`]. It holds for as
+    /// long as the dialog is drawn from a cached view.
+    scrim_round: Option<usize>,
     /// Where the dialog is in the element tree, as of its last render: the
     /// ids of the elements it is inside, then its own. A popup surface that
     /// is among them hosts the dialog, and is not under it.
@@ -1128,6 +1135,31 @@ pub(crate) fn chrome_priority(window: &Window, cx: &App) -> Option<usize> {
         .map(|entry| entry.priority)
         .max()?;
     Some(layer::chrome(highest))
+}
+
+/// Whether the scrim of a modal [`Dialog`] in `window`'s frame is prepainted
+/// after what asks this in the `round`th round of deferred draws. A dialog
+/// drawn from a cached view does not say so itself, and is where the chrome
+/// found it when it was last drawn in full.
+pub(crate) fn scrims_come_after(round: usize, window: &Window, cx: &App) -> bool {
+    let Some(stack) = cx
+        .try_global::<OpenDialogStacks>()
+        .and_then(|stacks| stacks.windows.get(&window.window_handle().window_id()))
+    else {
+        return false;
+    };
+    let mut later = false;
+    for entry in &mut stack.borrow_mut().open {
+        if !entry.is_blocking_modal() {
+            continue;
+        }
+        if entry.scrim_prepainted {
+            entry.scrim_round.get_or_insert(round);
+        } else {
+            later |= entry.scrim_round.is_none_or(|last| round < last);
+        }
+    }
+    later
 }
 
 /// Returns whether `handle` is allowed to hold focus under the window's active
@@ -1492,6 +1524,7 @@ fn reconcile_modal_layers(window: &mut Window, in_draw: bool, cx: &mut App) {
         let current = stack_ref.topmost_painted_modal_priority();
         for entry in &mut stack_ref.open {
             entry.prepainted_this_frame = false;
+            entry.scrim_prepainted = false;
         }
         let changed = current != stack_ref.last_blocking_modal_priority;
         stack_ref.last_blocking_modal_priority = current;
@@ -1594,6 +1627,7 @@ pub(crate) fn prepare_window(window: &mut Window, cx: &mut App) {
         let mut stack_ref = stack.borrow_mut();
         for entry in &mut stack_ref.open {
             entry.prepainted_this_frame = false;
+            entry.scrim_prepainted = false;
         }
     }
     if prune_window_if_idle(&stack, window_id, cx) {
@@ -1709,12 +1743,11 @@ fn dialog_prepaint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyEleme
                 .and_then(|stack| {
                     let mut stack_ref = stack.borrow_mut();
                     let pos = stack_ref.open.iter().position(|e| e.id == dialog_id)?;
-                    stack_ref.open[pos].prepainted_this_frame = true;
-                    if stack_ref.open[pos].modal {
-                        Some(stack_ref.open[pos].priority)
-                    } else {
-                        None
-                    }
+                    let entry = &mut stack_ref.open[pos];
+                    entry.prepainted_this_frame = true;
+                    entry.scrim_prepainted = false;
+                    entry.scrim_round = None;
+                    entry.modal.then_some(entry.priority)
                 });
             if let Some(priority) = dismiss_below_priority {
                 let to_dismiss = crate::menu::take_popups_below_modal(priority, window, cx);
@@ -1752,6 +1785,7 @@ fn dialog_paint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyElement 
                     let mut stack = stack.borrow_mut();
                     let pos = stack.open.iter().position(|e| e.id == dialog_id)?;
                     let entry = &mut stack.open[pos];
+                    entry.scrim_prepainted = true;
                     if !std::mem::take(&mut entry.needs_initial_focus) {
                         return None;
                     }
@@ -2032,6 +2066,8 @@ impl Dialog {
                         paint_token: Weak::new(),
                         needs_initial_focus: false,
                         prepainted_this_frame: false,
+                        scrim_prepainted: false,
+                        scrim_round: None,
                         path,
                     });
                 }
@@ -2248,6 +2284,8 @@ fn make_base_open_change(
                     paint_token: Weak::new(),
                     needs_initial_focus: false,
                     prepainted_this_frame: false,
+                    scrim_prepainted: false,
+                    scrim_round: None,
                     // Its next render says where it is, before it is painted.
                     path: Rc::from([]),
                 });
