@@ -1213,3 +1213,62 @@ fn tab_hover_in_cached_strip_still_shows_tooltip(cx: &mut TestAppContext) {
         assert!(window.try_find(tooltip::part::SURFACE).is_some());
     });
 }
+
+#[gpui_kit::test]
+fn reveal_redraws_only_its_cached_strip(cx: &mut TestAppContext) {
+    let state = cx.new(DocumentTabsState::new);
+    let other = cx.new(DocumentTabsState::new);
+    let pair = Pair::new(
+        cx,
+        {
+            let state = state.clone();
+            move || {
+                DocumentTabs::new("strip", &state)
+                    .tabs(
+                        (0..12).map(|i| DocumentTab::new(format!("t{i}"), format!("Project {i}"))),
+                    )
+                    .selected_value("t0")
+                    .into_any_element()
+            }
+        },
+        move || {
+            DocumentTabs::new("other", &other)
+                .tabs([DocumentTab::new("one", "One")])
+                .into_any_element()
+        },
+    );
+    pair.isolated(cx, |window, cx| {
+        assert!(window.simulate_next_frame(cx) > 0);
+    });
+
+    pair.isolated(cx, |_, cx| {
+        state.update(cx, |s, cx| s.reveal("t11", cx));
+    });
+    // Settle any follow-up frame for scroll button state; sibling stays cached.
+    for _ in 0..4 {
+        let ran = on(cx, pair.window, |window, cx| window.simulate_next_frame(cx));
+        if ran == 0 {
+            break;
+        }
+        on(cx, pair.window, |window, cx| window.draw(cx).clear(cx));
+    }
+    assert_eq!(pair.sibling.get(), 0);
+    on(cx, pair.window, |window, _| {
+        let tab = window.within("strip").find(tabs::tab("t11")).bounds();
+        let list = window.within("strip").find(tabs::LIST).bounds();
+        assert!(tab.left() >= list.left() - px(0.5) && tab.right() <= list.right() + px(0.5));
+    });
+
+    // Revealing an already-visible tab redraws once and asks for no follow-up frame.
+    let before = pair.renders.get();
+    pair.sibling.set(0);
+    pair.step(cx, |_, cx| {
+        state.update(cx, |s, cx| s.reveal("t11", cx));
+    });
+    assert_eq!(pair.renders.get() - before, 1);
+    assert_eq!(pair.sibling.get(), 0);
+    assert_eq!(
+        on(cx, pair.window, |window, cx| window.simulate_next_frame(cx)),
+        0
+    );
+}

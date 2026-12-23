@@ -4,8 +4,8 @@ use gpui_fluent_ui::assets::IconName;
 use gpui_fluent_ui::base::{TestSupportExt as _, h_flex};
 use gpui_fluent_ui::component::layout::Space;
 use gpui_fluent_ui::component::{
-    Button, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuList, MenuSplitItem,
-    MenuTrigger,
+    Button, FluentSize, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuList,
+    MenuSplitItem, MenuTrigger, Sizable as _,
 };
 use gpui_fluent_ui::theme::ActiveFluentTheme as _;
 use gpui_fluent_ui::{
@@ -16,6 +16,7 @@ use gpui_fluent_ui::{
 use super::{Frame, Group, Isolation, Page};
 use crate::case::{Case, POINTER_ONLY, State, Support};
 use crate::example;
+use crate::layout::{MENU_ROW_GAP_COLUMN, MENU_ROW_GAP_ROOM};
 use crate::specimen;
 
 pub static PAGE: Page = Page {
@@ -93,12 +94,16 @@ pub enum Scenario {
     Checkmarks,
     /// A menu with a submenu open.
     Submenu,
+    /// Two menus side by side, the second with no gap between its rows.
+    RowGap,
+    /// Those menus at the small size.
+    RowGapSmall,
 }
 
 impl Scenario {
     /// In the reference's order: a surface opens in an overlay, which the
     /// reference page puts after everything drawn in place.
-    pub const ALL: [Scenario; 10] = [
+    pub const ALL: [Scenario; 12] = [
         Scenario::InPlace,
         Scenario::InPlaceStates,
         Scenario::InPlaceCheckbox,
@@ -109,6 +114,8 @@ impl Scenario {
         Scenario::Checkmarks,
         Scenario::Submenu,
         Scenario::InPlaceSubmenuOpen,
+        Scenario::RowGap,
+        Scenario::RowGapSmall,
     ];
 
     /// The menus that open from a trigger.
@@ -119,9 +126,13 @@ impl Scenario {
         Scenario::Submenu,
     ];
 
+    /// The menus that show an option the reference does not have, so they
+    /// have a picture and nothing to compare it with.
+    pub const PICTURED: [Scenario; 2] = [Scenario::RowGap, Scenario::RowGapSmall];
+
     /// Whether the scenario is a list drawn in place.
     pub fn in_place(self) -> bool {
-        !Self::MENUS.contains(&self)
+        !Self::MENUS.contains(&self) && !Self::PICTURED.contains(&self)
     }
 
     /// A name for the scenario's capture, which its cases share.
@@ -144,6 +155,8 @@ impl Scenario {
             Self::Icons => "icons",
             Self::Checkmarks => "checkmarks",
             Self::Submenu => "submenu",
+            Self::RowGap => "row-gap",
+            Self::RowGapSmall => "row-gap-small",
         }
     }
 
@@ -168,6 +181,7 @@ impl Scenario {
             Self::InPlaceStates => (px(192.), px(240.)),
             Self::InPlaceSubmenu => (px(192.), px(206.)),
             Self::InPlaceSubmenuOpen => (px(360.), px(300.)),
+            Self::RowGap | Self::RowGapSmall => (MENU_ROW_GAP_ROOM.width, MENU_ROW_GAP_ROOM.height),
         }
     }
 
@@ -204,7 +218,11 @@ impl Scenario {
             Self::InPlaceCheckbox => &[("item-checked", REST), ("item-unchecked", REST)],
             Self::InPlaceRadio => &[("item-unchecked", REST), ("item-checked", REST)],
             Self::InPlaceSubmenu => &[("item-submenu", REST)],
-            Self::Submenu | Self::InPlace | Self::InPlaceSubmenuOpen => &[],
+            Self::Submenu
+            | Self::InPlace
+            | Self::InPlaceSubmenuOpen
+            | Self::RowGap
+            | Self::RowGapSmall => &[],
         }
     }
 
@@ -251,6 +269,7 @@ impl Scenario {
                 self.surface(),
             ],
             Self::InPlaceSubmenuOpen => vec![self.surface()],
+            Self::RowGap | Self::RowGapSmall => vec![self.surface().picture_only()],
             Self::InPlaceStates => rows.collect(),
             Self::InPlace | Self::InPlaceCheckbox | Self::InPlaceRadio | Self::InPlaceSubmenu => {
                 std::iter::once(self.list_box()).chain(rows).collect()
@@ -428,6 +447,11 @@ impl Scenario {
                     .submenu(self.edit_list("menu/list-submenu/open/nested"))
                     .default_open(true),
             ),
+            Self::RowGap | Self::RowGapSmall => self
+                .edit_list("menu/row-gap")
+                .divider()
+                .entry(MenuItem::new("menu/row-gap/find", "Find").shortcut("Ctrl+F"))
+                .entry(MenuItem::new("menu/row-gap/replace", "Replace").shortcut("Ctrl+H")),
         }
     }
 
@@ -501,6 +525,7 @@ impl Scenario {
             Self::InPlaceRadio => "Radio items, one of them chosen",
             Self::InPlaceSubmenu => "An item that opens a submenu from a list drawn in place",
             Self::InPlaceSubmenuOpen => "Its submenu open",
+            Self::RowGap | Self::RowGapSmall => "The default gap between rows, and none",
         }
     }
 }
@@ -523,6 +548,32 @@ impl Render for OpenMenu {
         let stage = div().flex().items_start().w(width).h(height).p(STAGE_INSET);
         if scenario.in_place() {
             return stage.child(scenario.in_place_list(cx));
+        }
+        if Scenario::PICTURED.contains(&scenario) {
+            let size = match scenario {
+                Scenario::RowGapSmall => FluentSize::Small,
+                _ => FluentSize::Medium,
+            };
+            let menu = |id: &'static str, label: &'static str, list: MenuList| {
+                div().w(MENU_ROW_GAP_COLUMN).child(
+                    Menu::new(id)
+                        .with_size(size)
+                        .trigger(
+                            Button::new(SharedString::from(format!("{id}/trigger")))
+                                .with_size(size)
+                                .label(label),
+                        )
+                        .list(list)
+                        .open(true),
+                )
+            };
+            return stage
+                .child(menu("menu/row-gap/default", "Default", scenario.list()))
+                .child(menu(
+                    "menu/row-gap/none",
+                    "No gap",
+                    scenario.list().with_row_gap(Pixels::ZERO),
+                ));
         }
         stage.child(
             scenario
@@ -658,6 +709,7 @@ impl Render for MenuPage {
             example!("Checkbox and radio items", menu::choices(window, cx)),
             example!("Submenu", menu::submenu(window, cx)),
             example!("In place", menu::in_place(window, cx)),
+            example!("Rows that touch", menu::row_gap(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, groups)
     }

@@ -35,6 +35,25 @@
   a partial indent or a leading tab.
 - A space typed after the number in a `SpinButton` no longer gives the next step
   a decimal place more.
+- Choosing the selected tab of `DocumentTabs` again scrolls it back into view by
+  key and by action too: Enter, Space, Home, End and `ActivateTab`. A click and
+  the all-tabs menu did so already. A selected tab that is all in view no longer
+  moves by a pixel when it is chosen again.
+- Add `DocumentTabsState::reveal`, which scrolls a tab into view for an
+  application that draws its own list of the open tabs. It selects nothing and
+  moves no focus.
+- **Behaviour change:** Enter and Space on a focused document tab call
+  `on_select` once, when the key is let go. They called it when the key went
+  down, again when it was let go, and for each repeat of a held key.
+- Add three options to document tabs, all off by default.
+  `DocumentTab::color_line` draws a 2px line in a colour of your choice along the
+  top of a tab. `DocumentTab::status_icon` shows an icon after the title. Both
+  take a label for screen readers and the all-tabs menu.
+  `DocumentTabs::brand_unsaved_marks` draws the unsaved dots in the brand colour.
+  See [Marking tabs](docs/components/documenttabs.md#marking-tabs).
+- Add `MenuList::with_row_gap`, which sets the gap between the rows of a menu and
+  its submenus. With zero, a small menu has a row every 24px. The default is
+  still 2px. See [Menu](docs/components/menu.md#sizes).
 
 ## 0.2.3-alpha (2026-12-23)
 

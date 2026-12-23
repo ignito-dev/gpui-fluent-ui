@@ -229,6 +229,23 @@ impl Icon {
         self.fluent
     }
 
+    /// The colour the glyph is painted in where its control's is `fallback`.
+    pub(crate) fn color_or(&self, fallback: Hsla) -> Hsla {
+        self.color.unwrap_or(fallback)
+    }
+
+    /// Keeps an explicit edge within `0..=max`, leaving an unsized icon alone.
+    pub(crate) fn cap_edge(mut self, max: Pixels) -> Self {
+        if let Some(edge) = &mut self.edge {
+            *edge = if edge.as_f32().is_finite() {
+                (*edge).clamp(px(0.), max)
+            } else {
+                px(0.)
+            };
+        }
+        self
+    }
+
     /// Rebuilds a plain icon from a stored path and origin, without any edge,
     /// colour or style refinement of its own.
     pub(crate) fn from_stored(path: SharedString, fluent: bool) -> Self {

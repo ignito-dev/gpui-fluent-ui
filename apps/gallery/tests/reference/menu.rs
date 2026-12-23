@@ -69,6 +69,9 @@ pub fn case(
         .padding(suite::PADDING)
         .viewport(width.as_f32() + WINDOW_ROOM, height.as_f32() + WINDOW_ROOM)
         .interaction(Interaction::Rest);
+    if Scenario::PICTURED.contains(&scenario) {
+        return suite::pictured(case, theme, worker.capture(spec, page, case));
+    }
     let state = name.rsplit('/').next().unwrap_or_default();
     let capture = match state {
         "hover" | "pressed" | "focus" => worker

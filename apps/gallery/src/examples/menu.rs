@@ -6,7 +6,9 @@ use gpui_fluent_ui::component::layout::{Space, row};
 use gpui_fluent_ui::component::{
     Button, Menu, MenuItem, MenuList, Sizable as _, Text, shortcut_label,
 };
-use gpui_fluent_ui::{App, Entity, IntoElement, Keystroke, ParentElement, SharedString, Window};
+use gpui_fluent_ui::{
+    App, Entity, IntoElement, Keystroke, ParentElement, Pixels, SharedString, Window,
+};
 
 pub const SOURCE: &str = include_str!("menu.rs");
 
@@ -153,6 +155,38 @@ pub fn in_place(window: &mut Window, cx: &mut App) -> impl IntoElement {
                 .divider()
                 .entry(item("menu-example/group", "Group", &said)),
         )
+        .child(Text::new(said.read(cx).clone()).secondary())
+}
+
+/// Leave no gap between the rows of a menu that should be as dense as the
+/// lists beside it. The first menu has the default, for comparison.
+pub fn row_gap(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let said = window.use_keyed_state("menu-example/gap-said", cx, |_, _| SharedString::default());
+    let list = || {
+        MenuList::new()
+            .entry(item("menu-example/gap-undo", "Undo", &said))
+            .entry(item("menu-example/gap-redo", "Redo", &said))
+            .divider()
+            .entry(item("menu-example/gap-find", "Find", &said))
+    };
+    let menu = |id: &'static str, label: &'static str, list: MenuList| {
+        Menu::new(id)
+            .small()
+            .trigger(
+                Button::new(SharedString::from(format!("{id}/trigger")))
+                    .small()
+                    .label(label),
+            )
+            .list(list)
+    };
+    row(Space::S)
+        .flex_wrap()
+        .child(menu("menu-example/gap-default", "Default gap", list()))
+        .child(menu(
+            "menu-example/gap-none",
+            "No gap",
+            list().with_row_gap(Pixels::ZERO),
+        ))
         .child(Text::new(said.read(cx).clone()).secondary())
 }
 

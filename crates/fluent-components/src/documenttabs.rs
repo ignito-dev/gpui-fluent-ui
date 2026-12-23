@@ -50,6 +50,10 @@ pub mod part {
     pub const ICON: &str = "icon";
     /// A tab's title label box.
     pub const TITLE: &str = "title";
+    /// The 16×16 slot of a tab's status icon, after the title.
+    pub const STATUS_ICON: &str = "status-icon";
+    /// The 2px line in the application's colour at a tab's top edge.
+    pub const COLOR_LINE: &str = "color-line";
     /// Prefix for a tab's close button id (see [`close`]).
     pub const CLOSE: &str = "close";
     /// Prefix for a modified tab's unsaved dot id (see [`unsaved`]).
@@ -255,6 +259,8 @@ pub struct DocumentTab {
     compact: bool,
     closable: bool,
     tooltip: Option<SharedString>,
+    color_line: Option<(Hsla, SharedString)>,
+    status_icon: Option<Box<(Icon, SharedString)>>,
     accessibility_label: Option<SharedString>,
     part_ids: Option<(ElementId, ElementId, ElementId)>,
 }
@@ -272,6 +278,8 @@ impl DocumentTab {
             compact: false,
             closable: true,
             tooltip: None,
+            color_line: None,
+            status_icon: None,
             accessibility_label: None,
             part_ids: None,
         }
@@ -337,6 +345,33 @@ impl DocumentTab {
         self
     }
 
+    /// Draws a 2px line in `color` along the tab's top edge, for a colour the
+    /// user or the application gave the document. `label` says in words what
+    /// the colour stands for, such as the name of a group: it joins the tab's
+    /// accessible description and its entry in the all-tabs menu.
+    ///
+    /// The line keeps its colour while the tab is hovered, pressed or
+    /// selected, so choose one that is clear on the strip and on the page. In
+    /// high contrast it is drawn in the theme's highlight colour instead, and
+    /// only the label tells two lines apart. The keyboard focus ring takes its
+    /// place.
+    pub fn color_line(mut self, color: Hsla, label: impl Into<SharedString>) -> Self {
+        self.color_line = Some((color, label.into()));
+        self
+    }
+
+    /// Shows a 16×16 glyph after the title, for a state of the document such
+    /// as read-only. `label` says it in words, in the tab's accessible
+    /// description and its entry in the all-tabs menu.
+    ///
+    /// The glyph follows the colour of the tab's icon unless `icon` has one of
+    /// its own. In high contrast it always follows the tab's. A compact pinned
+    /// tab has no room for the glyph and only announces the label.
+    pub fn status_icon(mut self, icon: impl Into<Icon>, label: impl Into<SharedString>) -> Self {
+        self.status_icon = Some(Box::new((icon.into(), label.into())));
+        self
+    }
+
     /// Overrides the tab's accessible name. Defaults to `title`.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
@@ -376,6 +411,21 @@ impl DocumentTab {
     /// The tooltip text, if set.
     pub fn tooltip_text(&self) -> Option<&SharedString> {
         self.tooltip.as_ref()
+    }
+
+    /// The colour of the line at the tab's top edge, if it has one.
+    pub fn line_color(&self) -> Option<Hsla> {
+        self.color_line.as_ref().map(|(color, _)| *color)
+    }
+
+    /// What the line at the tab's top edge stands for, if the tab has one.
+    pub fn line_label(&self) -> Option<&SharedString> {
+        self.color_line.as_ref().map(|(_, label)| label)
+    }
+
+    /// What the glyph after the title stands for, if the tab has one.
+    pub fn status_icon_label(&self) -> Option<&SharedString> {
+        self.status_icon.as_deref().map(|(_, label)| label)
     }
 }
 
@@ -420,9 +470,9 @@ pub struct DocumentTabsState {
     /// Layout direction from the last render, used to mirror horizontal scroll
     /// coordinates while keeping tabs in logical tree order.
     rtl: bool,
-    /// Logical tab index waiting for a settled layout to be scrolled into view
-    /// in RTL. In LTR the scroll handle keeps it.
-    pending_rtl_scroll: Option<usize>,
+    /// Tab waiting for a settled layout to be scrolled into view. In LTR the
+    /// scroll handle keeps that of a new selection.
+    pending_scroll: Option<PendingScroll>,
     /// Boxes of the logical tabs in their row, from the last RTL prepaint.
     rtl_tab_bounds: Vec<Bounds<Pixels>>,
     /// Whether the selected tab (the first, with none selected) is to be kept
@@ -440,9 +490,25 @@ pub struct DocumentTabsState {
     manual_offset: Option<Pixels>,
     /// The slot of the tab to keep in view as the last layout had it.
     last_slot: Option<Slot>,
+    /// The width of a tab's separator in the last layout.
+    separator: Pixels,
+    /// The view that drew the strip last, to redraw it.
+    view: Option<EntityId>,
+    /// The tab [`reveal`](Self::reveal) was asked for since the strip was
+    /// last drawn.
+    revealing: Option<SharedString>,
     /// The width the last layout left for the tabs, however many of them
     /// there were, or `None` before the first.
     room: Option<Pixels>,
+}
+
+/// A tab waiting for a settled layout to be scrolled into view.
+enum PendingScroll {
+    /// Identified by tab id so additions, removals or reordering before
+    /// layout settles still find the same tab or forget a closed one.
+    Id(SharedString),
+    /// A logical index from an internal caller such as reorder drop.
+    Index(usize),
 }
 
 /// The left and right edges of a tab measured from the left end of
@@ -529,13 +595,16 @@ impl DocumentTabsState {
             can_scroll_start: false,
             can_scroll_end: false,
             rtl: false,
-            pending_rtl_scroll: None,
+            pending_scroll: None,
             rtl_tab_bounds: Vec::new(),
             kept_in_view: true,
             selecting: false,
             last_offset: px(0.),
             manual_offset: None,
             last_slot: None,
+            separator: px(0.),
+            view: None,
+            revealing: None,
             room: None,
         }
     }
@@ -550,8 +619,9 @@ impl DocumentTabsState {
     /// fit without them at the widths they would then have. Only then is the
     /// selected tab scrolled to, so it happens once and against the list as
     /// it stays.
-    fn laid_out(&mut self, layout: &StripLayout) -> bool {
+    fn laid_out(&mut self, layout: &StripLayout, ids: &[SharedString]) -> bool {
         self.room = Some(layout.room);
+        self.separator = layout.separator;
         let widest = widest_tab(self.room, layout.separator);
         let resized = (widest - layout.widest).abs() > px(0.5);
         let selecting = std::mem::take(&mut self.selecting);
@@ -559,7 +629,7 @@ impl DocumentTabsState {
             // A lone tab shrinks with the strip instead, and is all in view.
             self.kept_in_view = true;
             self.manual_offset = None;
-            self.pending_rtl_scroll = None;
+            self.pending_scroll = None;
             return false;
         }
         let was_overflowing = self.overflowing;
@@ -594,8 +664,14 @@ impl DocumentTabsState {
         }
         if settled {
             let manual = self.manual_offset.take();
-            if let Some(ix) = self.pending_rtl_scroll.take() {
-                if let Some(slot) = self.slot(ix, layout.separator) {
+            if let Some(pending) = self.pending_scroll.take() {
+                let ix = match pending {
+                    PendingScroll::Id(id) => ids.iter().position(|tab| *tab == id),
+                    PendingScroll::Index(ix) => Some(ix),
+                };
+                if let Some(ix) = ix
+                    && let Some(slot) = self.slot(ix, layout.separator)
+                {
                     next = self.offset_showing(slot, offset);
                 }
             } else if self.kept_in_view
@@ -676,7 +752,8 @@ impl DocumentTabsState {
         }
         self.last_offset = offset;
         self.manual_offset = None;
-        self.pending_rtl_scroll = None;
+        self.pending_scroll = None;
+        self.revealing = None;
         if let Some(slot) = self.last_slot {
             self.kept_in_view = self.offset_showing(slot, offset) == offset;
         }
@@ -691,7 +768,9 @@ impl DocumentTabsState {
         self.rtl = rtl;
         self.manual_offset = None;
         self.rtl_tab_bounds.clear();
-        self.pending_rtl_scroll = None;
+        if matches!(self.pending_scroll, Some(PendingScroll::Index(_))) {
+            self.pending_scroll = None;
+        }
         self.last_slot = None;
         self.last_offset = -(self.scroll.max_offset().x + self.last_offset);
         self.scroll
@@ -705,6 +784,7 @@ impl DocumentTabsState {
     /// and again after the next one.
     pub(crate) fn scroll_to_tab(&mut self, ix: usize) {
         if !self.rtl {
+            self.pending_scroll = None;
             self.scroll.scroll_to_item(ix);
             return;
         }
@@ -714,7 +794,54 @@ impl DocumentTabsState {
                 .set_offset(point(offset, self.scroll.offset().y));
         }
         self.follow_scroll();
-        self.pending_rtl_scroll = Some(ix);
+        self.pending_scroll = Some(PendingScroll::Index(ix));
+    }
+
+    /// Brings logical tab `ix` (`id`) into view wherever the user had scrolled
+    /// the strip: at once as far as the last layout tells, and again once the
+    /// next one has settled. A tab that is all in view stays where it is.
+    fn show_tab(&mut self, ix: usize, id: SharedString) {
+        if self.scroll.bounds().size.width > px(0.5) {
+            let offset = self.clamp_offset(self.scroll.offset().x);
+            let in_view = self
+                .slot(ix, self.separator)
+                .is_some_and(|slot| self.offset_showing(slot, offset) == offset);
+            if !in_view {
+                self.scroll_to_tab(ix);
+            }
+        }
+        self.pending_scroll = Some(PendingScroll::Id(id));
+    }
+
+    /// Brings logical tab `ix` (`id`) into view because the user chose it, and
+    /// redraws the strip: with that tab selected and focused already, nothing
+    /// else would.
+    fn reveal_chosen(&mut self, ix: usize, id: &SharedString, cx: &mut App) {
+        self.revealing = None;
+        self.show_tab(ix, id.clone());
+        self.redraw(cx);
+    }
+
+    /// Redraws the view that holds the strip.
+    fn redraw(&self, cx: &mut App) {
+        if let Some(view) = self.view {
+            cx.notify(view);
+        }
+    }
+
+    /// Scrolls the strip to bring the tab `id` wholly into view, as choosing
+    /// it in the strip's own menu does. It selects nothing, moves no focus and
+    /// calls no handler, so a list of the open tabs that the application draws
+    /// itself can call it beside its own selection.
+    ///
+    /// The strip scrolls when it is next drawn, so `id` may be a tab that is
+    /// added in the same update, or one of a strip that has not been drawn
+    /// yet. An `id` that is not among the tabs by then is forgotten.
+    pub fn reveal(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A scroll made before this call does not undo it.
+        self.follow_scroll();
+        self.revealing = Some(id.to_owned().into());
+        self.redraw(cx);
     }
 
     /// The underlying horizontal scroll handle.
@@ -845,7 +972,7 @@ impl DocumentTabsState {
         if let Some(handle) = self.focus_handles.get(target_id).cloned() {
             handle.focus(window, cx);
         }
-        self.scroll_to_tab(target_index);
+        self.reveal_chosen(target_index, target_id, cx);
     }
 
     /// Returns the index of the currently focused tab, if any tab in the strip
@@ -866,7 +993,8 @@ impl DocumentTabsState {
     /// Scrolls horizontally by `delta_x` (positive scrolls toward start,
     /// negative toward end) and redraws the strip if it moved.
     fn scroll_by(&mut self, delta_x: Pixels, view: EntityId, cx: &mut App) {
-        self.pending_rtl_scroll = None;
+        self.pending_scroll = None;
+        self.revealing = None;
         let max_x = self.scroll.max_offset().x;
         if max_x <= px(0.5) {
             return;
@@ -1108,6 +1236,7 @@ pub struct DocumentTabs {
     in_title_bar: bool,
     compact_pinned: bool,
     all_tabs_menu: bool,
+    brand_unsaved_marks: bool,
     new_tab_tooltip: Option<SharedString>,
     accessibility_label: Option<SharedString>,
     on_select: Option<TabIdHandler>,
@@ -1135,6 +1264,7 @@ impl DocumentTabs {
             in_title_bar: false,
             compact_pinned: false,
             all_tabs_menu: false,
+            brand_unsaved_marks: false,
             new_tab_tooltip: None,
             accessibility_label: None,
             on_select: None,
@@ -1240,6 +1370,18 @@ impl DocumentTabs {
         self.all_tabs_menu
     }
 
+    /// Draws the unsaved marks of every tab in the brand colour. By default
+    /// each has its tab's text colour.
+    pub fn brand_unsaved_marks(mut self, brand: bool) -> Self {
+        self.brand_unsaved_marks = brand;
+        self
+    }
+
+    /// Whether the unsaved marks are drawn in the brand colour.
+    pub fn has_brand_unsaved_marks(&self) -> bool {
+        self.brand_unsaved_marks
+    }
+
     /// Overrides the tooltip on the new-tab button. When unset, uses `"New tab"`
     /// or `"New tab (<shortcut>)"` if [`NewTab`] has a keybinding.
     pub fn new_tab_tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
@@ -1254,7 +1396,7 @@ impl DocumentTabs {
     }
 
     /// Called when the user selects a tab by click, arrow key, action or
-    /// all-tabs menu.
+    /// all-tabs menu, also when that tab is selected already.
     pub fn on_select(
         mut self,
         handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
@@ -1443,10 +1585,22 @@ fn tab_colors(
     }
 }
 
-/// Computes the accessible description for a tab from its pinned and modified
-/// flags (and optional tooltip when it adds information beyond the title).
-fn tab_description(tab: &DocumentTab, label: &str, text: &TextOverrides) -> Option<SharedString> {
+/// `ink`, or `fallback` where `ink` would vanish into `fill`: in high contrast
+/// the brand colours equal the fill of a hovered or pressed tab.
+fn ink_on(fill: Hsla, ink: Hsla, fallback: Hsla) -> Hsla {
+    if ink == fill { fallback } else { ink }
+}
+
+/// What is known of a tab besides its title, in words: its pinned and modified
+/// flags, its status icon and its coloured line. `menu` picks the wording of
+/// the all-tabs menu over that of the accessible description.
+fn tab_facts(
+    tab: &DocumentTab,
+    menu: bool,
+    text: &TextOverrides,
+) -> impl Iterator<Item = SharedString> {
     let status = match (tab.pinned, tab.modified) {
+        (true, true) if menu => Some("Pinned · Modified"),
         (true, true) => Some("Pinned, Modified"),
         (true, false) => Some("Pinned"),
         (false, true) => Some("Modified"),
@@ -1457,22 +1611,51 @@ fn tab_description(tab: &DocumentTab, label: &str, text: &TextOverrides) -> Opti
             Msg::TabStatus {
                 pinned: tab.pinned,
                 modified: tab.modified,
-                menu: false,
+                menu,
             },
             english,
         )
     });
+    let labels = [tab.status_icon_label(), tab.line_label()]
+        .into_iter()
+        .flatten()
+        .filter_map(|label| {
+            let trimmed = label.trim();
+            if trimmed.is_empty() {
+                None
+            } else if trimmed.len() == label.len() {
+                Some(label.clone())
+            } else {
+                Some(trimmed.to_owned().into())
+            }
+        });
+    status.into_iter().chain(labels)
+}
+
+/// `parts` in one line, or `None` without any.
+fn joined(mut parts: impl Iterator<Item = SharedString>, between: &str) -> Option<SharedString> {
+    let first = parts.next()?;
+    let Some(second) = parts.next() else {
+        return Some(first);
+    };
+    let mut line = first.to_string();
+    for part in std::iter::once(second).chain(parts) {
+        line.push_str(between);
+        line.push_str(&part);
+    }
+    Some(line.into())
+}
+
+/// Computes the accessible description for a tab from its [facts](tab_facts)
+/// (and optional tooltip when it adds information beyond the title).
+fn tab_description(tab: &DocumentTab, label: &str, text: &TextOverrides) -> Option<SharedString> {
     let extra_tip = tab
         .tooltip
         .as_deref()
         .map(str::trim)
-        .filter(|tip| !tip.is_empty() && *tip != label.trim());
-    match (status, extra_tip) {
-        (Some(status), Some(tip)) => Some(format!("{status}. {tip}").into()),
-        (Some(status), None) => Some(status),
-        (None, Some(tip)) => Some(tip.to_owned().into()),
-        (None, None) => None,
-    }
+        .filter(|tip| !tip.is_empty() && *tip != label.trim())
+        .map(|tip| tip.to_owned().into());
+    joined(tab_facts(tab, false, text).chain(extra_tip), ". ")
 }
 
 /// Bounds of a tab's pinned/unpinned group (`start..end` in visual order).
@@ -1525,21 +1708,35 @@ impl RenderOnce for DocumentTabs {
             can_scroll_end,
             room,
         ) = self.state.update(cx, |state, cx| {
+            state.view = Some(view);
             state.follow_scroll();
             state.set_direction(rtl);
             let handles =
                 state.sync_focus_handles(&self.id, &ids, selected_id.as_ref(), window, cx);
+            if let Some(PendingScroll::Id(ref id)) = state.pending_scroll
+                && !ids.iter().any(|tab| tab == id)
+            {
+                state.pending_scroll = None;
+            }
+            let revealed = state
+                .revealing
+                .take()
+                .and_then(|id| ids.iter().position(|tab| *tab == id).map(|ix| (ix, id)));
             // A new selection is always scrolled to. One that is not among the
             // tabs yet is new when it gets there.
             let selected_tab = selected_index.map(|ix| ids[ix].clone());
-            if state.last_selected != selected_tab {
+            let selection_changed = state.last_selected != selected_tab;
+            if selection_changed {
                 state.last_selected = selected_tab;
                 state.kept_in_view = selected_index.is_some();
-                if let Some(ix) = selected_index {
-                    state.scroll_to_tab(ix);
-                    state.kept_in_view = true;
+                if selected_index.is_some() {
                     state.selecting = true;
                 }
+            }
+            if let Some((ix, id)) = revealed {
+                state.show_tab(ix, id);
+            } else if selection_changed && let Some(ix) = selected_index {
+                state.show_tab(ix, ids[ix].clone());
             }
             if tab_count <= 1 {
                 state.overflowing = false;
@@ -1560,6 +1757,7 @@ impl RenderOnce for DocumentTabs {
             )
         });
         let strip_id = self.id.clone();
+        let brand_unsaved_marks = self.brand_unsaved_marks;
         let on_select = self.on_select.clone();
         let on_double_click = self.on_double_click.clone();
         let on_close = self.on_close.clone();
@@ -1687,6 +1885,40 @@ impl RenderOnce for DocumentTabs {
                         )
                 });
 
+                let status_icon_el =
+                    tab.status_icon
+                        .as_deref()
+                        .filter(|_| !is_compact)
+                        .map(|(icon, _)| {
+                            // In high contrast a colour of its own could be
+                            // that of the tab's fill, so it isn't used.
+                            let (icon, icon_pressed) = if theme.appearance.is_high_contrast() {
+                                (
+                                    icon.clone().with_color(tab_icon_color),
+                                    palette.icon_pressed,
+                                )
+                            } else {
+                                (icon.clone(), icon.color_or(palette.icon_pressed))
+                            };
+                            div()
+                                .id(part::STATUS_ICON)
+                                .test_support()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(TAB_ICON_EDGE)
+                                .child(
+                                    icon.cap_edge(TAB_ICON_EDGE)
+                                        .into_svg(icon_slot, tab_icon_color)
+                                        .id("status-glyph")
+                                        .test_support()
+                                        .group_pressed(TAB_GROUP, move |style| {
+                                            style.text_color(icon_pressed)
+                                        }),
+                                )
+                        });
+
                 // Title: body1 (Medium) or caption1 (Small) with ellipsis.
                 // Underline holds semibold width so selecting never shifts
                 // neighbours, matching TabList.
@@ -1753,6 +1985,21 @@ impl RenderOnce for DocumentTabs {
                     }
                 });
 
+                let (unsaved_fg, unsaved_pressed) = if brand_unsaved_marks {
+                    let rest = if is_hovered {
+                        colors.compound_brand_foreground_1_hover
+                    } else {
+                        colors.compound_brand_foreground_1
+                    };
+                    let pressed = colors.compound_brand_foreground_1_pressed;
+                    (
+                        ink_on(tab_bg, rest, tab_fg),
+                        ink_on(palette.bg_pressed, pressed, palette.fg_pressed),
+                    )
+                } else {
+                    (tab_fg, palette.fg_pressed)
+                };
+
                 // Trailing slot (24×24 at Medium, 20×20 at Small): pin glyph
                 // (pinned), unsaved dot -> close button on hover (modified),
                 // or close button (closable).
@@ -1780,7 +2027,6 @@ impl RenderOnce for DocumentTabs {
                     } else if is_modified && !is_hovered {
                         // Unsaved dot at rest (whether selected or unselected);
                         // hovering the tab replaces it with the close button.
-                        let fg_pressed = palette.fg_pressed;
                         div()
                             .id(parts.unsaved.clone())
                             .test_support()
@@ -1791,10 +2037,10 @@ impl RenderOnce for DocumentTabs {
                             .size(metrics.trailing_size)
                             .child(
                                 Icon::new(IconName::Circle12Filled)
-                                    .into_svg(UNSAVED_EDGE, tab_fg)
+                                    .into_svg(UNSAVED_EDGE, unsaved_fg)
                                     .id("unsaved-glyph")
                                     .group_pressed(TAB_GROUP, move |style| {
-                                        style.text_color(fg_pressed)
+                                        style.text_color(unsaved_pressed)
                                     }),
                             )
                             .into_any_element()
@@ -1911,7 +2157,6 @@ impl RenderOnce for DocumentTabs {
                         close_hover.track(close).into_any_element()
                     } else {
                         // Modified but non-closable and hovered: keep the dot.
-                        let fg_pressed = palette.fg_pressed;
                         div()
                             .id(parts.unsaved.clone())
                             .test_support()
@@ -1922,10 +2167,10 @@ impl RenderOnce for DocumentTabs {
                             .size(metrics.trailing_size)
                             .child(
                                 Icon::new(IconName::Circle12Filled)
-                                    .into_svg(UNSAVED_EDGE, tab_fg)
+                                    .into_svg(UNSAVED_EDGE, unsaved_fg)
                                     .id("unsaved-glyph")
                                     .group_pressed(TAB_GROUP, move |style| {
-                                        style.text_color(fg_pressed)
+                                        style.text_color(unsaved_pressed)
                                     }),
                             )
                             .into_any_element()
@@ -1979,6 +2224,45 @@ impl RenderOnce for DocumentTabs {
                         .rounded(theme.radius.circular)
                         .bg(rest_c)
                         .group_pressed(TAB_GROUP, move |style| style.bg(pressed_c))
+                });
+
+                let is_small = metrics.effective_size == FluentSize::Small;
+                // The layout border of a selected Medium Connected tab. What
+                // is placed absolutely is placed inside it.
+                let border = if !is_small && palette.selected_border.is_some() {
+                    crate::focus::snapped_stroke(window, theme.stroke.thin)
+                } else {
+                    px(0.)
+                };
+
+                // Coloured line on the straight part of the top edge. The
+                // focus ring lies there too, and is drawn alone.
+                let color_line = tab.line_color().filter(|_| !focus_visible).map(|color| {
+                    let (rest, pressed) = if theme.appearance.is_high_contrast() {
+                        let brand = colors.compound_brand_stroke;
+                        (
+                            ink_on(tab_bg, brand, tab_fg),
+                            ink_on(palette.bg_pressed, brand, palette.fg_pressed),
+                        )
+                    } else {
+                        (color, color)
+                    };
+                    let inset = if is_connected {
+                        metrics.connected_top_radius
+                    } else {
+                        metrics.indicator_inset
+                    } - border;
+                    div()
+                        .id(part::COLOR_LINE)
+                        .test_support()
+                        .absolute()
+                        .top(-border)
+                        .left(inset)
+                        .right(inset)
+                        .h(theme.stroke.thick)
+                        .rounded(theme.radius.circular)
+                        .bg(rest)
+                        .group_pressed(TAB_GROUP, move |style| style.bg(pressed))
                 });
 
                 // Drag insertion line (2px brand stroke at the drop edge).
@@ -2069,9 +2353,8 @@ impl RenderOnce for DocumentTabs {
                     metrics.underline_pad_end_plain
                 };
 
-                let is_small = metrics.effective_size == FluentSize::Small;
                 // What is left of the tab when its title has no room at all:
-                // the icon, the trailing square and the space around them.
+                // the icons, the trailing square and the space around them.
                 let title_inset = if !is_connected {
                     theme.spacing.horizontal.xxs
                 } else if in_title_bar {
@@ -2079,16 +2362,13 @@ impl RenderOnce for DocumentTabs {
                 } else {
                     px(0.)
                 };
-                let border = if !is_small && palette.selected_border.is_some() {
-                    theme.stroke.thin
-                } else {
-                    px(0.)
-                };
                 let snap = |width| window.pixel_snap(width);
-                let mut narrowest = snap(pad_start)
-                    + snap(pad_end)
-                    + (snap(title_inset) + crate::focus::snapped_stroke(window, border)) * 2.;
+                let mut narrowest =
+                    snap(pad_start) + snap(pad_end) + (snap(title_inset) + border) * 2.;
                 if icon_el.is_some() {
+                    narrowest += snap(TAB_ICON_EDGE) + snap(metrics.tab_gap);
+                }
+                if status_icon_el.is_some() {
                     narrowest += snap(TAB_ICON_EDGE) + snap(metrics.tab_gap);
                 }
                 if has_trailing {
@@ -2121,14 +2401,20 @@ impl RenderOnce for DocumentTabs {
                 };
                 // Small uses an overlay. Medium keeps the layout border for
                 // the tab width and focus ring inset, with bottom padding to
-                // balance the top stroke when centring the row.
-                let selected_border_overlay = is_small
+                // balance the top stroke when centring the row. GPUI paints an
+                // element's own border over its children, so a coloured line
+                // needs the overlay at Medium as well.
+                let border_overlaid = is_small || color_line.is_some();
+                let selected_border_overlay = border_overlaid
                     .then_some(palette.selected_border)
                     .flatten()
                     .map(|border_color| {
                         div()
                             .absolute()
-                            .inset_0()
+                            .top(-border)
+                            .left(-border)
+                            .right(-border)
+                            .bottom_0()
                             .border_t(theme.stroke.thin)
                             .border_l(theme.stroke.thin)
                             .border_r(theme.stroke.thin)
@@ -2176,7 +2462,7 @@ impl RenderOnce for DocumentTabs {
                                 .pb(theme.stroke.thin)
                                 .border_l(theme.stroke.thin)
                                 .border_r(theme.stroke.thin)
-                                .border_color(border_color)
+                                .when(!border_overlaid, |this| this.border_color(border_color))
                         })
                     })
                     // Drive hover fill and foreground directly from `is_hovered`
@@ -2325,11 +2611,9 @@ impl RenderOnce for DocumentTabs {
                                 "right" => move_to(if rtl { prev } else { next }, window, cx),
                                 "home" => move_to(0, window, cx),
                                 "end" => move_to(last, window, cx),
-                                "enter" | "space" => {
-                                    if let Some(handler) = &on_select {
-                                        handler(&tab_id, window, cx);
-                                    }
-                                }
+                                // GPUI makes a click of the press when the key
+                                // is let go, and that click chooses the tab.
+                                "enter" | "space" => {}
                                 key if is_closable
                                     && (key == "delete"
                                         || (key == "backspace"
@@ -2349,11 +2633,13 @@ impl RenderOnce for DocumentTabs {
                     })
                     .children(icon_el)
                     .children(title_el)
+                    .children(status_icon_el)
                     .children(trailing_el)
                     .children(hover_indicator)
                     .children(indicator)
-                    .children(insertion)
                     .children(selected_border_overlay)
+                    .children(color_line)
+                    .children(insertion)
                     .children(focus_ring);
 
                 if let Some(decorate) = &self.tab_interaction {
@@ -2561,7 +2847,7 @@ impl RenderOnce for DocumentTabs {
                     .radio(is_selected)
                     .persist_on_click(false)
                     .on_click(move |_, window, cx| {
-                        state.update(cx, |s, _| s.scroll_to_tab(ix));
+                        state.update(cx, |s, cx| s.reveal_chosen(ix, &id, cx));
                         if let Some(handler) = &on_select {
                             handler(&id, window, cx);
                         }
@@ -2569,21 +2855,8 @@ impl RenderOnce for DocumentTabs {
                 if let Some(icon) = tab.icon.as_deref().cloned() {
                     item = item.icon(icon);
                 }
-                let status = match (tab.pinned, tab.modified) {
-                    (true, true) => Some("Pinned · Modified"),
-                    (true, false) => Some("Pinned"),
-                    (false, true) => Some("Modified"),
-                    (false, false) => None,
-                };
-                if let Some(status) = status {
-                    item = item.sub_text(text.label(
-                        Msg::TabStatus {
-                            pinned: tab.pinned,
-                            modified: tab.modified,
-                            menu: true,
-                        },
-                        status,
-                    ));
+                if let Some(facts) = joined(tab_facts(tab, true, &text), " · ") {
+                    item = item.sub_text(facts);
                 }
                 list = list.entry(item);
             }
@@ -2650,10 +2923,18 @@ impl RenderOnce for DocumentTabs {
         let on_laid_out = {
             let state = state_entity.clone();
             let row_boxes = row_boxes.clone();
+            let ids = Rc::clone(&ids);
             move |boxes: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App| {
                 let Some((room, scroll_buttons)) =
                     StripLayout::read(&boxes, &row_boxes.borrow(), overflowing, reserved, rtl)
                 else {
+                    // Sync `last_offset` to whatever prepaint's scroll-to-item
+                    // or clamping left so the next render's `follow_scroll`
+                    // does not mistake it for a manual scroll and clear
+                    // `pending_scroll`.
+                    state.update(cx, |s, _| {
+                        s.last_offset = s.clamp_offset(s.scroll.offset().x);
+                    });
                     return;
                 };
                 let layout = StripLayout {
@@ -2665,7 +2946,7 @@ impl RenderOnce for DocumentTabs {
                     minimum,
                     kept: selected_index.unwrap_or(0),
                 };
-                if state.update(cx, |s, _| s.laid_out(&layout)) {
+                if state.update(cx, |s, _| s.laid_out(&layout, &ids)) {
                     window.on_next_frame(move |_, cx| cx.notify(view));
                 }
             }
@@ -2781,7 +3062,7 @@ impl RenderOnce for DocumentTabs {
                 if strip_focused {
                     s.focus_tab(&target_id, target, window, cx);
                 } else {
-                    s.scroll_to_tab(target);
+                    s.reveal_chosen(target, &target_id, cx);
                 }
             });
             if let Some(handler) = &select_next {
@@ -2808,7 +3089,7 @@ impl RenderOnce for DocumentTabs {
                 if strip_focused {
                     s.focus_tab(&target_id, target, window, cx);
                 } else {
-                    s.scroll_to_tab(target);
+                    s.reveal_chosen(target, &target_id, cx);
                 }
             });
             if let Some(handler) = &select_prev {
@@ -2924,7 +3205,7 @@ impl RenderOnce for DocumentTabs {
                 if strip_focused {
                     s.focus_tab(&target_id, action.0, window, cx);
                 } else {
-                    s.scroll_to_tab(action.0);
+                    s.reveal_chosen(action.0, &target_id, cx);
                 }
             });
             if let Some(handler) = &select_activate {
