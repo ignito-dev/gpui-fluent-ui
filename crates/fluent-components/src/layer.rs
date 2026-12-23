@@ -7,14 +7,18 @@
 //! | Layer | Priority | What is in it |
 //! | --- | --- | --- |
 //! | the page | not deferred | everything in the flow: sticky headers, docks, toolbars, toasts, the title bar while no modal dialog is drawn |
-//! | [`outline`] | the layer around it, at least 1 | focus rings and grips drawn over their neighbours |
+//! | [`current`] | the layer around it, 0 on the page | the ring of a toolbar's button and of an item of a `MenuList` in place, the grip that resizes a data grid's column, the diagnostic a code editor shows |
+//! | [`outline`] | the layer around it, at least 1 | the ring of a table's header and of a data grid's cell |
 //! | [`drawer`] | 9 | an overlay drawer |
 //! | [`non_modal_dialog`] | 10 to 98 | non-modal dialogs, two apart |
 //! | [`chrome`] | 99 | the title bar's drag regions, the window buttons and the resize edges while a modal dialog is drawn |
 //! | [`popup`] | 100 | menus, lists, calendars, popovers, the command palette |
 //! | [`tooltip`] | 200 | a tooltip held visible |
 //! | [`modal_dialog`] | 1010, 2010, ... | modal dialogs, in the order they opened |
+//! | Base's own | `TOP_PRIORITY` + 1 | a tooltip the pointer or the keyboard brings up: Base draws it, over every dialog |
 //! | [`ANNOUNCEMENT`] | the last | status text for screen readers, which draws nothing |
+//!
+//! The ring of an item of a menu is at the priority of the menu.
 //!
 //! Each modal dialog starts a **band** of its own, [`BAND`] priorities wide.
 //! What is opened from it, or over it, has the priority from the table within

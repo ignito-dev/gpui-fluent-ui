@@ -742,7 +742,6 @@ fn drawer_paint_tracker(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let layer = crate::layer::current();
     let before = window.focused(cx);
     let paint = state.clone();
     canvas(
@@ -765,6 +764,9 @@ fn drawer_paint_tracker(
                     focus.restore = restore;
                 }
             });
+            // Asked here, where the layer is the drawer's own. The drawer is
+            // built in the layer around it.
+            let layer = crate::layer::current();
             if crate::dialog::is_layer_blocked_by_modal(layer, window, cx)
                 || (!requested && overlay && !takes_focus)
             {
