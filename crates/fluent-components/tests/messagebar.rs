@@ -893,3 +893,40 @@ fn a_bar_pushed_into_a_group_is_announced_and_the_others_are_not(cx: &mut TestAp
     pass(cx, window, Duration::from_millis(500));
     assert_eq!(announcements(cx, window), both);
 }
+
+#[gpui_kit::test]
+fn a_bar_pushed_while_the_same_key_fades_out_is_announced_again(cx: &mut TestAppContext) {
+    let (window, group) = mount_group(cx, false, |cx| {
+        MessageBarGroupState::new(cx)
+            .with_bar("err", |_, _| MessageBar::new("err", "The disk is full."))
+    });
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Status", "The disk is full.");
+
+    // Updating the active bar in place with the same text keeps its node.
+    group.update(cx, |group, cx| {
+        group.push(
+            "err",
+            |_, _| MessageBar::new("err", "The disk is full."),
+            cx,
+        )
+    });
+    assert_eq!(announcements(cx, window), first);
+
+    // Dismissing starts the fade-out; pushing the same key before the fade
+    // ends creates a fresh node so screen readers announce the new bar.
+    group.update(cx, |group, cx| group.dismiss("err", cx));
+    let _fading = announcements(cx, window);
+    group.update(cx, |group, cx| {
+        group.push(
+            "err",
+            |_, _| MessageBar::new("err", "The disk is full."),
+            cx,
+        )
+    });
+    let again = announcements(cx, window);
+    assert_eq!(again.len(), 1);
+    assert_ne!(again[0].0, first[0].0);
+    assert_announcement(&again[0], "Status", "The disk is full.");
+}

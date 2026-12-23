@@ -834,6 +834,7 @@ pub enum MessageBarGroupAnimation {
 /// leave.
 struct GroupedBar {
     key: SharedString,
+    generation: u64,
     build: BarBuilder,
     entered_at: Option<Instant>,
     leaving_at: Option<Instant>,
@@ -874,6 +875,7 @@ type BarBuilder = Rc<dyn Fn(&mut Window, &mut App) -> MessageBar>;
 pub struct MessageBarGroupState {
     bars: Vec<GroupedBar>,
     animation: MessageBarGroupAnimation,
+    next_generation: u64,
 }
 
 impl MessageBarGroupState {
@@ -882,6 +884,7 @@ impl MessageBarGroupState {
         Self {
             bars: Vec::new(),
             animation: MessageBarGroupAnimation::default(),
+            next_generation: 0,
         }
     }
 
@@ -953,10 +956,13 @@ impl MessageBarGroupState {
         // A bar still fading out under the same key gives its place up now.
         self.bars.retain(|bar| bar.key != key);
         let index = index.min(self.bars.len());
+        let generation = self.next_generation;
+        self.next_generation += 1;
         self.bars.insert(
             index,
             GroupedBar {
                 key,
+                generation,
                 build,
                 entered_at,
                 leaving_at: None,
@@ -1108,6 +1114,7 @@ impl RenderOnce for MessageBarGroup {
             .map(|bar| {
                 (
                     bar.key.clone(),
+                    bar.generation,
                     bar.build.clone(),
                     bar.entered_at.filter(|_| !reduce_motion),
                     bar.leaving_at,
@@ -1118,7 +1125,7 @@ impl RenderOnce for MessageBarGroup {
         let mut animating = false;
         let children: Vec<_> = bars
             .into_iter()
-            .map(|(key, build, entered_at, leaving_at, height)| {
+            .map(|(key, generation, build, entered_at, leaving_at, height)| {
                 let (opacity, above, moving) =
                     grouped_presence(entered_at, leaving_at, now, duration);
                 animating |= moving;
@@ -1127,7 +1134,7 @@ impl RenderOnce for MessageBarGroup {
                 let offset = height.get().map_or(px(0.), |height| height * -above);
                 let bar = build(window, cx);
                 div()
-                    .id(ElementId::NamedInteger(key, 0))
+                    .id(ElementId::NamedInteger(key, generation))
                     .relative()
                     .flex()
                     .flex_col()
