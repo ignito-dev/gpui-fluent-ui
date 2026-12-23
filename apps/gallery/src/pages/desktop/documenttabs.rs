@@ -11,7 +11,7 @@ use gpui_fluent_ui::component::{
 use gpui_fluent_ui::theme::ActiveFluentTheme as _;
 use gpui_fluent_ui::{
     AnyElement, AnyView, App, AppContext as _, Context, IntoElement, ParentElement as _, Render,
-    ScrollHandle, Styled as _, Window, div, prelude::FluentBuilder as _,
+    ScrollHandle, Styled as _, Window, div,
 };
 
 use crate::case::{Case, State, Support};
@@ -49,8 +49,7 @@ pub enum Scene {
     AllTabsOpen,
     InTitleBar,
     InTitleBarStandard,
-    ConnectedMarks,
-    UnderlineMarks,
+    StatusIcon,
 }
 
 /// One case: its name's segments after `documenttabs`, its interaction state
@@ -350,93 +349,13 @@ const SPECS: &[Spec] = &[
         Scene::InTitleBar,
         false,
     ),
-    // Coloured lines, status icons and brand unsaved marks
+    // Status icon
     med(
         "connected",
-        "marks",
+        "status-icon",
         "rest",
         State::Rest,
-        Scene::ConnectedMarks,
-        false,
-    ),
-    med(
-        "connected",
-        "marks",
-        "hover",
-        State::Hover,
-        Scene::ConnectedMarks,
-        true,
-    ),
-    med(
-        "connected",
-        "marks",
-        "pressed",
-        State::Pressed,
-        Scene::ConnectedMarks,
-        true,
-    ),
-    med(
-        "connected",
-        "marks",
-        "focus",
-        State::Focus,
-        Scene::ConnectedMarks,
-        true,
-    ),
-    med(
-        "underline",
-        "marks",
-        "rest",
-        State::Rest,
-        Scene::UnderlineMarks,
-        false,
-    ),
-    med(
-        "underline",
-        "marks",
-        "hover",
-        State::Hover,
-        Scene::UnderlineMarks,
-        true,
-    ),
-    med(
-        "underline",
-        "marks",
-        "pressed",
-        State::Pressed,
-        Scene::UnderlineMarks,
-        true,
-    ),
-    med(
-        "underline",
-        "marks",
-        "focus",
-        State::Focus,
-        Scene::UnderlineMarks,
-        true,
-    ),
-    med(
-        "connected",
-        "marks",
-        "reordering",
-        State::Rest,
-        Scene::ConnectedMarks,
-        true,
-    ),
-    small(
-        "connected",
-        "marks",
-        "rest",
-        State::Rest,
-        Scene::ConnectedMarks,
-        false,
-    ),
-    small(
-        "underline",
-        "marks",
-        "rest",
-        State::Rest,
-        Scene::UnderlineMarks,
+        Scene::StatusIcon,
         false,
     ),
 ];
@@ -711,58 +630,23 @@ fn render_scene(
             )
             .into_any_element(),
 
-        Scene::ConnectedMarks | Scene::UnderlineMarks => {
-            let colors = &cx.fluent().colors;
-            let (home, work) = (
-                colors.palette_teal_border_active,
-                colors.palette_berry_border_active,
-            );
-            // Room under the strip for the lifted preview of a dragged tab.
-            div()
-                .w(DOCUMENT_TABS_SPECIMEN_STRIP_WIDTH)
-                .when(isolated_window, |this| this.h(DOCUMENT_TABS_DRAG_HEIGHT))
-                .max_w_full()
-                .child(
-                    sized(DocumentTabs::new(id, &state))
-                        .with_appearance(if scene == Scene::ConnectedMarks {
-                            DocumentTabsAppearance::Connected
-                        } else {
-                            DocumentTabsAppearance::Underline
-                        })
-                        .brand_unsaved_marks(true)
-                        .tab(
-                            DocumentTab::new("overview", "Overview")
-                                .icon(IconName::Home)
-                                .pinned(true)
-                                .compact(true)
-                                .color_line(home, "Home"),
-                        )
-                        .tab(
-                            DocumentTab::new("budget", "Q3 budget")
-                                .icon(IconName::DataBarVertical)
-                                .modified(true)
-                                .color_line(work, "Work")
-                                .status_icon(IconName::LockClosed, "Read-only"),
-                        )
-                        .tab(
-                            DocumentTab::new("invoice", "Invoice 1042")
-                                .icon(IconName::Document)
-                                .modified(true)
-                                .color_line(work, "Work"),
-                        )
-                        .tab(
-                            DocumentTab::new("photos", "Holiday photos")
-                                .icon(IconName::Image)
-                                .color_line(home, "Home")
-                                .status_icon(IconName::LockClosed, "Read-only"),
-                        )
-                        .selected_value("budget")
-                        .on_select(|_, _, _| {})
-                        .on_close(|_, _, _| {})
-                        .on_reorder(|_, _, _| {}),
-                )
-                .into_any_element()
-        }
+        Scene::StatusIcon => div()
+            .w(DOCUMENT_TABS_WIDTH)
+            .max_w_full()
+            .child(
+                DocumentTabs::new(id, &state)
+                    .with_appearance(DocumentTabsAppearance::Connected)
+                    .tab(DocumentTab::new("budget", "Q3 budget").icon(IconName::DataBarVertical))
+                    .tab(
+                        DocumentTab::new("invoice", "Invoice 1042")
+                            .icon(IconName::Document)
+                            .status_icon(IconName::LockClosed, "Read-only"),
+                    )
+                    .selected_value("budget")
+                    .on_select(|_, _, _| {})
+                    .on_close(|_, _, _| {}),
+            )
+            .into_any_element(),
 
         Scene::InTitleBar | Scene::InTitleBarStandard => {
             let tall = scene == Scene::InTitleBar;
@@ -874,7 +758,7 @@ impl Render for DocumentTabsPage {
             ),
             example!("Small", documenttabs::small(window, cx)),
             example!(
-                "Coloured lines, status icons and brand unsaved marks",
+                "Status icons and brand unsaved marks",
                 documenttabs::marks(window, cx)
             ),
         ]);
@@ -956,25 +840,15 @@ impl Render for DocumentTabsPage {
                 ),
             ),
             specimen::figure(
-                "Coloured lines, status icons and brand unsaved marks",
-                gpui_fluent_ui::component::layout::stack(Space::S)
-                    .w_full()
-                    .child(render_scene(
-                        Scene::ConnectedMarks,
-                        None,
-                        "fig-marks",
-                        false,
-                        window,
-                        cx,
-                    ))
-                    .child(render_scene(
-                        Scene::UnderlineMarks,
-                        None,
-                        "fig-marks-underline",
-                        false,
-                        window,
-                        cx,
-                    )),
+                "Status icon",
+                render_scene(
+                    Scene::StatusIcon,
+                    None,
+                    "fig-status-icon",
+                    false,
+                    window,
+                    cx,
+                ),
             ),
         ];
 

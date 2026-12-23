@@ -52,8 +52,6 @@ pub mod part {
     pub const TITLE: &str = "title";
     /// The 16×16 slot of a tab's status icon, after the title.
     pub const STATUS_ICON: &str = "status-icon";
-    /// The 2px line in the application's colour at a tab's top edge.
-    pub const COLOR_LINE: &str = "color-line";
     /// Prefix for a tab's close button id (see [`close`]).
     pub const CLOSE: &str = "close";
     /// Prefix for a modified tab's unsaved dot id (see [`unsaved`]).
@@ -259,7 +257,6 @@ pub struct DocumentTab {
     compact: bool,
     closable: bool,
     tooltip: Option<SharedString>,
-    color_line: Option<(Hsla, SharedString)>,
     status_icon: Option<Box<(Icon, SharedString)>>,
     accessibility_label: Option<SharedString>,
     part_ids: Option<(ElementId, ElementId, ElementId)>,
@@ -278,7 +275,6 @@ impl DocumentTab {
             compact: false,
             closable: true,
             tooltip: None,
-            color_line: None,
             status_icon: None,
             accessibility_label: None,
             part_ids: None,
@@ -345,21 +341,6 @@ impl DocumentTab {
         self
     }
 
-    /// Draws a 2px line in `color` along the tab's top edge, for a colour the
-    /// user or the application gave the document. `label` says in words what
-    /// the colour stands for, such as the name of a group: it joins the tab's
-    /// accessible description and its entry in the all-tabs menu.
-    ///
-    /// The line keeps its colour while the tab is hovered, pressed or
-    /// selected, so choose one that is clear on the strip and on the page. In
-    /// high contrast it is drawn in the theme's highlight colour instead, and
-    /// only the label tells two lines apart. The keyboard focus ring takes its
-    /// place.
-    pub fn color_line(mut self, color: Hsla, label: impl Into<SharedString>) -> Self {
-        self.color_line = Some((color, label.into()));
-        self
-    }
-
     /// Shows a 16×16 glyph after the title, for a state of the document such
     /// as read-only. `label` says it in words, in the tab's accessible
     /// description and its entry in the all-tabs menu.
@@ -411,16 +392,6 @@ impl DocumentTab {
     /// The tooltip text, if set.
     pub fn tooltip_text(&self) -> Option<&SharedString> {
         self.tooltip.as_ref()
-    }
-
-    /// The colour of the line at the tab's top edge, if it has one.
-    pub fn line_color(&self) -> Option<Hsla> {
-        self.color_line.as_ref().map(|(color, _)| *color)
-    }
-
-    /// What the line at the tab's top edge stands for, if the tab has one.
-    pub fn line_label(&self) -> Option<&SharedString> {
-        self.color_line.as_ref().map(|(_, label)| label)
     }
 
     /// What the glyph after the title stands for, if the tab has one.
@@ -1592,8 +1563,8 @@ fn ink_on(fill: Hsla, ink: Hsla, fallback: Hsla) -> Hsla {
 }
 
 /// What is known of a tab besides its title, in words: its pinned and modified
-/// flags, its status icon and its coloured line. `menu` picks the wording of
-/// the all-tabs menu over that of the accessible description.
+/// flags and its status icon. `menu` picks the wording of the all-tabs menu
+/// over that of the accessible description.
 fn tab_facts(
     tab: &DocumentTab,
     menu: bool,
@@ -1616,20 +1587,17 @@ fn tab_facts(
             english,
         )
     });
-    let labels = [tab.status_icon_label(), tab.line_label()]
-        .into_iter()
-        .flatten()
-        .filter_map(|label| {
-            let trimmed = label.trim();
-            if trimmed.is_empty() {
-                None
-            } else if trimmed.len() == label.len() {
-                Some(label.clone())
-            } else {
-                Some(trimmed.to_owned().into())
-            }
-        });
-    status.into_iter().chain(labels)
+    let label = tab.status_icon_label().and_then(|label| {
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
+            None
+        } else if trimmed.len() == label.len() {
+            Some(label.clone())
+        } else {
+            Some(trimmed.to_owned().into())
+        }
+    });
+    status.into_iter().chain(label)
 }
 
 /// `parts` in one line, or `None` without any.
@@ -2226,45 +2194,6 @@ impl RenderOnce for DocumentTabs {
                         .group_pressed(TAB_GROUP, move |style| style.bg(pressed_c))
                 });
 
-                let is_small = metrics.effective_size == FluentSize::Small;
-                // The layout border of a selected Medium Connected tab. What
-                // is placed absolutely is placed inside it.
-                let border = if !is_small && palette.selected_border.is_some() {
-                    crate::focus::snapped_stroke(window, theme.stroke.thin)
-                } else {
-                    px(0.)
-                };
-
-                // Coloured line on the straight part of the top edge. The
-                // focus ring lies there too, and is drawn alone.
-                let color_line = tab.line_color().filter(|_| !focus_visible).map(|color| {
-                    let (rest, pressed) = if theme.appearance.is_high_contrast() {
-                        let brand = colors.compound_brand_stroke;
-                        (
-                            ink_on(tab_bg, brand, tab_fg),
-                            ink_on(palette.bg_pressed, brand, palette.fg_pressed),
-                        )
-                    } else {
-                        (color, color)
-                    };
-                    let inset = if is_connected {
-                        metrics.connected_top_radius
-                    } else {
-                        metrics.indicator_inset
-                    } - border;
-                    div()
-                        .id(part::COLOR_LINE)
-                        .test_support()
-                        .absolute()
-                        .top(-border)
-                        .left(inset)
-                        .right(inset)
-                        .h(theme.stroke.thick)
-                        .rounded(theme.radius.circular)
-                        .bg(rest)
-                        .group_pressed(TAB_GROUP, move |style| style.bg(pressed))
-                });
-
                 // Drag insertion line (2px brand stroke at the drop edge).
                 let insertion = reorderable.then(|| {
                     let strip_id = strip_id.clone();
@@ -2353,6 +2282,7 @@ impl RenderOnce for DocumentTabs {
                     metrics.underline_pad_end_plain
                 };
 
+                let is_small = metrics.effective_size == FluentSize::Small;
                 // What is left of the tab when its title has no room at all:
                 // the icons, the trailing square and the space around them.
                 let title_inset = if !is_connected {
@@ -2362,9 +2292,15 @@ impl RenderOnce for DocumentTabs {
                 } else {
                     px(0.)
                 };
+                let border = if !is_small && palette.selected_border.is_some() {
+                    theme.stroke.thin
+                } else {
+                    px(0.)
+                };
                 let snap = |width| window.pixel_snap(width);
-                let mut narrowest =
-                    snap(pad_start) + snap(pad_end) + (snap(title_inset) + border) * 2.;
+                let mut narrowest = snap(pad_start)
+                    + snap(pad_end)
+                    + (snap(title_inset) + crate::focus::snapped_stroke(window, border)) * 2.;
                 if icon_el.is_some() {
                     narrowest += snap(TAB_ICON_EDGE) + snap(metrics.tab_gap);
                 }
@@ -2401,20 +2337,14 @@ impl RenderOnce for DocumentTabs {
                 };
                 // Small uses an overlay. Medium keeps the layout border for
                 // the tab width and focus ring inset, with bottom padding to
-                // balance the top stroke when centring the row. GPUI paints an
-                // element's own border over its children, so a coloured line
-                // needs the overlay at Medium as well.
-                let border_overlaid = is_small || color_line.is_some();
-                let selected_border_overlay = border_overlaid
+                // balance the top stroke when centring the row.
+                let selected_border_overlay = is_small
                     .then_some(palette.selected_border)
                     .flatten()
                     .map(|border_color| {
                         div()
                             .absolute()
-                            .top(-border)
-                            .left(-border)
-                            .right(-border)
-                            .bottom_0()
+                            .inset_0()
                             .border_t(theme.stroke.thin)
                             .border_l(theme.stroke.thin)
                             .border_r(theme.stroke.thin)
@@ -2462,7 +2392,7 @@ impl RenderOnce for DocumentTabs {
                                 .pb(theme.stroke.thin)
                                 .border_l(theme.stroke.thin)
                                 .border_r(theme.stroke.thin)
-                                .when(!border_overlaid, |this| this.border_color(border_color))
+                                .border_color(border_color)
                         })
                     })
                     // Drive hover fill and foreground directly from `is_hovered`
@@ -2638,7 +2568,6 @@ impl RenderOnce for DocumentTabs {
                     .children(hover_indicator)
                     .children(indicator)
                     .children(selected_border_overlay)
-                    .children(color_line)
                     .children(insertion)
                     .children(focus_ring);
 

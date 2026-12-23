@@ -12,12 +12,10 @@
 - **Behaviour change:** Enter and Space on a focused document tab call
   `on_select` once, when the key is let go. They called it when the key went
   down, again when it was let go, and for each repeat of a held key.
-- Add three options to document tabs, all off by default.
-  `DocumentTab::color_line` draws a 2px line in a colour of your choice along the
-  top of a tab. `DocumentTab::status_icon` shows an icon after the title. Both
-  take a label for screen readers and the all-tabs menu.
-  `DocumentTabs::brand_unsaved_marks` draws the unsaved dots in the brand colour.
-  See [Marking tabs](docs/components/documenttabs.md#marking-tabs).
+- Add two options to document tabs, both off by default.
+  `DocumentTab::status_icon` shows an icon after the title, with a label for
+  screen readers and the all-tabs menu. `DocumentTabs::brand_unsaved_marks` draws
+  the unsaved dots in the brand colour. See [Marking tabs](docs/components/documenttabs.md#marking-tabs).
 - Add `MenuList::with_row_gap`, which sets the gap between the rows of a menu and
   its submenus. With zero, a small menu has a row every 24px. The default is
   still 2px. See [Menu](docs/components/menu.md#sizes).
