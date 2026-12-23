@@ -8,7 +8,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use common::{MARGIN, SMALL_WINDOW, announcements, assert_announcement, bounds_of, mount, on};
+use common::{
+    MARGIN, SMALL_WINDOW, announced_during, announcements, assert_announcement, bounds_of, mount,
+    nodes_with, on,
+};
 use fluent_components::toast::part;
 use fluent_components::{
     Toast, ToastId, ToastIntent, ToastPlacement, ToastPoliteness, Toaster, ToasterState,
@@ -406,9 +409,9 @@ fn a_toast_in_a_toaster_is_announced_by_its_intent(cx: &mut TestAppContext) {
             window.find(part::container(&error)),
         )
     });
-    assert_eq!(info.role(), Some(Role::Status));
+    assert_eq!(info.role(), Some(Role::Group));
     assert_eq!(info.label(), Some("Info"));
-    assert_eq!(error.role(), Some(Role::Alert));
+    assert_eq!(error.role(), Some(Role::Group));
     assert_eq!(error.label(), Some("Error"));
     assert_eq!(error.description(), Some("It did not save."));
 }
@@ -428,7 +431,7 @@ fn a_toast_dispatched_with_no_intent_is_an_info_toast(cx: &mut TestAppContext) {
         )
     });
     assert!(glyph);
-    assert_eq!(container.role(), Some(Role::Status));
+    assert_eq!(container.role(), Some(Role::Group));
 
     // So does a toast it is replaced with.
     toaster.update(cx, |toaster, cx| {
@@ -487,17 +490,23 @@ fn a_toast_is_announced_once_with_its_title_and_its_body(cx: &mut TestAppContext
             .dismissible(true)
             .persistent(),
     );
-    pass(cx, window, ENTERED);
-    let both = announcements(cx, window);
-    assert_eq!(both.len(), 2);
-    assert_eq!(both[0], entering[0]);
-    assert_announcement(&both[1], "Alert", "Error It did not save.");
+    let mut nodes = announcements(cx, window);
+    assert_eq!(nodes.len(), 2);
+    assert_eq!(nodes[0], entering[0]);
+    assert_announcement(&nodes[1], "Alert", "Error It did not save.");
 
-    // The one left is not announced again when the other goes.
+    // Neither is announced again, and then each is in the tree once.
+    let long = Duration::from_secs(2);
+    let nothing = [""; 0];
+    assert_eq!(announced_during(cx, window, &mut nodes, long), nothing);
+    assert!(nodes.is_empty());
+    assert_eq!(nodes_with(cx, window, "Copied"), 1);
+    assert_eq!(nodes_with(cx, window, "It did not save."), 1);
+
+    // Nor is the one left when the other goes.
     toaster.update(cx, |toaster, cx| toaster.dismiss(&error, cx));
-    pass(cx, window, ENTERED);
-    draw(cx, window);
-    assert_eq!(announcements(cx, window), entering);
+    assert_eq!(announced_during(cx, window, &mut nodes, long), nothing);
+    assert_eq!(nodes_with(cx, window, "Copied"), 1);
 }
 
 #[gpui_kit::test]
@@ -545,7 +554,7 @@ fn a_toast_on_its_own_is_announced_as_it_is_asked_to_be(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn a_toast_on_its_own_is_its_intent_s_status_or_alert(cx: &mut TestAppContext) {
+fn a_toast_on_its_own_is_a_group_with_its_title_and_body(cx: &mut TestAppContext) {
     let window = mount(cx, SMALL_WINDOW, |_, _| {
         vec![
             Toast::new("Saved")
@@ -555,7 +564,7 @@ fn a_toast_on_its_own_is_its_intent_s_status_or_alert(cx: &mut TestAppContext) {
         ]
     });
     let toast = on(cx, window, |window, _| window.find(part::SURFACE));
-    assert_eq!(toast.role(), Some(Role::Alert));
+    assert_eq!(toast.role(), Some(Role::Group));
     assert_eq!(toast.label(), Some("Saved"));
     assert_eq!(toast.description(), Some("Everyone can see it."));
     let width = on(cx, window, |window, _| {

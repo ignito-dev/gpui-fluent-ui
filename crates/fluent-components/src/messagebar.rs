@@ -502,12 +502,11 @@ impl RenderOnce for MessageBar {
             .clone()
             .or_else(|| self.title.clone())
             .unwrap_or_else(|| self.body.clone());
-        // A status is announced when the screen reader is next idle, an
-        // alert at once: Fluent's `polite` for info and its `assertive` for
-        // the rest, which it gives success too.
-        let (role, live) = match self.intent {
-            MessageBarIntent::Info => (Role::Status, accesskit::Live::Polite),
-            _ => (Role::Alert, accesskit::Live::Assertive),
+        // An info bar is announced when the screen reader is next idle and
+        // the others at once, as Fluent does with success too.
+        let live = match self.intent {
+            MessageBarIntent::Info => accesskit::Live::Polite,
+            _ => accesskit::Live::Assertive,
         };
         let announcement = crate::live_status::announcement(
             ElementId::from((self.id.clone(), ANNOUNCEMENT)),
@@ -712,7 +711,7 @@ impl RenderOnce for MessageBar {
 
         let root = div()
             .id(self.id)
-            .role(role)
+            .role(Role::Group)
             .aria_label(name)
             .when(self.title.is_some(), |this| {
                 this.aria_description(self.body.clone())

@@ -509,13 +509,6 @@ impl Toast {
         self.priority = priority;
         self
     }
-
-    fn role(&self) -> Role {
-        match self.politeness() {
-            ToastPoliteness::Polite => Role::Status,
-            ToastPoliteness::Assertive => Role::Alert,
-        }
-    }
 }
 
 impl Styled for Toast {
@@ -823,7 +816,7 @@ impl RenderOnce for Toast {
         div()
             .id(id)
             .when(!in_toaster, |this| {
-                this.role(self.role())
+                this.role(Role::Group)
                     .aria_label(self.title.clone())
                     .when_some(self.body.clone(), |this, body| this.aria_description(body))
             })
@@ -1515,7 +1508,6 @@ impl Toaster {
             dismiss_in_toaster: Some(dismiss),
             ..placed.toast.clone()
         };
-        let role = toast.role();
         let label = toast.title.clone();
         let description = toast.body.clone();
         let focus_visible = is_focus_visible(&placed.focus, window);
@@ -1543,7 +1535,9 @@ impl Toaster {
             .test_support()
             .track_focus(&placed.focus)
             .key_context(KEY_CONTEXT)
-            .role(role)
+            // Fluent's is a `listitem` of the toaster's `list`. The toaster
+            // has no node here, and an item needs its list.
+            .role(Role::Group)
             .aria_label(label)
             .when_some(description, |this, body| this.aria_description(body))
             .relative()

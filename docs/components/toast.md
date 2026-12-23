@@ -145,10 +145,12 @@ once.
 
 ## Keyboard and accessibility
 
-A toast is `Role::Status` when it is polite and `Role::Alert` when it is
-assertive, named by its title and described by its body. A screen reader
-announces the title and then the body when the toast appears, and again only
-when that text changes. In a toaster, each
+A toast is a `Role::Group`, named by its title and described by its body. A
+screen reader announces the title and then the body when the toast appears, and
+again only when that text changes: when the reader is next idle for a polite
+toast, at once for an assertive one. The announcement is a `Role::Status` or
+`Role::Alert` of its own, which leaves the accessibility tree after a second, so
+the text is then there once. In a toaster, each
 toast is a tab stop, the oldest first; focus in one pauses every timer. The
 dismiss link is `Role::Link`, named by its text or by `dismiss_label`, and is
 the first stop inside its toast, before the footer's links. What `media` and
@@ -188,4 +190,5 @@ stories passes a `Link`: "Dismiss" inside a `ToastTrigger`, or "Undo". Here
 the action is that one link, which always dismisses the toast in a toaster,
 after `on_dismiss` has run. Fluent's link without an `href` is a `<button>`
 to a screen reader. Here every `Link` is `Role::Link`, so the dismiss link is
-announced as a link.
+announced as a link. Fluent's toasts are the items of a list. Here each is a
+group, as the toaster has no node of its own.

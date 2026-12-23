@@ -5,6 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+#[cfg(feature = "messagebar")]
+use gpui_kit::Task;
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Bounds, Context, Div, Element, ElementId, Empty,
@@ -14,6 +16,8 @@ use gpui_kit::{
     Subscription, WeakFocusHandle, Window, WindowId, accesskit, canvas, deferred, div, point, px,
     size,
 };
+#[cfg(feature = "messagebar")]
+use web_time::Duration;
 
 /// Deferred priority for a rootless live-status node: strictly
 /// above every modal dialog (`10..=98`) and popup (`POPUP_PRIORITY = 100`) so
@@ -140,19 +144,56 @@ impl From<PoliteStatusSpec> for LiveStatusSpec {
     }
 }
 
-/// The identity of an [`announcement`] under its element path.
+/// How long an [`announcement`] stays in the accessibility tree. Then the
+/// message is there once, as what is on screen.
+///
+/// Fluent takes its text away after 500ms (`MESSAGE_DURATION`), which a browser
+/// has given to the screen reader by then. Here Windows is only told that there
+/// is an announcement, and the screen reader comes back to ask for the words.
+/// One that is busy speaking gets twice as long.
 #[cfg(feature = "messagebar")]
-struct Announced;
+const ANNOUNCED_FOR: Duration = Duration::from_secs(1);
 
-/// Announces the text of a message that is on screen for as long as it is
-/// drawn: once when it appears, and again only when `message` changes.
+/// What an [`announcement`] says, under its element path.
+#[cfg(feature = "messagebar")]
+#[derive(Default)]
+struct Announced {
+    message: SharedString,
+    /// Runs while the message is in the tree.
+    showing: Option<Task<()>>,
+}
+
+#[cfg(feature = "messagebar")]
+impl Announced {
+    /// Shows `message` for [`ANNOUNCED_FOR`] if it is a new one. Returns
+    /// whether it is still in the tree.
+    fn show(&mut self, message: &SharedString, cx: &mut Context<Self>) -> bool {
+        if self.message != *message {
+            self.message = message.clone();
+            let timer = cx.background_executor().timer(ANNOUNCED_FOR);
+            self.showing = Some(cx.spawn(async move |this, cx| {
+                timer.await;
+                this.update(cx, |this, cx| {
+                    this.showing = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        self.showing.is_some()
+    }
+}
+
+/// Announces the text of a message that is on screen, once when it appears and
+/// again only when `message` changes.
 ///
 /// It is announced from a node of its own. A live node's children are live
 /// too, so marking the message itself would also announce its buttons, and
-/// its name leaves out the body.
+/// its name leaves out the body. The node goes after [`ANNOUNCED_FOR`], which
+/// no platform announces, so that the message is not read twice.
 ///
-/// The text stays while the window is in the background or behind a dialog:
-/// taking it away there would announce it again on the way back.
+/// The text stays that long in the background or behind a dialog too: taking
+/// it away there would announce it again on the way back.
 #[cfg(feature = "messagebar")]
 pub(crate) fn announcement(
     id: impl Into<ElementId>,
@@ -165,10 +206,13 @@ pub(crate) fn announcement(
         return Empty.into_any_element();
     }
     let id = id.into();
-    let identity = window.use_keyed_state(id.clone(), cx, |_, _| Announced);
+    let announced = window.use_keyed_state(id.clone(), cx, |_, _| Announced::default());
+    if !announced.update(cx, |announced, cx| announced.show(&message, cx)) {
+        return Empty.into_any_element();
+    }
     live_status_anchor(
         LiveStatusSpec {
-            key: identity.entity_id(),
+            key: announced.entity_id(),
             element_id: id,
             live,
             keep_node: Rc::new(|_| true),

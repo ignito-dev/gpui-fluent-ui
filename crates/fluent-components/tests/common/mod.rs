@@ -609,6 +609,45 @@ pub fn announcements(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<(S
     found
 }
 
+/// Lets `duration` pass and returns what was announced meanwhile: the text of
+/// each announcement node that came or changed its words since `before`, which
+/// is when the platforms tell a screen reader. `before` is left as the last
+/// frame has it.
+pub fn announced_during(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    before: &mut Vec<(String, Value)>,
+    duration: std::time::Duration,
+) -> Vec<String> {
+    let step = std::time::Duration::from_millis(10);
+    let mut said = Vec::new();
+    let mut left = duration;
+    loop {
+        let now = announcements(cx, handle);
+        said.extend(
+            now.iter()
+                .filter(|node| !before.contains(node))
+                .filter_map(|(_, aria)| aria["label"].as_str().map(str::to_owned)),
+        );
+        *before = now;
+        if left.is_zero() {
+            return said;
+        }
+        cx.executor().advance_clock(step.min(left));
+        cx.run_until_parked();
+        left = left.saturating_sub(step);
+    }
+}
+
+/// How many nodes of the tree sent to assistive technology hold `text`.
+pub fn nodes_with(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> usize {
+    let nodes = announced(cx, handle);
+    nodes
+        .iter()
+        .filter(|(_, aria)| aria.to_string().contains(text))
+        .count()
+}
+
 /// Checks that `node` is announced as `role` and says `text`, in the label
 /// Windows and Linux read out and in the value macOS does.
 #[track_caller]

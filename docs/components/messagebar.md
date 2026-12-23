@@ -68,13 +68,14 @@ back what the builders set. `MessageBar` is `Styled`.
 
 ## Keyboard and accessibility
 
-An info bar is `Role::Status`, announced politely; a success, warning or
-error bar is `Role::Alert`. The bar is named by its title and described by
-its body ("Not saved", "Your changes could not be saved."), or named by its
+The bar is a `Role::Group`, named by its title and described by its body
+("Not saved", "Your changes could not be saved."), or named by its
 `accessibility_label`. A screen reader announces the name and then the body
 when the bar appears, and again only when that text changes: an info bar when
 the reader is next idle, the others at once. The link and the buttons are not
-announced. In a cached view this needs GPUI Kit's `Root` as the window's root.
+announced. The announcement is a `Role::Status` or `Role::Alert` of its own,
+which leaves the accessibility tree after a second, so the text is then there
+once. In a cached view this needs GPUI Kit's `Root` as the window's root.
 Tab reaches the link, then the actions, then the
 dismiss button. A disabled dismiss button does nothing.
 
