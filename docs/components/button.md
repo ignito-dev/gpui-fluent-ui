@@ -76,7 +76,7 @@ impl Render for Document {
 | Menu button | `menu_button()` | A chevron after the content: 12px, or 16px on a large button, and none on an icon-only one. While `expanded(true)` it is drawn in its appearance's selected colours. Fluent's `MenuButton`: see [MenuButton](menubutton.md) |
 | Opens something | `expanded(bool)` | Says the button opens a menu or a popover, and whether that is open now |
 | Click | `on_click(impl Fn(&ClickEvent, &mut Window, &mut App) + 'static)` | Called for a click, Enter and Space |
-| Access key | `access_key(char)` | Alt and the key press the button from anywhere in the window. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key press the button from anywhere in the window. See [Access keys](README.md#access-keys) |
 | Name | `accessibility_label(impl Into<SharedString>)` | Replaces the label as the name. Required for an icon-only button |
 | Description | `accessibility_description(impl Into<SharedString>)` | More about the button than its name says, read after the name |
 | Focus | `track_focus(&FocusHandle)`, `tab_index(isize)` (0 by default), `tab_stop(bool)` (on by default) | A button that is not a tab stop can still be focused by the pointer or through its handle |

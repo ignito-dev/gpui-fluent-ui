@@ -103,10 +103,10 @@ before the bar took it, so a handler that dispatches an action with
 | --- | --- | --- |
 | A menu | `menu(MenuBarMenu)`, `menus(impl IntoIterator<Item = MenuBarMenu>)` | In order, start to end |
 | Its name and id | `MenuBarMenu::new(id, label)` | The id must be the menu's own in the bar, and its items' ids unique across the whole bar |
-| Its access key | `MenuBarMenu::access_key(char)` | One character of the name, unique in the bar: `f` for File |
+| Its access key | `MenuBarMenu::access_key(impl Into<AccessKey>)` | One character of the name, unique in the bar: `f` for File |
 | Its rows | `item(MenuItem)`, `entry(impl Into<MenuEntry>)`, `entries(…)`, `divider()`, `header(…)`, `list(MenuList)`, `has_icons(bool)`, `has_checkmarks(bool)` | As [Menu](menu.md)'s |
 | A disabled menu | `MenuBarMenu::disabled(bool)` | Drawn disabled; it does not open and the keyboard passes over it |
-| An item's access key | `MenuItem::access_key(char)` | Underlined while the menu was opened by the keyboard; pressing it activates the item |
+| An item's access key | `MenuItem::access_key(impl Into<AccessKey>)` | Underlined while the menu was opened by the keyboard; pressing it activates the item |
 | Collapsed | `collapsed(bool)` | One menu button holding every menu as a submenu, for a narrow window |
 | The window's keys | `window_keys(bool)` | `true` by default: Alt, F10 and Alt+letter reach the bar from anywhere in its window. Give them to one bar a window |
 | Size | `Sizable` (`small()`, `medium()`, `large()`, `with_size(FluentSize)`) | Unset by default (follows `control_size`); Small uses 24px items in a 32px bar and opens small menus; Large maps to Medium |

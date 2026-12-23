@@ -85,6 +85,10 @@
 - Fix the open lists of `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox` and
   `TagPicker` losing sight of the option the keyboard is on when the application
   changes its density or text size.
+- Add `AccessKey`, for a control whose underlined letter is not the first one in
+  its label: `access_key(AccessKey::new('c').at(6))` underlines the c of "case" in
+  "Match case". Every `access_key` now takes `impl Into<AccessKey>`, so
+  `access_key('c')` still compiles.
 
 ## 0.2.3-alpha (2026-12-23)
 

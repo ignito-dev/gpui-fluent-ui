@@ -50,7 +50,7 @@ and [FontPicker](fontpicker.md). Elsewhere they are 2px apart, as Fluent has the
 An access key is a letter that works a control with Alt from anywhere in the
 window. `Button`, `CompoundButton`, `SplitButton`, `Checkbox`, `Radio`,
 `Switch`, `Field` and the menus of a [MenuBar](menubar.md) take one with
-`access_key(char)`:
+`access_key`:
 
 ```rust
 Button::new("replace-all").label("Replace All").access_key('A')
@@ -61,6 +61,19 @@ either case is underlined, unless the key is a capital the label has: `'A'`
 above is the second word's. A letter that is not in the label still works
 and is not shown, so add it to a label in another script yourself: "查找(F)".
 A key alone in brackets is underlined before any other.
+
+Where a translator marked another letter, say which with `AccessKey`. It takes
+the place of the letter in the label, in bytes, as `str::find` counts them:
+
+```rust
+use gpui_fluent_ui::component::{AccessKey, Checkbox};
+
+// The c of "case", not of "Match". In a Windows caption: "Match &case".
+Checkbox::new("match-case").label("Match case").access_key(AccessKey::new('c').at(6))
+```
+
+The place decides only what is underlined. One that does not hold the key's
+letter is ignored, as after a change to the label's text.
 
 The items of a menu have access keys too, pressed without Alt while the menu
 is open. A menu that the keyboard opened underlines them, and its submenus do

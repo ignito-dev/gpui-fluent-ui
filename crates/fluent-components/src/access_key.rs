@@ -29,6 +29,56 @@ use web_time::{Duration, Instant};
 
 use crate::layout::{Reach, Way, way_to};
 
+/// The letter that works a control with Alt, or an item of an open menu alone.
+///
+/// Made from the letter: `access_key('s')`. The control underlines the letter
+/// in its text where it stands alone in brackets, as in "開く(O)...", or else
+/// the first one. A capital looks for that capital first, so `'A'` is the
+/// second word's in "Replace All".
+///
+/// Where a translator marked another one, [`at`](Self::at) says which:
+///
+/// ```ignore
+/// // The c of "case", not of "Match".
+/// Checkbox::new("case").label("Match case").access_key(AccessKey::new('c').at(6))
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AccessKey {
+    key: char,
+    at: Option<usize>,
+}
+
+impl AccessKey {
+    /// The access key `key`, in either case.
+    pub const fn new(key: char) -> Self {
+        Self { key, at: None }
+    }
+
+    /// Underlines the letter that starts at the byte `at` of the control's
+    /// text: where the character after the `&` of a Windows caption is once
+    /// the `&` is taken out.
+    ///
+    /// It changes nothing about which key works the control. A place that is
+    /// not one of the key's own letters, as past the end of the text or in the
+    /// middle of a character, is ignored.
+    #[must_use]
+    pub const fn at(mut self, at: usize) -> Self {
+        self.at = Some(at);
+        self
+    }
+
+    /// The letter.
+    pub const fn key(&self) -> char {
+        self.key
+    }
+}
+
+impl From<char> for AccessKey {
+    fn from(key: char) -> Self {
+        Self::new(key)
+    }
+}
+
 /// Whether `typed` is the access key `key`, whatever the case of either.
 pub(crate) fn is_key(key: char, typed: char) -> bool {
     key.to_lowercase().eq(typed.to_lowercase())
@@ -39,18 +89,35 @@ fn first(label: &str, key: char) -> Option<Range<usize>> {
     find(label, |c| is_key(key, c))
 }
 
-/// Where a control's or menu item's `label` shows its access key: at a key
-/// [`in_brackets`], or at the first character that is `key`
-/// exactly when `key` is a capital, so `A` is the second word of
-/// "Replace All", and otherwise at the [`first`] in any case.
-pub(crate) fn position(label: &str, key: char) -> Option<Range<usize>> {
-    in_brackets(label, key)
+/// Where a control's or menu item's `label` shows its access key: at the place
+/// the key says if it is there, at a key [`in_brackets`], or at the first
+/// character that is `key` exactly when `key` is a capital, so `A` is the
+/// second word of "Replace All", and otherwise at the [`first`] in any case.
+pub(crate) fn position(label: &str, key: AccessKey) -> Option<Range<usize>> {
+    let AccessKey { key, at } = key;
+    at.and_then(|at| placed(label, key, at))
+        .or_else(|| in_brackets(label, key))
         .or_else(|| {
             key.is_uppercase()
                 .then(|| find(label, |c| c == key))
                 .flatten()
         })
         .or_else(|| first(label, key))
+}
+
+/// The character of `label` that starts at the byte `at`, if it is `key`.
+fn placed(label: &str, key: char, at: usize) -> Option<Range<usize>> {
+    let c = label.get(at..)?.chars().next()?;
+    is_key(key, narrow(c)).then(|| at..at + c.len_utf8())
+}
+
+/// The ASCII character that `c` is the full-width form of, or `c`.
+fn narrow(c: char) -> char {
+    match c {
+        // Full-width forms are ASCII's, moved by a constant.
+        '！'..='～' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        _ => c,
+    }
 }
 
 /// The last `key` that stands alone in brackets in `label`, as a label in a
@@ -63,12 +130,7 @@ fn in_brackets(label: &str, key: char) -> Option<Range<usize>> {
             let at = open + bracket.len();
             let mut inside = label[at..].chars();
             let c = inside.next()?;
-            let narrow = match c {
-                // Full-width forms are ASCII's, moved by a constant.
-                '！'..='～' => char::from_u32(c as u32 - 0xFEE0)?,
-                _ => c,
-            };
-            (is_key(key, narrow) && matches!(inside.next(), Some(')' | '）')))
+            (is_key(key, narrow(c)) && matches!(inside.next(), Some(')' | '）')))
                 .then(|| at..at + c.len_utf8())
         })
 }
@@ -101,9 +163,9 @@ pub(crate) fn underlined(label: SharedString, at: Range<usize>, thickness: Pixel
 
 /// The shortcut stored in GPUI's accessibility tree for `key`, as `Alt+F`.
 /// None on macOS, where Option and a letter type a character.
-pub(crate) fn shortcut(key: char, cx: &App) -> Option<SharedString> {
+pub(crate) fn shortcut(key: AccessKey, cx: &App) -> Option<SharedString> {
     (cx.platform_info().os != OperatingSystem::Mac)
-        .then(|| format!("Alt+{}", crate::keys::uppercase_key_char(key)).into())
+        .then(|| format!("Alt+{}", crate::keys::uppercase_key_char(key.key)).into())
 }
 
 pub(crate) fn single_char(text: &str) -> Option<char> {
@@ -359,7 +421,7 @@ pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
 /// Where to underline the access key `key` in `label`, while they show.
 pub(crate) fn shown(
     label: &str,
-    key: Option<char>,
+    key: Option<AccessKey>,
     window: &Window,
     cx: &App,
 ) -> Option<Range<usize>> {
@@ -398,7 +460,7 @@ fn hold<T: 'static>(value: Rc<T>, window: &mut Window) {
 /// Makes the element this is a child of the target of `key`. The key focuses
 /// `focus`, unless `takes_focus` is false, and does `activate`.
 pub(crate) fn target(
-    key: char,
+    key: AccessKey,
     focus: &FocusHandle,
     takes_focus: bool,
     activate: Option<Activate>,
@@ -409,12 +471,12 @@ pub(crate) fn target(
 /// Makes the box that tracks `focus` the target of `key`, which focuses the
 /// first tab stop in it.
 #[cfg(feature = "field")]
-pub(crate) fn box_target(key: char, focus: &FocusHandle) -> impl IntoElement + use<> {
+pub(crate) fn box_target(key: AccessKey, focus: &FocusHandle) -> impl IntoElement + use<> {
     paint_target(key, focus.clone(), true, true, None)
 }
 
 fn paint_target(
-    key: char,
+    key: AccessKey,
     focus: FocusHandle,
     takes_focus: bool,
     is_box: bool,
@@ -429,7 +491,7 @@ fn paint_target(
             // A scroll container still paints its fully clipped children.
             let clip = window.content_mask().bounds;
             let target = Rc::new(Target {
-                key,
+                key: key.key,
                 focus,
                 takes_focus,
                 is_box,
@@ -930,8 +992,32 @@ fn is_focus_in_popup(_: &Window, _: &App) -> bool {
 mod tests {
     use super::*;
 
+    fn position(label: &str, key: impl Into<AccessKey>) -> Option<Range<usize>> {
+        super::position(label, key.into())
+    }
+
     fn shown(label: &str, key: char) -> Option<&str> {
         position(label, key).map(|range| &label[range])
+    }
+
+    #[test]
+    fn a_place_is_used_only_where_the_key_is() {
+        let at = |label, key, at| position(label, AccessKey::new(key).at(at));
+        assert_eq!(at("Match case", 'c', 6), Some(6..7));
+        assert_eq!(at("Match Case", 'c', 6), Some(6..7));
+        // Before a key in brackets and a capital's own search.
+        assert_eq!(at("Fit (F)", 'f', 0), Some(0..1));
+        assert_eq!(at("all All", 'A', 0), Some(0..1));
+        assert_eq!(at("größer öffnen", 'ö', 9), Some(9..11));
+        assert_eq!(at("ＦとＦ", 'f', 6), Some(6..9));
+        // Past the end, at it, inside a character and on another letter: as
+        // without a place.
+        let label = "größer öffnen";
+        for wrong in [usize::MAX, 100, label.len(), 3, 10, 0] {
+            assert_eq!(at(label, 'ö', wrong), Some(2..4), "{wrong}");
+        }
+        assert_eq!(at("", 'c', 0), None);
+        assert_eq!(at("Zoom", 'x', 0), None);
     }
 
     #[test]

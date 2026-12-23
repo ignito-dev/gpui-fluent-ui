@@ -10,6 +10,7 @@ use gpui_kit::{
     Window, div, prelude::FluentBuilder as _,
 };
 
+use crate::access_key::AccessKey;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     FluentSize, Sizable, Text, TextRole,
@@ -116,7 +117,7 @@ pub struct Radio {
     on_change: Option<ChangeHandler>,
     accessibility_label: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     tab_index: isize,
     tab_stop: bool,
     /// The radio's one-based place in its group, and the group's length.
@@ -214,8 +215,8 @@ impl Radio {
     /// is held. Which character to choose, and what comes first where several
     /// controls have it, is as for a Button's access key.
     /// A radio that is chosen already only takes focus.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -463,7 +464,7 @@ impl RenderOnce for Radio {
             let [top, end, bottom, start] = style.label_padding;
             let padded = div().pt(top).pe(end, cx).pb(bottom).ps(start, cx);
             let first_line = Text::new(label)
-                .access_key(access_key)
+                .underline_key(access_key)
                 .presentational(true)
                 .with_role(style.label_role)
                 .font_family(font_family.clone())

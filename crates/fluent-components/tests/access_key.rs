@@ -11,7 +11,7 @@ use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_fo
 use fluent_components::layout::{KeptInView, Page, reveal_tab_focus};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
-    Button, Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker,
+    AccessKey, Button, Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker,
     DatePickerState, Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState,
     Field, FontPicker, FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem,
     MenuList, Popover, Radio, RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState,
@@ -358,6 +358,137 @@ fn a_capital_underlines_its_capital_and_a_key_not_in_the_label_nothing(cx: &mut 
         key(window, "alt-x", cx);
         assert_eq!(taken(&log), ["absent"]);
     });
+}
+
+/// Where the text of every underlined letter starts, from the left of the
+/// window, in the order they are painted.
+fn marks(window: &Window) -> Vec<Pixels> {
+    let scale = window.scale_factor();
+    let marks = window.painted_underlines();
+    let left = |x: f32| px(x / scale);
+    marks
+        .iter()
+        .map(|mark| left(mark.bounds.origin.x.as_f32()))
+        .collect()
+}
+
+/// Every control that takes an access key, one under another, each named
+/// "Match case" and with `access_key`.
+fn every_control(access_key: AccessKey) -> Vec<AnyElement> {
+    const NAME: &str = "Match case";
+    let menu = || MenuItem::new("item", NAME).access_key(access_key);
+    vec![
+        MenuBar::new("bar")
+            .menus([MenuBarMenu::new("name", NAME)
+                .access_key(access_key)
+                .item(menu())])
+            .into_any_element(),
+        Button::new("button")
+            .label(NAME)
+            .access_key(access_key)
+            .into_any_element(),
+        Button::new("wrapped")
+            .label(NAME)
+            .wrap_label(true)
+            .access_key(access_key)
+            .into_any_element(),
+        CompoundButton::new("compound")
+            .label(NAME)
+            .secondary_content("Second line")
+            .access_key(access_key)
+            .into_any_element(),
+        SplitButton::new("split")
+            .label(NAME)
+            .access_key(access_key)
+            .into_any_element(),
+        Checkbox::new("checkbox")
+            .label(NAME)
+            .access_key(access_key)
+            .into_any_element(),
+        Radio::new("radio")
+            .label(NAME)
+            .access_key(access_key)
+            .into_any_element(),
+        Switch::new("switch")
+            .label(NAME)
+            .access_key(access_key)
+            .into_any_element(),
+        Switch::new("required")
+            .label(NAME)
+            .required(true)
+            .access_key(access_key)
+            .into_any_element(),
+        Field::new("field", NAME)
+            .access_key(access_key)
+            .child(Button::new("in-field").label("Browse"))
+            .into_any_element(),
+        Field::new("with-info", NAME)
+            .info("More about it")
+            .access_key(access_key)
+            .child(Button::new("in-info").label("Browse"))
+            .into_any_element(),
+    ]
+}
+
+#[gpui_kit::test]
+fn every_control_underlines_the_letter_its_key_says(cx: &mut TestAppContext) {
+    let shown = |cx: &mut TestAppContext, key: AccessKey| {
+        let (window, _) = mount_page(cx, move |_, _, _| {
+            vec![
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .children(every_control(key))
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            hold_alt(window, true, cx);
+            let controls = marks(window);
+            hold_alt(window, false, cx);
+            // Alt alone went to the bar. Its name and the item of its menu.
+            self::key(window, "down", cx);
+            (controls, marks(window))
+        })
+    };
+    let first = shown(cx, 'c'.into());
+    assert_eq!((first.0.len(), first.1.len()), (11, 2));
+    let placed = shown(cx, AccessKey::new('c').at(6));
+    assert_eq!((placed.0.len(), placed.1.len()), (11, 2));
+    let pairs =
+        |a: &[Pixels], b: &[Pixels]| -> Vec<_> { a.iter().zip(b).map(|(a, b)| *b - *a).collect() };
+    for moved in pairs(&first.0, &placed.0)
+        .into_iter()
+        .chain(pairs(&first.1, &placed.1))
+    {
+        // As far as "ch " is wide, at the least.
+        assert!(moved > px(8.), "{moved:?}");
+    }
+    // What is no place of the key is as if it were not said.
+    for wrong in [0, 4, 10, 99] {
+        assert_eq!(shown(cx, AccessKey::new('c').at(wrong)), first, "{wrong}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_placed_key_works_its_control(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let log = log.clone();
+        vec![
+            Checkbox::new("case")
+                .label("Match case")
+                .access_key(AccessKey::new('c').at(6))
+                .on_change(move |_, _, _| log.borrow_mut().push("case".into()))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        key(window, "alt-c", cx);
+        assert_eq!(taken(&log), ["case"]);
+    });
+    let nodes = announced(cx, window);
+    assert_eq!(shortcut_of(&nodes, "case"), "Alt+C");
 }
 
 #[gpui_kit::test]

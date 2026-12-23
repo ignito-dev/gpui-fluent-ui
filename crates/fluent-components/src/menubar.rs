@@ -35,6 +35,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, transparent_black,
 };
 
+use crate::access_key::AccessKey;
 use crate::button::{ButtonShape, Metrics, Palette};
 use crate::focus::{inner_focus_ring, is_focus_visible};
 use crate::menu::{HitboxSlot, PopupFocusStack, access_key_label};
@@ -77,7 +78,7 @@ pub(crate) fn init(cx: &mut App) {
 pub struct MenuBarMenu {
     id: ElementId,
     label: SharedString,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     disabled: bool,
     list: MenuList,
 }
@@ -104,8 +105,8 @@ impl MenuBarMenu {
     ///
     /// Choose one character of the name, unique in the bar and following
     /// well-known use: `f` for File, `e` for Edit, `v` for View.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -309,7 +310,7 @@ impl Styled for MenuBar {
 #[derive(Clone)]
 struct Slot {
     id: ElementId,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     disabled: bool,
     /// The focus of its name.
     name: FocusHandle,
@@ -408,7 +409,7 @@ impl BarState {
             !slot.disabled
                 && slot
                     .access_key
-                    .is_some_and(|key| crate::access_key::is_key(key, typed))
+                    .is_some_and(|key| crate::access_key::is_key(key.key(), typed))
         })
     }
 

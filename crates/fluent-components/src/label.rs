@@ -14,6 +14,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _,
 };
 
+use crate::access_key::AccessKey;
 use crate::{FluentSize, Sizable, Text, TextRole};
 
 /// The element ids of a label's parts, below the label's own id when it has
@@ -56,7 +57,7 @@ pub struct Label {
     weight: LabelWeight,
     required: bool,
     disabled: bool,
-    access_key: Option<char>,
+    underline_key: Option<AccessKey>,
     style: StyleRefinement,
 }
 
@@ -70,7 +71,7 @@ impl Label {
             weight: LabelWeight::default(),
             required: false,
             disabled: false,
-            access_key: None,
+            underline_key: None,
             style: StyleRefinement::default(),
         }
     }
@@ -121,8 +122,8 @@ impl Label {
 
     /// Underlines `key` in the text while the window shows its access keys.
     #[cfg(any(feature = "switch", feature = "infolabel"))]
-    pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
-        self.access_key = key;
+    pub(crate) fn underline_key(mut self, key: Option<AccessKey>) -> Self {
+        self.underline_key = key;
         self
     }
 
@@ -193,7 +194,7 @@ impl RenderOnce for Label {
         let label = div()
             .relative()
             .flex_none()
-            .child(text(self.text.clone(), color).access_key(self.access_key));
+            .child(text(self.text.clone(), color).underline_key(self.underline_key));
         if !self.required {
             return finish(label, self.id);
         }

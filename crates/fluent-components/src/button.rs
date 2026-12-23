@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key::AccessKey;
 use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 #[cfg(feature = "splitbutton")]
@@ -141,7 +142,7 @@ pub struct Button {
     menu_button: bool,
     /// `None` for a button that opens nothing.
     expanded: Option<bool>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     /// Set on the two halves of a `SplitButton`.
     #[cfg(feature = "splitbutton")]
     split_half: Option<Half>,
@@ -603,8 +604,8 @@ impl Button {
     /// macOS, where Option and a letter type a character. Nothing is
     /// underlined while nothing in the window has focus, though the key
     /// works.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -1652,7 +1653,7 @@ impl RenderOnce for Button {
                     return this.child(wrapped_label(label, role, weight, underline));
                 }
                 let label = Text::new(label)
-                    .access_key(access_key)
+                    .underline_key(access_key)
                     .presentational(true)
                     .with_id(part::LABEL)
                     .with_role(role)

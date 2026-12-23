@@ -43,6 +43,7 @@ use gpui_kit::{
     deferred, div, point, prelude::FluentBuilder as _, px, transparent_black,
 };
 
+use crate::access_key::AccessKey;
 use crate::chrome::is_window_chrome;
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::icon::IconSlot;
@@ -253,7 +254,7 @@ pub struct MenuItem {
     on_click: Option<ClickHandler>,
     on_change: Option<ChangeHandler>,
     persist_on_click: Option<bool>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
 }
 
 impl MenuItem {
@@ -423,8 +424,8 @@ impl MenuItem {
     /// Choose one character of the text, unique within its list: the
     /// character after the `&` in a Windows label (`E&xit` is `x`). An item
     /// with no access key is found by its first character, as in any menu.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -2060,7 +2061,7 @@ struct Slot {
     label: SharedString,
     opens_submenu: bool,
     disabled: bool,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
 }
 
 /// The colours and lengths a menu is drawn with.
@@ -2372,7 +2373,7 @@ fn access_key(
         .filter(|at| {
             slots[*at]
                 .access_key
-                .is_some_and(|key| crate::access_key::is_key(key, typed))
+                .is_some_and(|key| crate::access_key::is_key(key.key(), typed))
         })
         .collect();
     match matching.as_slice() {
@@ -2416,7 +2417,7 @@ fn access_key(
 /// `thickness` in the text's colour, while access keys are shown.
 pub(crate) fn access_key_label(
     label: SharedString,
-    key: Option<char>,
+    key: Option<AccessKey>,
     thickness: Pixels,
 ) -> AnyElement {
     match key.and_then(|key| crate::access_key::position(&label, key)) {

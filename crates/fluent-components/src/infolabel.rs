@@ -24,6 +24,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key::AccessKey;
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
@@ -106,7 +107,7 @@ pub struct InfoLabel {
     weight: LabelWeight,
     required: bool,
     disabled: bool,
-    access_key: Option<char>,
+    underline_key: Option<AccessKey>,
     button_label: SharedString,
     open: Option<bool>,
     default_open: bool,
@@ -128,7 +129,7 @@ impl InfoLabel {
             weight: LabelWeight::default(),
             required: false,
             disabled: false,
-            access_key: None,
+            underline_key: None,
             button_label: SharedString::new_static(INFO_BUTTON_LABEL),
             open: None,
             default_open: false,
@@ -142,8 +143,8 @@ impl InfoLabel {
 
     /// Underlines `key` in the label while the window shows its access keys.
     #[cfg(feature = "field")]
-    pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
-        self.access_key = key;
+    pub(crate) fn underline_key(mut self, key: Option<AccessKey>) -> Self {
+        self.underline_key = key;
         self
     }
 
@@ -617,7 +618,7 @@ impl RenderOnce for InfoLabel {
             .with_id(part::LABEL)
             .with_size(size)
             .with_weight(self.weight)
-            .access_key(self.access_key)
+            .underline_key(self.underline_key)
             .required(self.required)
             .disabled(self.disabled);
         let root = div()

@@ -10,6 +10,7 @@ use gpui_kit::{
     StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::access_key::AccessKey;
 use crate::button::{Announced, Facet, Metrics, Palette};
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
@@ -143,7 +144,7 @@ pub struct CompoundButton {
     focus_handle: Option<FocusHandle>,
     tab_index: isize,
     tab_stop: bool,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     style: StyleRefinement,
 }
 
@@ -322,8 +323,8 @@ impl CompoundButton {
     /// The access key: Alt and the key press the button from anywhere in the
     /// window, as a click does, and it is underlined in the label while Alt
     /// is held. See [`Button::access_key`](crate::Button::access_key).
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -510,7 +511,7 @@ impl RenderOnce for CompoundButton {
                     // The label is the button's name, so it is not read again.
                     this.child(
                         Text::new(label)
-                            .access_key(access_key)
+                            .underline_key(access_key)
                             .presentational(true)
                             .with_id(part::LABEL)
                             .with_role(role)

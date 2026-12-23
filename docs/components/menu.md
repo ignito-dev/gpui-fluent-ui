@@ -89,7 +89,7 @@ On `MenuItem::new(id, label)`:
 | Icon | `icon(impl Into<Icon>)` | Before the text |
 | Icon under the pointer | `hover_icon(impl Into<Icon>)` | Shown instead of the icon while the pointer is on the item or its submenu is open, in the brand colour: usually the filled variant (`IconName::CutFilled` for `IconName::Cut`). Fluent's own examples pass every item's icon as such a pair. A disabled item keeps its icon |
 | Shortcut | `shortcut(impl Into<SharedString>)` | Shown at the trailing edge. It binds no key. GPUI 0.3.0 does not pass it to screen readers |
-| Access key | `access_key(char)` | Pressing the key while the menu is open activates the item. It is underlined when the keyboard opened the menu, except on macOS. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Pressing the key while the menu is open activates the item. It is underlined when the keyboard opened the menu, except on macOS. See [Access keys](README.md#access-keys) |
 | Sub text | `sub_text(impl Into<SharedString>)` | A smaller line under the text |
 | Disabled | `disabled(bool)` | Keeps its place in the keyboard order, is announced as disabled, and does nothing |
 | Checkable | `checkbox(bool)`, `radio(bool)`, `switch(bool)` | A check mark, or a switch's track at the trailing edge, while checked |

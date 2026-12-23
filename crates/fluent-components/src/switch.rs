@@ -14,6 +14,7 @@ use gpui_kit::{
     Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::access_key::AccessKey;
 use crate::pointer::{GroupPressStyle as _, Hover};
 use crate::{
     FluentSize, Icon, Label, Sizable, Text, TextRole,
@@ -112,7 +113,7 @@ pub struct Switch {
     on_change: Option<ChangeHandler>,
     accessibility_label: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     tab_index: isize,
     tab_stop: bool,
     style: StyleRefinement,
@@ -200,8 +201,8 @@ impl Switch {
     /// anywhere in the window, and it is underlined in the label while Alt
     /// is held. Which character to choose, and what comes first where several
     /// controls have it, is as for a Button's access key.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -565,7 +566,7 @@ impl RenderOnce for Switch {
                 // tiers are the switch's: caption at small, body otherwise.
                 return padded.child(
                     Label::new(label)
-                        .access_key(access_key)
+                        .underline_key(access_key)
                         .with_id(part::LABEL)
                         .with_size(match size {
                             FluentSize::Small => FluentSize::Small,
@@ -577,7 +578,7 @@ impl RenderOnce for Switch {
             }
             padded.child(
                 Text::new(label)
-                    .access_key(access_key)
+                    .underline_key(access_key)
                     .presentational(true)
                     .with_id(part::LABEL)
                     .with_role(style.text_role)

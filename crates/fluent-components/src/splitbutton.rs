@@ -10,6 +10,7 @@ use gpui_kit::{
     Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::access_key::AccessKey;
 use crate::pointer::{GroupPressStyle as _, Hover};
 use crate::{
     Button, ButtonAppearance, ButtonShape, FluentSize, Icon, IconPosition, MenuTrigger, Sizable,
@@ -260,7 +261,7 @@ pub struct SplitButton {
     focus_handle: Option<FocusHandle>,
     menu_focus_handle: Option<FocusHandle>,
     is_menu_trigger: bool,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     style: StyleRefinement,
 }
 
@@ -407,8 +408,8 @@ impl SplitButton {
     /// The primary action's access key: Alt and the key do the action from
     /// anywhere in the window, and it is underlined in the label while Alt
     /// is held. See [`Button::access_key`].
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
