@@ -2419,6 +2419,106 @@ mod row_gap {
             );
         });
     }
+
+    /// Non-finite gaps count as zero, fractional and very large gaps stay
+    /// bounded and navigable, and MenuBar and SplitButton carry a list's gap.
+    #[gpui_kit::test]
+    fn non_finite_fractional_large_gaps_and_other_hosts(cx: &mut TestAppContext) {
+        use fluent_components::splitbutton::part as split_part;
+        use fluent_components::{MenuBar, MenuBarMenu, SplitButton};
+
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                MenuList::new().with_row_gap(px(bad)).row_gap(),
+                Some(px(0.)),
+                "{bad}"
+            );
+        }
+
+        // Fractional gap at 1x and 1.5x: rows do not overlap and keep height.
+        for scale in [1., 1.5] {
+            let (window, _) = mount_menu(
+                cx,
+                |log| {
+                    MenuList::new()
+                        .with_row_gap(px(1.5))
+                        .entry(item(log, "first", "First"))
+                        .entry(item(log, "second", "Second"))
+                },
+                |menu| menu.small(),
+            );
+            on(cx, window, |window, cx| {
+                window.set_scale_factor(scale);
+                open(window, cx);
+                let gap = between(window, "first", "second");
+                assert!(gap >= px(1.) && gap <= px(2.), "scale {scale}: {gap:?}");
+                assert_eq!(
+                    bounds_of(window, "first").size.height,
+                    window.pixel_snap(px(24.)),
+                    "scale {scale}"
+                );
+            });
+        }
+
+        // Very large gap: surface stays inside the window and scrolls on Down.
+        let (window, _) = mount_menu(
+            cx,
+            |log| {
+                MenuList::new()
+                    .with_row_gap(px(200.))
+                    .entry(item(log, "first", "First"))
+                    .entry(item(log, "second", "Second"))
+                    .entry(item(log, "third", "Third"))
+            },
+            |menu| menu.small(),
+        );
+        on(cx, window, |window, cx| {
+            open_by_keyboard(window, cx);
+            let surface = bounds_of(window, part::SURFACE);
+            assert!(surface.size.height <= SMALL_WINDOW.height);
+            window.press("down", cx);
+            window.render_frame(cx);
+            assert_menu_active(window, "second");
+            let second = bounds_of(window, "second");
+            assert!(second.top() > surface.top() && second.bottom() < surface.bottom());
+        });
+
+        // MenuBar (open and collapsed) and SplitButton pass the list's gap.
+        let dense = || {
+            MenuList::new()
+                .with_row_gap(px(0.))
+                .entry(MenuItem::new("a", "Alpha"))
+                .entry(MenuItem::new("b", "Beta"))
+        };
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            vec![
+                MenuBar::new("bar")
+                    .menu(MenuBarMenu::new("file", "File").list(dense()))
+                    .into_any_element(),
+            ]
+        });
+        settle_window(cx, window);
+        on(cx, window, |window, cx| {
+            window.click("file", cx);
+            window.render_frame(cx);
+            assert_eq!(between(window, "a", "b"), px(0.));
+        });
+
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            vec![
+                Menu::new("split-menu")
+                    .trigger(SplitButton::new("split").label("Save"))
+                    .list(dense())
+                    .into_any_element(),
+            ]
+        });
+        settle_window(cx, window);
+        on(cx, window, |window, cx| {
+            window.click(split_part::MENU_BUTTON, cx);
+            window.render_frame(cx);
+            assert_eq!(between(window, "a", "b"), px(0.));
+        });
+    }
 }
 
 // --- motion ----------------------------------------------------------------

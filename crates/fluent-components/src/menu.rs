@@ -833,7 +833,12 @@ impl MenuList {
     /// touch anyway, and a divider keeps its own margin. A negative gap counts
     /// as zero. Submenus have the same gap unless they set their own.
     pub fn with_row_gap(mut self, gap: Pixels) -> Self {
-        self.row_gap = Some(gap.max(Pixels::ZERO));
+        let gap = if gap.as_f32().is_finite() {
+            gap.max(Pixels::ZERO)
+        } else {
+            Pixels::ZERO
+        };
+        self.row_gap = Some(gap);
         self
     }
 
