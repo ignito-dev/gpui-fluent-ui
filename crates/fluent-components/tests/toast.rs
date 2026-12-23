@@ -501,6 +501,31 @@ fn a_toast_is_announced_once_with_its_title_and_its_body(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn updating_a_toast_keeps_its_announcement_node_stable(cx: &mut TestAppContext) {
+    let (window, toaster) = mount_toaster(cx, ToasterState::new);
+    let id = dispatch(cx, window, &toaster, Toast::new("Saving").persistent());
+    let first = announcements(cx, window);
+    assert_eq!(first.len(), 1);
+    assert_announcement(&first[0], "Status", "Saving");
+
+    // Updating a toast with the same text must not replace its announcement
+    // node (which would announce it a second time).
+    toaster.update(cx, |toaster, cx| {
+        toaster.update(&id, Toast::new("Saving").persistent(), cx)
+    });
+    assert_eq!(announcements(cx, window), first);
+
+    // Changing the text updates the same node in place.
+    toaster.update(cx, |toaster, cx| {
+        toaster.update(&id, Toast::new("Saved").persistent(), cx)
+    });
+    let updated = announcements(cx, window);
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].0, first[0].0);
+    assert_announcement(&updated[0], "Status", "Saved");
+}
+
+#[gpui_kit::test]
 fn a_toast_on_its_own_is_announced_as_it_is_asked_to_be(cx: &mut TestAppContext) {
     let window = mount(cx, SMALL_WINDOW, |_, _| {
         vec![

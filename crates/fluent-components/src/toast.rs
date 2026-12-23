@@ -585,14 +585,15 @@ impl From<ToastIntent> for StatusGlyph {
 
 impl RenderOnce for Toast {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // In a toaster this is below its container's id.
+        let in_toaster = self.dismiss_in_toaster.is_some();
+        // In a toaster the toast is inside its container, which carries its
+        // id; on its own it carries the id itself.
+        let id = match (&self.id, in_toaster) {
+            (Some(id), false) => part::container(id),
+            _ => ElementId::from(SURFACE),
+        };
         let announcement = crate::live_status::announcement(
-            ElementId::from((
-                self.id
-                    .as_ref()
-                    .map_or(ElementId::from(SURFACE), part::container),
-                ANNOUNCEMENT,
-            )),
+            ElementId::from((id.clone(), ANNOUNCEMENT)),
             match self.politeness() {
                 ToastPoliteness::Polite => accesskit::Live::Polite,
                 ToastPoliteness::Assertive => accesskit::Live::Assertive,
@@ -603,7 +604,6 @@ impl RenderOnce for Toast {
         );
         let rtl = LayoutDirection::global(cx).is_rtl();
         let colors = Colors::new(self.appearance, self.intent, cx.fluent());
-        let in_toaster = self.dismiss_in_toaster.is_some();
         let has_action = self.dismissible;
 
         // Fluent's toast is a grid of three columns, `auto 1fr auto`: the
@@ -820,12 +820,6 @@ impl RenderOnce for Toast {
                 .test_support()
         });
 
-        // In a toaster the toast is inside its container, which carries its
-        // id; on its own it carries the id itself.
-        let id = match (&self.id, in_toaster) {
-            (Some(id), false) => part::container(id),
-            _ => ElementId::from(SURFACE),
-        };
         div()
             .id(id)
             .when(!in_toaster, |this| {
