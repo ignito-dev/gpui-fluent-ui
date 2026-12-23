@@ -5882,3 +5882,57 @@ fn a_status_icon_stays_within_its_slot_when_given_its_own_edge(cx: &mut TestAppC
         });
     }
 }
+
+/// Dragging over a selected Connected tab in High Contrast paints the 2px
+/// insertion line after the selected border overlay, so the 1px border does
+/// not cover half the insertion line.
+#[gpui_kit::test]
+fn the_insertion_line_paints_over_a_selected_tabs_border_in_high_contrast(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        let docs = ["a", "b"]
+            .map(|id| Doc {
+                line: Some("Trips"),
+                ..Doc::new(id, "Holiday photos")
+            })
+            .to_vec();
+        let h = mount_strip(cx, SMALL_WINDOW, docs, "b", move |s| {
+            s.with_appearance(DocumentTabsAppearance::Connected)
+                .with_size(tier)
+        });
+        on(cx, h.window, |window, cx| {
+            let brand = cx.fluent().colors.compound_brand_stroke;
+            let border = cx.fluent().colors.transparent_stroke;
+            let from = bounds_of(window, part::tab("a")).center();
+            let target = bounds_of(window, part::tab("b"));
+            window.pointer_down(from, MouseButton::Left, cx);
+            for _ in 0..2 {
+                window.pointer_move(target.center(), Some(MouseButton::Left), cx);
+            }
+            window.render_frame(cx);
+            let quads = window.painted_quads();
+            let insertion_ix = quads
+                .iter()
+                .rposition(|quad| {
+                    quad.background == gpui_kit::Background::from(brand) && {
+                        let edge = quad.content_mask.bounds.intersect(&quad.bounds);
+                        edge.size.height > edge.size.width
+                    }
+                })
+                .unwrap_or_else(|| panic!("{tier:?}: no insertion quad"));
+            let scaled_target = target.scale(window.scale_factor());
+            let border_ix = quads
+                .iter()
+                .rposition(|quad| quad.border_color == border && quad.bounds == scaled_target)
+                .unwrap_or_else(|| panic!("{tier:?}: no selected border quad"));
+            assert!(
+                insertion_ix > border_ix,
+                "{tier:?}: insertion ({insertion_ix}) painted before selected border ({border_ix})"
+            );
+            window.pointer_up(target.center(), MouseButton::Left, cx);
+        });
+    }
+    cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+}

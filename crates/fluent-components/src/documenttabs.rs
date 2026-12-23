@@ -2621,9 +2621,9 @@ impl RenderOnce for DocumentTabs {
                     .children(trailing_el)
                     .children(hover_indicator)
                     .children(indicator)
-                    .children(insertion)
                     .children(selected_border_overlay)
                     .children(color_line)
+                    .children(insertion)
                     .children(focus_ring);
 
                 if let Some(decorate) = &self.tab_interaction {
