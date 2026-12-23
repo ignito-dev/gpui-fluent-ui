@@ -233,8 +233,7 @@ impl Tooltip {
     ///
     /// In a row the trigger shrinks as it does without a tooltip: as far as
     /// its own `min_w` or hidden overflow lets it.
-    pub fn trigger<T: TooltipTarget + 'static>(mut self, mut trigger: T) -> Self {
-        self.least_width = trigger.style_for_tooltip().and_then(least_width);
+    pub fn trigger<T: TooltipTarget + 'static>(self, trigger: T) -> Self {
         self.trigger_with(trigger, IntoElement::into_any_element)
     }
 
@@ -243,9 +242,10 @@ impl Tooltip {
     /// description, and returns what is drawn. A menu's trigger is one.
     pub(crate) fn trigger_with<T: TooltipTarget + 'static>(
         mut self,
-        trigger: T,
+        mut trigger: T,
         finish: impl FnOnce(T) -> AnyElement + 'static,
     ) -> Self {
+        self.least_width = trigger.style_for_tooltip().and_then(least_width);
         self.trigger = Some(Box::new(move |relationship, text| {
             finish(match relationship {
                 TooltipRelationship::Description => trigger.described_by_tooltip(text),
