@@ -23,7 +23,7 @@ use fluent_components::{
     DropdownState, Field, FieldValidationState, FluentSize, InputAppearance, ListboxGroup,
     ListboxOption, Select, Sizable as _,
 };
-use fluent_theme::FluentTheme;
+use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
@@ -405,6 +405,89 @@ fn a_list_that_fits_does_not_scroll(cx: &mut TestAppContext) {
             assert_list_at_end(window, part::LISTBOX, "violet", key, cx);
         }
     });
+}
+
+#[gpui_kit::test]
+fn a_last_option_taller_than_the_popup_aligns_its_top_and_ring(cx: &mut TestAppContext) {
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, gpui_kit::size(px(320.), px(140.)), move |window, cx| {
+        let entity = state
+            .borrow_mut()
+            .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+            .clone();
+        vec![
+            Select::new(ID, &entity)
+                .w(px(250.))
+                .accessibility_label("Choice")
+                .option(ListboxOption::new("first", "First option"))
+                .option(ListboxOption::new(
+                    "tall",
+                    "A long last option whose wrapped lines are taller than the open popup at double text size",
+                ))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        press(window, "end", cx);
+        let list = bounds_of(window, part::LISTBOX);
+        let tall = bounds_of(window, "tall");
+        let ring = cx.fluent().stroke.thick;
+        assert!(
+            tall.size.height > list.size.height,
+            "the last option must exceed the popup height: {tall:?} vs {list:?}"
+        );
+        assert_eq!(
+            tall.top() - ring,
+            list.top(),
+            "a tall last option keeps its top and ring inside the popup"
+        );
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.), cx));
+}
+
+#[gpui_kit::test]
+fn disabled_ends_and_rtl_keep_padding_and_ring_whole(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        fluent_components::init(cx);
+        gpui_kit::base::LayoutDirection::Rtl.set_global(cx);
+    });
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, move |window, cx| {
+        let entity = state
+            .borrow_mut()
+            .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+            .clone();
+        vec![
+            Select::new(ID, &entity)
+                .accessibility_label("Option")
+                .option(ListboxOption::new("first", "First").disabled(true))
+                .options(
+                    (0..30).map(|at| ListboxOption::new(format!("o{at}"), format!("Opt {at}"))),
+                )
+                .option(ListboxOption::new("last", "Last").disabled(true))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        // Select skips the disabled first option for its value, so Up reaches it.
+        press(window, "up", cx);
+        assert_list_at_start(window, part::LISTBOX, "first", "rtl disabled start", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "first", "rtl disabled start", cx);
+        press(window, "end", cx);
+        assert_list_at_end(window, part::LISTBOX, "last", "rtl disabled end", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "last", "rtl disabled end", cx);
+        press(window, "home", cx);
+        assert_list_at_start(window, part::LISTBOX, "first", "rtl disabled home", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "first", "rtl disabled home", cx);
+    });
+    cx.update(|cx| gpui_kit::base::LayoutDirection::Ltr.set_global(cx));
 }
 
 #[gpui_kit::test]

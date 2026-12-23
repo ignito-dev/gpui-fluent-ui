@@ -594,16 +594,28 @@ impl ListScroll {
     /// Makes the move owed. `viewport` and `row` are where this frame's layout
     /// put the scroller and the active option, before any scrolling. GPUI
     /// limits the offset to the list's length afterwards.
-    fn reveal(&self, viewport: Bounds<Pixels>, row: Bounds<Pixels>, ring: Pixels, to: Reveal) {
+    fn reveal(
+        &self,
+        viewport: Bounds<Pixels>,
+        row: Bounds<Pixels>,
+        ring: Pixels,
+        padding: Pixels,
+        to: Reveal,
+    ) {
         let offset = self.handle.offset();
-        let from = match to {
-            Reveal::Start => Pixels::ZERO,
-            Reveal::End => return self.handle.scroll_to_bottom(),
-            Reveal::Row => offset.y,
-        };
         // The offsets that put the option and its ring at either edge.
         let at_top = viewport.top() - (row.top() - ring);
         let at_bottom = viewport.bottom() - (row.bottom() + ring);
+        let from = match to {
+            Reveal::Start => Pixels::ZERO,
+            Reveal::End => {
+                if row.size.height + ring + padding <= viewport.size.height {
+                    return self.handle.scroll_to_bottom();
+                }
+                at_bottom
+            }
+            Reveal::Row => offset.y,
+        };
         let y = from.min(at_bottom).max(at_top);
         self.handle.set_offset(point(offset.x, y));
     }
@@ -661,8 +673,10 @@ impl Element for ListScrollPart {
             && let Some(row) = self.scroll.active.get()
         {
             let row = window.layout_bounds(row);
-            let ring = crate::focus::snapped_stroke(window, cx.fluent().stroke.thick);
-            self.scroll.reveal(bounds, row, ring, to);
+            let theme = cx.fluent();
+            let ring = crate::focus::snapped_stroke(window, theme.stroke.thick);
+            let padding = window.pixel_snap(theme.spacing.horizontal.xs);
+            self.scroll.reveal(bounds, row, ring, padding, to);
         }
         self.child.prepaint(window, cx);
     }
