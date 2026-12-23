@@ -93,7 +93,8 @@ placeholder.
 
 Tab focuses the textarea, and a click does too. Enter starts a new line.
 Focus is shown by a brand-coloured underline that grows from the centre of
-the bottom edge; under reduced motion it appears at once.
+the bottom edge; under reduced motion it appears at once. The keys that copy,
+cut and paste are [Input's](input.md#keyboard-and-accessibility).
 
 While text is marked for composition, movement, Tab and Shift+Tab stay
 in the textarea. Escape unmarks the text and keeps focus there.

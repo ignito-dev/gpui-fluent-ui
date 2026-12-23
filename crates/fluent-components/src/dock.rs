@@ -43,8 +43,8 @@
 //! ```
 //!
 //! A panel is an entity that implements Base's [`Panel`], which is behaviour
-//! only and has no title. [`DockPanel`] adds the title and an optional icon,
-//! and [`panel`] wraps the entity in the handle the skin reads them from. A
+//! only and has no title. [`DockPanel`] adds the title and optional icons, and
+//! [`panel`] wraps the entity in the handle the skin reads them from. A
 //! panel handed to the layout without that handle, through
 //! [`DockLayout::panel`] or [`DockArea::add_panel`], still docks, drags and
 //! persists: its tab shows its [`Panel::panel_name`].
@@ -135,9 +135,24 @@ pub trait DockPanel: Panel {
         None
     }
 
-    /// Whether the tab shows an unsaved mark.
+    /// Whether the panel has unsaved changes. The tab says so in its accessible
+    /// description and in the all-tabs menu, and shows no dot. To show them on
+    /// the tab, return a dot from [`status_icon`](Self::status_icon) in place
+    /// of this.
     fn modified(&self, _cx: &App) -> bool {
         false
+    }
+
+    /// The glyph after the label, for a state of the panel such as read-only,
+    /// and what it says in words. The words join the tab's accessible
+    /// description and its entry in the all-tabs menu.
+    ///
+    /// It is drawn as [`DocumentTab::status_icon`] draws it: 16×16, in the
+    /// colour of the tab's icon unless it has one of its own, which high
+    /// contrast leaves out. As with everything here, call `cx.notify()` on the
+    /// panel when the answer changes.
+    fn status_icon(&self, _cx: &App) -> Option<(Icon, SharedString)> {
+        None
     }
 
     /// Menu entries for this tab. An empty list leaves the menu disabled.
@@ -158,6 +173,7 @@ struct PanelHandle {
     icon: Reader<Option<Icon>>,
     selected_icon: Reader<Option<Icon>>,
     modified: Reader<bool>,
+    status_icon: Reader<Option<(Icon, SharedString)>>,
     tab_context_menu: Box<PanelMenu>,
 }
 
@@ -230,6 +246,7 @@ pub fn panel<P: DockPanel>(entity: Entity<P>) -> Arc<dyn PanelView> {
     let for_icon = entity.clone();
     let for_selected_icon = entity.clone();
     let for_modified = entity.clone();
+    let for_status_icon = entity.clone();
     let for_menu = entity.clone();
     Arc::new(PanelHandle {
         view: Arc::new(entity),
@@ -237,6 +254,7 @@ pub fn panel<P: DockPanel>(entity: Entity<P>) -> Arc<dyn PanelView> {
         icon: Box::new(move |cx| for_icon.read(cx).icon(cx)),
         selected_icon: Box::new(move |cx| for_selected_icon.read(cx).selected_icon(cx)),
         modified: Box::new(move |cx| for_modified.read(cx).modified(cx)),
+        status_icon: Box::new(move |cx| for_status_icon.read(cx).status_icon(cx)),
         tab_context_menu: Box::new(move |window, cx| {
             for_menu.read(cx).tab_context_menu(window, cx)
         }),
@@ -264,6 +282,13 @@ fn panel_selected_icon(panel: &Arc<dyn PanelView>, cx: &App) -> Option<Icon> {
         .as_any()
         .downcast_ref::<PanelHandle>()
         .and_then(|handle| (handle.selected_icon)(cx))
+}
+
+fn panel_status_icon(panel: &Arc<dyn PanelView>, cx: &App) -> Option<(Icon, SharedString)> {
+    panel
+        .as_any()
+        .downcast_ref::<PanelHandle>()
+        .and_then(|handle| (handle.status_icon)(cx))
 }
 
 /// A dock area drawn by [`DockSkin`].
@@ -669,6 +694,9 @@ impl TabGroupRenderer for TabGroupSkin {
             }
             if let Some(icon) = panel_selected_icon(panel, cx) {
                 tab = tab.selected_icon(icon);
+            }
+            if let Some((icon, label)) = panel_status_icon(panel, cx) {
+                tab = tab.status_icon(icon, label);
             }
             tab
         });

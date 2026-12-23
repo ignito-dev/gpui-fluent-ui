@@ -99,7 +99,7 @@ To keep the standard controls with system fonts, disable defaults and use
 
 ## Compatibility and licence
 
-The public API includes types from GPUI Kit 1.0.0 and GPUI 0.3.0. During 0.x, a new GPUI Kit version, a breaking API change or a
+The public API includes types from GPUI Kit 1.1.0 and GPUI 0.3.0. During 0.x, a new GPUI Kit version, a breaking API change or a
 higher minimum Rust version raises the minor version. Other changes raise
 the patch version.
 

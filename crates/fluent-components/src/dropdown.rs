@@ -17,8 +17,8 @@ use fluent_assets::IconName;
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::actions::{SelectDown, SelectUp};
 use gpui_kit::base::{
-    A11yDisabledExt as _, Align, LayoutDirection, LogicalStyledExt as _, POPUP_PRIORITY, Placement,
-    Positioner, Select, StyledExt as _, TestSupportExt as _,
+    A11yDisabledExt as _, Align, LayoutDirection, LogicalStyledExt as _, Placement, Positioner,
+    Select, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, EntityId,
@@ -254,7 +254,7 @@ pub(crate) fn option_status_id(entity_id: EntityId) -> ElementId {
 
 /// Whether the current render layer in `window` sits in the foreground.
 pub(crate) fn in_foreground(window: &Window, cx: &App) -> bool {
-    in_foreground_at_layer(crate::focus::layer_priority(), window, cx)
+    in_foreground_at_layer(crate::layer::current(), window, cx)
 }
 
 /// Formats one highlighted option for a polite live region:
@@ -522,13 +522,8 @@ impl Navigation {
 
     fn scroll_to_active(&self, options: &[&ListboxOption]) {
         if let Some(at) = self.position(options) {
-            self.scroll.pending.set(Some(if at == 0 {
-                Reveal::Start
-            } else if at == options.len() - 1 {
-                Reveal::End
-            } else {
-                Reveal::Row
-            }));
+            let reveal = Reveal::option(at, options.len());
+            self.scroll.pending.set(Some(reveal));
         }
     }
 }
@@ -545,6 +540,19 @@ enum Reveal {
     Row,
 }
 
+impl Reveal {
+    /// The move that shows option `at` of `count`.
+    fn option(at: usize, count: usize) -> Self {
+        if at == 0 {
+            Self::Start
+        } else if at + 1 == count {
+            Self::End
+        } else {
+            Self::Row
+        }
+    }
+}
+
 /// How far an option list is scrolled, and the move to the active option its
 /// next layout owes.
 ///
@@ -559,6 +567,8 @@ pub(crate) struct ListScroll {
     active: LayoutSlot,
     /// The box of its group's label, when it is the group's first option.
     label: LayoutSlot,
+    /// From the top of one row to the top of the next in the last layout.
+    pitch: Rc<Cell<Option<Pixels>>>,
 }
 
 /// Where a part of the list notes its box as it is laid out.
@@ -569,6 +579,25 @@ impl ListScroll {
     pub fn reset(&self) {
         self.pending.set(None);
         self.handle.set_offset(Point::default());
+    }
+
+    /// Takes the pitch of the rows about to be laid out, with the place of the
+    /// active option among the `count` there are.
+    ///
+    /// The offset is in pixels, so a list whose rows change under it, because
+    /// the application's density or text size does, would leave its active
+    /// option out of view. It scrolls to it again.
+    pub fn follow_pitch(&self, pitch: Pixels, active: Option<usize>, count: usize) {
+        let has_changed = self
+            .pitch
+            .replace(Some(pitch))
+            .is_some_and(|before| before != pitch);
+        if has_changed
+            && self.pending.get().is_none()
+            && let Some(at) = active
+        {
+            self.pending.set(Some(Reveal::option(at, count)));
+        }
     }
 
     /// `row` as the active option, which the list scrolls to.
@@ -736,16 +765,26 @@ pub(crate) struct OptionMetrics {
     pub padding_x: Pixels,
     pub padding_y: Pixels,
     pub group_padding_y: Pixels,
+    /// Between two rows, and between a group's label and its first option.
+    pub gap: Pixels,
 }
 
 impl OptionMetrics {
-    pub fn new(size: FluentSize, theme: &FluentTheme) -> Self {
+    /// The rows of a compact application touch, as those of its menus do.
+    pub fn new(size: FluentSize, cx: &App) -> Self {
+        let theme = cx.fluent();
+        let gap = if crate::size::is_compact(size, cx) {
+            Pixels::ZERO
+        } else {
+            theme.spacing.vertical.xxs
+        };
         if size == FluentSize::Small {
             Self {
                 role: TextRole::Caption1,
                 padding_x: theme.spacing.horizontal.s_nudge,
                 padding_y: theme.spacing.vertical.xs,
                 group_padding_y: theme.spacing.vertical.xs,
+                gap,
             }
         } else {
             Self {
@@ -753,13 +792,101 @@ impl OptionMetrics {
                 padding_x: theme.spacing.horizontal.s,
                 padding_y: theme.spacing.vertical.s_nudge,
                 group_padding_y: theme.spacing.vertical.s,
+                gap,
             }
         }
     }
 
-    #[cfg(feature = "fontpicker")]
+    /// The height of an option on one line.
     pub fn height(&self, theme: &FluentTheme) -> Pixels {
         self.role.token(theme).line_height.max(OPTION_MARK) + self.padding_y * 2.
+    }
+
+    /// The keyboard's ring for a row of these metrics.
+    pub fn ring(&self, window: &Window, theme: &FluentTheme) -> AnyElement {
+        let ring = option_ring(window, theme);
+        if self.gap > Pixels::ZERO {
+            ring
+        } else {
+            RingOverRows(Some(ring)).into_any_element()
+        }
+    }
+
+    /// From the top of one such option to the top of the next.
+    pub fn pitch(&self, theme: &FluentTheme) -> Pixels {
+        self.height(theme) + self.gap
+    }
+}
+
+/// The ring just outside the active option, as a child of its row.
+pub(crate) fn option_ring(window: &Window, theme: &FluentTheme) -> AnyElement {
+    crate::focus::outline(
+        window,
+        px(0.),
+        theme.stroke.thick,
+        theme.colors.stroke_focus_2,
+        theme.radius.medium,
+    )
+    .into_any_element()
+}
+
+/// [`option_ring`] where rows touch and the fill of the next one would cover
+/// its lower edge.
+///
+/// It is painted once the list is: deferred in the layer the list is in.
+/// Unlike GPUI's `deferred` it keeps the list's mask, so that it scrolls out of
+/// view with its row.
+struct RingOverRows(Option<AnyElement>);
+
+impl Element for RingOverRows {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let ring = self.0.as_mut().expect("the ring is laid out once");
+        (ring.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _: &mut App,
+    ) -> Self::PrepaintState {
+        if let Some(ring) = self.0.take() {
+            let offset = window.element_offset();
+            let mask = window.content_mask();
+            window.defer_draw(ring, offset, crate::layer::current(), Some(mask));
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        _: &mut Self::PrepaintState,
+        _: &mut Window,
+        _: &mut App,
+    ) {
     }
 }
 
@@ -808,8 +935,8 @@ pub(crate) fn hang_below(
         .absolute()
         .top_0()
         .left_0()
-        .child(crate::focus::defer_popup(
-            POPUP_PRIORITY,
+        .child(crate::layer::defer_popup(
+            crate::layer::popup(),
             Positioner::side(trigger)
                 .placement(Placement::Bottom)
                 .align(Align::Start)
@@ -827,34 +954,31 @@ pub(crate) fn hang_below(
 /// React's `OptionGroup` draws it as its `:not(:last-child)::after`, and a
 /// group that ends the list has none.
 ///
-/// In Fluent it is the group's last flex child: the group's 2px gap comes
+/// In Fluent it is the group's last flex child: the group's `gap` comes
 /// before it, it is a thin stroke under 4px of padding, its side margins
 /// carry it across the list's 4px padding to both edges, and it keeps 4px
 /// below itself inside the group. Here that room is the group's bottom
 /// padding and the line is placed in it, so the group's options are laid
 /// out as they are without one.
-pub(crate) fn end_with_divider<E>(group: E, theme: &FluentTheme) -> E
+pub(crate) fn end_with_divider<E>(group: E, gap: Pixels, theme: &FluentTheme) -> E
 where
     E: Styled + gpui_kit::ParentElement,
 {
     let across = theme.spacing.horizontal.xs;
     let below = theme.spacing.vertical.xs;
     let height = theme.spacing.horizontal.xs + theme.stroke.thin;
-    group
-        .relative()
-        .pb(theme.spacing.vertical.xxs + height + below)
-        .child(
-            div()
-                .id(part::GROUP_DIVIDER)
-                .test_support()
-                .absolute()
-                .left(-across)
-                .right(-across)
-                .bottom(below)
-                .h(height)
-                .border_b(theme.stroke.thin)
-                .border_color(theme.colors.neutral_stroke_2),
-        )
+    group.relative().pb(gap + height + below).child(
+        div()
+            .id(part::GROUP_DIVIDER)
+            .test_support()
+            .absolute()
+            .left(-across)
+            .right(-across)
+            .bottom(below)
+            .h(height)
+            .border_b(theme.stroke.thin)
+            .border_color(theme.colors.neutral_stroke_2),
+    )
 }
 
 /// The group name each option registers, so its check follows its own
@@ -875,6 +999,10 @@ impl List {
         let c = &theme.colors;
         let options = flat(&self.items);
         let count = options.len();
+        let active = self.active.as_ref();
+        let active = active.and_then(|active| options.iter().position(|o| o.value == *active));
+        self.scroll
+            .follow_pitch(self.metrics.pitch(theme), active, count);
         let mut position = 0;
         let mut groups = 0;
         let mut entries = Vec::with_capacity(self.items.len());
@@ -919,10 +1047,12 @@ impl List {
                             .aria_label(group.label.clone())
                             .flex()
                             .flex_col()
-                            .gap(theme.spacing.vertical.xxs)
+                            .gap(self.metrics.gap)
                             .child(label)
                             .children(options)
-                            .when(at != last, |this| end_with_divider(this, theme))
+                            .when(at != last, |this| {
+                                end_with_divider(this, self.metrics.gap, theme)
+                            })
                             .into_any_element(),
                     );
                     groups += 1;
@@ -973,7 +1103,7 @@ impl List {
                         .max_h(room)
                         .flex()
                         .flex_col()
-                        .gap(theme.spacing.vertical.xxs)
+                        .gap(self.metrics.gap)
                         .p(theme.spacing.horizontal.xs)
                         .children(entries),
                 ),
@@ -1173,13 +1303,7 @@ impl List {
             // The ring is the option's own, not focus: the keyboard is on
             // this option while focus stays on the trigger.
             .when(active && self.keyboard, |this| {
-                this.child(crate::focus::outline(
-                    window,
-                    px(0.),
-                    theme.stroke.thick,
-                    c.stroke_focus_2,
-                    theme.radius.medium,
-                ))
+                this.child(self.metrics.ring(window, theme))
             })
             .a11y_disabled(disabled);
         let row = pointer.track(row).into_any_element();
@@ -1476,6 +1600,8 @@ impl Dropdown {
 
     /// Override the option and group row size independently of the field.
     /// Small uses 24px rows. Medium and large use the standard 32px rows.
+    /// The gap between them goes with it: 2px, but none between the small rows
+    /// of a compact application.
     pub fn with_listbox_size(mut self, size: FluentSize) -> Self {
         self.listbox_size = Some(size);
         self
@@ -1796,7 +1922,7 @@ impl RenderOnce for Dropdown {
         };
         *trigger_hitbox.borrow_mut() = None;
         let list = (open && trigger.is_some()).then(|| List {
-            metrics: OptionMetrics::new(self.listbox_size.unwrap_or(size), cx.fluent()),
+            metrics: OptionMetrics::new(self.listbox_size.unwrap_or(size), cx),
             owner: ElementId::View(state.entity_id()),
             truncate_labels: false,
             items: self.items.clone(),

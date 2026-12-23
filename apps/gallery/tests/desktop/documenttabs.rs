@@ -42,6 +42,7 @@ pub fn case(
         (
             Scene::ConnectedStrip
             | Scene::ConnectedUnsaved
+            | Scene::ConnectedUnsavedText
             | Scene::ConnectedPinnedCompact
             | Scene::UnderlineStrip
             | Scene::UnderlineUnsaved
@@ -49,8 +50,7 @@ pub fn case(
             | Scene::Overflow
             | Scene::InTitleBar
             | Scene::InTitleBarStandard
-            | Scene::ConnectedMarks
-            | Scene::UnderlineMarks,
+            | Scene::StatusIcon,
             _,
         ) if !spec.session_driven => worker.capture(base, page, case),
 
@@ -86,7 +86,8 @@ pub fn case(
             })
         }
 
-        // Modified tab hovered: unsaved dot swaps to the close button.
+        // Modified tab hovered: the unsaved dot of a Connected tab swaps to the
+        // close button, and an Underline tab keeps the one it has.
         (Scene::ConnectedUnsaved | Scene::UnderlineUnsaved, n) if n.ends_with("/unsaved/hover") => {
             worker.session(base, page, case, |session| {
                 hover_element(session, &part::tab("budget"))?;
@@ -96,33 +97,23 @@ pub fn case(
 
         // Mid-drag reordering: 2px brand insertion line and lifted shadow8 preview.
         (Scene::ConnectedDrag, _) => worker.session(base, page, case, |session| {
-            drag_over(session, "budget", "photos")?;
+            session.drive(|window, cx, _| {
+                let from = window.find(part::tab("budget")).bounds().center();
+                let to = window.find(part::tab("photos")).bounds().center();
+                window.pointer_move(from, None, cx);
+                window.pointer_down(from, MouseButton::Left, cx);
+                for step in 1..=8 {
+                    let t = step as f32 / 8.;
+                    window.pointer_move(
+                        point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t),
+                        Some(MouseButton::Left),
+                        cx,
+                    );
+                    window.render_frame(cx);
+                }
+            })?;
             session.capture()
         }),
-
-        // Marked tabs: a hovered or pressed unselected one, the focus ring in
-        // place of the selected one's line, and a tab dragged past two others.
-        (Scene::ConnectedMarks | Scene::UnderlineMarks, n) if n.ends_with("/hover") => worker
-            .session(base, page, case, |session| {
-                hover_element(session, &part::tab("photos"))?;
-                session.capture()
-            }),
-        (Scene::ConnectedMarks | Scene::UnderlineMarks, n) if n.ends_with("/pressed") => worker
-            .session(base, page, case, |session| {
-                press_and_hold(session, &part::tab("photos"))?;
-                session.capture()
-            }),
-        (Scene::ConnectedMarks | Scene::UnderlineMarks, n) if n.ends_with("/focus") => worker
-            .session(base, page, case, |session| {
-                session.key("tab")?;
-                session.capture()
-            }),
-        (Scene::ConnectedMarks, n) if n.ends_with("/reordering") => {
-            worker.session(base, page, case, |session| {
-                drag_over(session, "budget", "photos")?;
-                session.capture()
-            })
-        }
 
         // Overflow scrolled forward so the leading scroll button activates.
         (Scene::Overflow, n) if n.ends_with("/scrolled") => {
@@ -151,29 +142,6 @@ fn hover_element(session: &mut Session<'_>, id: &str) -> anyhow::Result<()> {
         window.pointer_move(center, None, cx);
         window.render_frame(cx);
         window.render_frame(cx);
-    })
-}
-
-/// Drags the tab `from` over the tab `to` and holds it there.
-fn drag_over(
-    session: &mut Session<'_>,
-    from: &'static str,
-    to: &'static str,
-) -> anyhow::Result<()> {
-    session.drive(move |window, cx, _| {
-        let from = window.find(part::tab(from)).bounds().center();
-        let to = window.find(part::tab(to)).bounds().center();
-        window.pointer_move(from, None, cx);
-        window.pointer_down(from, MouseButton::Left, cx);
-        for step in 1..=8 {
-            let t = step as f32 / 8.;
-            window.pointer_move(
-                point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t),
-                Some(MouseButton::Left),
-                cx,
-            );
-            window.render_frame(cx);
-        }
     })
 }
 

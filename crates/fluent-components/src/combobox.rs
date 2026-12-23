@@ -299,6 +299,8 @@ impl Combobox {
 
     /// Override the option and group row size independently of the field.
     /// Small uses 24px rows. Medium and large use the standard 32px rows.
+    /// The gap between them goes with it: 2px, but none between the small rows
+    /// of a compact application.
     pub fn with_listbox_size(mut self, size: FluentSize) -> Self {
         self.listbox_size = Some(size);
         self
@@ -745,7 +747,7 @@ impl RenderOnce for Combobox {
             PoliteStatusSpec {
                 key: state.entity_id(),
                 element_id: option_status_id(state.entity_id()),
-                owner_layer: crate::focus::layer_priority(),
+                owner_layer: crate::layer::current(),
                 focus: Some(focus.clone()),
                 is_open: Rc::new({
                     let weak = weak_state.clone();
@@ -767,10 +769,7 @@ impl RenderOnce for Combobox {
         };
         *trigger_hitbox.borrow_mut() = None;
         let list = (open && trigger.is_some() && !shown_options.is_empty()).then(|| List {
-            metrics: crate::dropdown::OptionMetrics::new(
-                self.listbox_size.unwrap_or(size),
-                cx.fluent(),
-            ),
+            metrics: crate::dropdown::OptionMetrics::new(self.listbox_size.unwrap_or(size), cx),
             owner: ElementId::View(state.entity_id()),
             truncate_labels: false,
             items: shown_items,

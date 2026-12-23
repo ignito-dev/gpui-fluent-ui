@@ -261,19 +261,14 @@ pub fn always_show_close(window: &mut Window, cx: &mut App) -> impl IntoElement 
     )
 }
 
-/// Colour tabs by group, mark read-only documents and make unsaved dots stand
-/// out. The first strip has the defaults, for comparison.
+/// Mark read-only documents, and give unsaved dots the text colour. The first
+/// strip has the defaults, for comparison.
 pub fn marks(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let states = ["ex-doc-tabs-unmarked-state", "ex-doc-tabs-marked-state"]
         .map(|key| window.use_keyed_state(key, cx, |_, cx| DocumentTabsState::new(cx)));
     let active = window.use_keyed_state("ex-doc-tabs-marks-active", cx, |_, _| {
         SharedString::from("budget")
     });
-    let colors = &cx.fluent().colors;
-    let (home, work) = (
-        colors.palette_teal_border_active,
-        colors.palette_berry_border_active,
-    );
     let selected = active.read(cx).clone();
     let [unmarked, marked] = states.map(|state| {
         let active = active.clone();
@@ -303,15 +298,11 @@ pub fn marks(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(unmarked.tabs([budget.clone(), invoice.clone(), photos.clone()]))
         .child(
             marked
-                .brand_unsaved_marks(true)
-                // The labels say in words what the colour and the icon mean.
-                .tab(budget.color_line(work, "Work"))
-                .tab(
-                    invoice
-                        .color_line(work, "Work")
-                        .status_icon(IconName::LockClosed, "Read-only"),
-                )
-                .tab(photos.color_line(home, "Home")),
+                .brand_unsaved_marks(false)
+                .tab(budget)
+                // The label says in words what the icon means.
+                .tab(invoice.status_icon(IconName::LockClosed, "Read-only"))
+                .tab(photos),
         )
 }
 

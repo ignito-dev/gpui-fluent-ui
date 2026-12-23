@@ -67,11 +67,6 @@ const TRIGGER_GAP: Pixels = px(4.);
 /// `max-width: 240px`; no token holds it.
 const MAX_WIDTH: Pixels = px(240.);
 
-/// The layer Base draws its own tooltips in
-/// (`gpui-base-0.13.0/src/tooltip.rs:12`), above every popup. A tooltip the
-/// caller holds visible is drawn in the same one.
-const LAYER_PRIORITY: usize = 200;
-
 const KEY_CONTEXT: &str = "FluentTooltip";
 
 actions!(
@@ -849,7 +844,7 @@ impl RenderOnce for Tooltip {
             let bubble = bubble.clone();
             |window, cx| TooltipState::new(bubble, window, cx)
         });
-        let owner_layer = crate::focus::layer_priority();
+        let owner_layer = crate::layer::current();
         let physical = physical_placement(self.placement, cx);
         let (focus, trigger_bounds, side, taken_over) = state.update(cx, |state, _| {
             if state.position != physical {
@@ -891,8 +886,8 @@ impl RenderOnce for Tooltip {
             .then(|| trigger_bounds.get())
             .flatten()
             .map(|trigger| {
-                crate::focus::defer_popup(
-                    LAYER_PRIORITY,
+                crate::layer::defer_popup(
+                    crate::layer::tooltip(),
                     TooltipPositioner::new(trigger)
                         .placement(placement(physical))
                         .offset(bubble.gap())

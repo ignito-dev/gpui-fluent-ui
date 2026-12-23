@@ -4,8 +4,8 @@
 //! the caption buttons, and the resize edges of a window the application
 //! decorates.
 //!
-//! While a modal dialog's scrim is drawn, chrome is one layer,
-//! [`CHROME_PRIORITY`]: above every dialog and its scrim, below every popup.
+//! While a modal dialog's scrim is drawn, chrome is one layer, above every
+//! dialog and its scrim and below every popup: see [`crate::layer`].
 //! Each piece is drawn there by the element that owns it, as a hitbox that
 //! blocks what is under it. A modal dialog's scrim therefore covers the whole
 //! window and knows nothing of the chrome, and a piece of chrome that is no
@@ -21,7 +21,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use gpui_kit::base::{InteractiveElementExt as _, POPUP_PRIORITY};
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Decorations, DispatchPhase, Div, Element, ElementId, Entity,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement as _,
@@ -29,9 +29,6 @@ use gpui_kit::{
     Point, Stateful, Styled as _, Window, WindowControlArea, WindowId, canvas, div, point,
     prelude::FluentBuilder as _, px,
 };
-
-/// The deferred priority chrome is drawn at.
-pub(crate) const CHROME_PRIORITY: usize = POPUP_PRIORITY - 1;
 
 thread_local! {
     /// The hitbox of each piece of chrome in a frame that is still alive.
@@ -63,14 +60,118 @@ pub(crate) fn is_window_chrome(position: Point<Pixels>, window: &Window) -> bool
 /// not drawn covers nothing. It keeps its place in the layout.
 pub(crate) fn lift(element: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
     #[cfg(feature = "dialog")]
-    if crate::dialog::has_drawn_modal(window, cx) {
+    if let Some(priority) = crate::dialog::chrome_priority(window, cx) {
+        let element = (1..after_scrims::MOST_ROUNDS).rev().fold(
+            element.into_any_element(),
+            |element, round| {
+                after_scrims::AfterScrims::new(element, round, priority).into_any_element()
+            },
+        );
         return gpui_kit::deferred(element)
-            .with_priority(CHROME_PRIORITY)
+            .with_priority(priority)
             .into_any_element();
     }
     #[cfg(not(feature = "dialog"))]
     let _ = (window, cx);
     element.into_any_element()
+}
+
+/// Puts the hitboxes of lifted chrome over those of every modal dialog's
+/// scrim, as the chrome itself is painted over them all.
+///
+/// GPUI 0.3.0 paints deferred elements in the order of their priority, but
+/// prepaints them a round at a time: first those the window's content
+/// deferred, then those the first round deferred, and so on. The hitbox that
+/// is made last is the one on top. The scrim of a dialog inside another
+/// dialog, a drawer or a popover is made in a later round than chrome that is
+/// deferred once, and took the presses on window buttons drawn over it.
+///
+/// GPUI orders hit testing by priority itself from the release after 0.3.0
+/// (zed-industries/gpui#411). This module can go then, and [`lift`] defer the
+/// element once. Until it goes it changes nothing there: the priority is the
+/// same in every round.
+#[cfg(feature = "dialog")]
+mod after_scrims {
+    use super::*;
+
+    /// How many rounds GPUI prepaints before it panics.
+    pub(super) const MOST_ROUNDS: usize = 10;
+
+    /// Defers its child once more, to the round after `round`, if a scrim is
+    /// still to be prepainted by then, and draws it here if none is.
+    pub(super) struct AfterScrims {
+        /// Taken when it is deferred.
+        child: Option<AnyElement>,
+        round: usize,
+        priority: usize,
+    }
+
+    impl AfterScrims {
+        pub(super) fn new(child: AnyElement, round: usize, priority: usize) -> Self {
+            Self {
+                child: Some(child),
+                round,
+                priority,
+            }
+        }
+    }
+
+    impl Element for AfterScrims {
+        type RequestLayoutState = ();
+        type PrepaintState = ();
+
+        fn id(&self) -> Option<ElementId> {
+            None
+        }
+
+        fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+            None
+        }
+
+        fn request_layout(
+            &mut self,
+            _: Option<&GlobalElementId>,
+            _: Option<&InspectorElementId>,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> (LayoutId, ()) {
+            let child = self.child.as_mut().expect("laid out before it is deferred");
+            (child.request_layout(window, cx), ())
+        }
+
+        fn prepaint(
+            &mut self,
+            _: Option<&GlobalElementId>,
+            _: Option<&InspectorElementId>,
+            _: Bounds<Pixels>,
+            _: &mut (),
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            if !crate::dialog::scrims_come_after(self.round, window, cx) {
+                if let Some(child) = &mut self.child {
+                    child.prepaint(window, cx);
+                }
+            } else if let Some(child) = self.child.take() {
+                window.defer_draw(child, window.element_offset(), self.priority, None);
+            }
+        }
+
+        fn paint(
+            &mut self,
+            _: Option<&GlobalElementId>,
+            _: Option<&InspectorElementId>,
+            _: Bounds<Pixels>,
+            _: &mut (),
+            _: &mut (),
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            if let Some(child) = &mut self.child {
+                child.paint(window, cx);
+            }
+        }
+    }
 }
 
 /// Declares the positioned element this is a child of a piece of chrome, over

@@ -130,7 +130,8 @@ The editor has a `Role::MultilineTextInput` node named by
 `accessibility_label`, which holds the keyboard focus. Base handles carets,
 selections, undo, indentation and bracket pairing. During composition,
 movement and both Tab directions stay in the editor without indenting.
-Escape unmarks the text without arming the exit.
+Escape unmarks the text without arming the exit. The keys that copy, cut and
+paste are [Input's](input.md#keyboard-and-accessibility).
 
 Tab indents and Shift+Tab outdents, so the keyboard leaves the editor in two
 keys: Escape and then Tab moves the focus on to the next stop, and Escape and

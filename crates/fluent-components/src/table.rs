@@ -85,9 +85,6 @@ const SELECTION_WIDTH: Pixels = px(44.);
 const HEADER_HEIGHT: Pixels = px(32.);
 /// The edge of the sort glyph: `TableHeaderCell`'s `fontSize: 12`.
 const SORT_GLYPH: Pixels = px(12.);
-/// The order the header's focus outline is painted in among deferred
-/// elements: over the header cell after it.
-const RING_PRIORITY: usize = 1;
 
 /// The name of the group a row makes of itself, which what it holds that is
 /// not text follows a press through. The pointer's place is the row's one
@@ -1260,7 +1257,7 @@ impl Table {
                         .id(part::FOCUS_RING)
                         .test_support(),
                 )
-                .with_priority(crate::focus::layer_priority().max(RING_PRIORITY))
+                .with_priority(crate::layer::outline())
             });
         // GPUI sets no `active` on an element whose child takes focus on the
         // press: the child's focus prevents the default the parent's pressed

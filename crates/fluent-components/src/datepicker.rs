@@ -37,8 +37,7 @@ use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::base::{
-    Align, LogicalStyledExt as _, POPUP_PRIORITY, Placement, Positioner, StyledExt as _,
-    TestSupportExt as _,
+    Align, LogicalStyledExt as _, Placement, Positioner, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle, Focusable,
@@ -1200,8 +1199,8 @@ impl RenderOnce for DatePicker {
                     },
                 ))
                 .child(div().id(part::CALENDAR).test_support().child(calendar));
-            crate::focus::defer_popup(
-                POPUP_PRIORITY,
+            crate::layer::defer_popup(
+                crate::layer::popup(),
                 Positioner::side(bounds)
                     .placement(Placement::Bottom)
                     .align(Align::Start)

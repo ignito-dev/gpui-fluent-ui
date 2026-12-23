@@ -2,7 +2,6 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::base::input::{Escape, MoveDown, MoveUp};
 use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
@@ -324,7 +323,7 @@ impl RenderOnce for AutoSuggestBox {
             PoliteStatusSpec {
                 key: state.entity_id(),
                 element_id: option_status_id(state.entity_id()),
-                owner_layer: crate::focus::layer_priority(),
+                owner_layer: crate::layer::current(),
                 focus: Some(focus),
                 is_open: Rc::new({
                     let weak = weak_state.clone();
@@ -344,7 +343,7 @@ impl RenderOnce for AutoSuggestBox {
         let size = crate::size::resolve_control_size(self.size, cx);
         let list = trigger.filter(|_| open).map(|bounds| {
             List {
-                metrics: crate::dropdown::OptionMetrics::new(size, cx.fluent()),
+                metrics: crate::dropdown::OptionMetrics::new(size, cx),
                 owner: ElementId::View(state.entity_id()),
                 truncate_labels: true,
                 items: options.iter().cloned().map(Item::Option).collect(),

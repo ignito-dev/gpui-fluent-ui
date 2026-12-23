@@ -161,7 +161,13 @@ A supplied trigger stays independent of its `Menu`'s size.
   a larger menu tier).
 
 At both sizes, ungrouped rows are separated by Fluent's 2px gap (`spacingHorizontalXXS`),
-which belongs to no row. `MenuList::with_row_gap(Pixels)` sets another one, and
+which belongs to no row. The exception is a small menu in a compact application,
+one that called `change_control_size(FluentSize::Small, cx)`: its rows touch.
+That holds for every menu, whatever opens it, and for the menus the library
+makes, such as the all-tabs menu of `DocumentTabs` and the overflow menu of
+`TabList`. Open menus follow when the density changes.
+
+`MenuList::with_row_gap(Pixels)` sets the gap in any application, and
 `row_gap() -> Option<Pixels>` reads it back. With zero the rows touch, so a
 small menu has a row every 24px and a medium one every 32px, and no strip
 between two rows misses the pointer:
@@ -183,12 +189,16 @@ fn dense_list() -> MenuList {
 
 - Submenus have the same gap unless they set their own. A negative gap counts as
   zero.
+- Where no gap is set, each menu and submenu has the default of its own size. In
+  a compact application a medium submenu of a small menu keeps the 2px.
 - The gap is between the entries of a list. A divider keeps its own margin, so
   with no gap a small one has 2px above and below it instead of 4px. The rows of
   a `MenuGroup` touch at any gap.
 - The focus ring is drawn over the rows it touches.
-- Menus the library makes, such as the all-tabs menu of `DocumentTabs` and the
-  overflow menu of `TabList`, keep the 2px.
+- The lists of `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox`, `TagPicker`
+  and `FontPicker` follow the same rule in a compact application (without a
+  `with_row_gap` setter). `CommandPalette` has its own list with no gap between
+  rows.
 
 ## Width
 

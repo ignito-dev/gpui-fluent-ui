@@ -12,8 +12,8 @@ use gpui_kit::base::actions::Cancel;
 use gpui_kit::base::input::Enter;
 use gpui_kit::base::{
     DialogBackdrop, DialogClose, DialogDescription, DialogPopup, DialogTitle,
-    FocusTrapElement as _, LayoutDirection, LogicalStyledExt as _, POPUP_PRIORITY, Scrollbar,
-    ScrollbarMode, ScrollbarPlacement, StyledExt as _, TestSupportExt as _, v_flex,
+    FocusTrapElement as _, LayoutDirection, LogicalStyledExt as _, Scrollbar, ScrollbarMode,
+    ScrollbarPlacement, StyledExt as _, TestSupportExt as _, v_flex,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, DispatchPhase, Element, ElementId, Empty, Entity,
@@ -33,22 +33,15 @@ pub use gpui_kit::base::DialogHandle;
 
 use crate::access_key;
 use crate::button::ClickHandler;
-use crate::focus::{in_layer, layer_priority};
 use crate::focus_validation::{SurfaceGuard, SurfaceKind};
 use crate::icon::dismiss_icon;
+use crate::layer::{self, in_layer};
 use crate::root::{window_content_insets, window_corner_radii};
 use crate::size::is_compact;
 use crate::{Button, ButtonAppearance, FluentSize, InputState, Sizable as _, Text, TextRole};
 
-/// Base deferred priority matching `gpui_kit::base::Dialog` (`10 + layer`).
-const DIALOG_BASE_PRIORITY: usize = 10;
-
-/// Highest dialog stack index that stays below `POPUP_PRIORITY` when spaced by
-/// two priorities per layer (leaving an odd priority between consecutive
-/// dialogs for an overlay `Drawer` opened inside the lower dialog).
-/// Priorities saturate at 98 (`10 + 44 * 2`), so stacked layers beyond the
-/// 45th open dialog share priority 98.
-const MAX_DIALOG_LAYER: usize = (POPUP_PRIORITY - DIALOG_BASE_PRIORITY - 2) / 2;
+/// The key context Base binds Escape and Enter in.
+const KEY_CONTEXT: &str = "Dialog";
 
 /// The element ids of a dialog's parts.
 ///
@@ -859,8 +852,8 @@ struct OpenDialogEntry {
     /// Assigned when opened and kept stable while open so closing a lower
     /// dialog never changes a surviving dialog's Base host or trap id.
     layer: usize,
-    /// Deferred paint priority (`10 + layer * 2`, or lifted above an enclosing
-    /// overlay layer).
+    /// Deferred paint priority, over every open dialog under it: see
+    /// [`crate::layer`].
     priority: usize,
     focus: DialogFocusTarget,
     restore: Option<SavedFocus>,
@@ -878,6 +871,13 @@ struct OpenDialogEntry {
     /// skips) so a visible or newly shown modal blocks lower deferred layers
     /// on the same frame before `paint` runs.
     prepainted_this_frame: bool,
+    /// Whether a modal dialog's scrim has been prepainted in this frame. One
+    /// in a cached view is not.
+    scrim_prepainted: bool,
+    /// The round of deferred draws by which the scrim was prepainted, as the
+    /// window's chrome found it: see [`scrims_come_after`]. It holds for as
+    /// long as the dialog is drawn from a cached view.
+    scrim_round: Option<usize>,
     /// Where the dialog is in the element tree, as of its last render: the
     /// ids of the elements it is inside, then its own. A popup surface that
     /// is among them hosts the dialog, and is not under it.
@@ -948,12 +948,23 @@ impl WindowDialogStack {
             }
             keep
         });
-        let layer = self.next_layer();
-        entry.layer = layer;
-        if entry.priority == 0 {
-            entry.priority = DIALOG_BASE_PRIORITY + layer.min(MAX_DIALOG_LAYER) * 2;
-        }
+        entry.layer = self.next_layer();
         self.open.push(entry);
+        // Its first render says what it is drawn in.
+        self.place(self.open.len() - 1, 0);
+    }
+
+    /// Finds the paint priority of the dialog at `pos`, which is drawn in
+    /// the layer `around`, and returns it.
+    fn place(&mut self, pos: usize, around: usize) -> usize {
+        let below = self.open[..pos].iter().map(|entry| entry.priority).max();
+        let entry = &mut self.open[pos];
+        entry.priority = if entry.modal {
+            layer::modal_dialog(entry.priority, around, below)
+        } else {
+            layer::non_modal_dialog(around, below)
+        };
+        entry.priority
     }
 
     fn remove(&mut self, id: EntityId) -> Option<OpenDialogEntry> {
@@ -1072,7 +1083,7 @@ pub(crate) fn is_layer_blocked_by_modal_in_window(
 /// Returns whether an open modal [`Dialog`] in this window sits at a higher
 /// deferred priority than `query_layer`.
 ///
-/// Used by [`crate::focus::in_layer`] / [`crate::focus::defer_popup`] to block
+/// Used by [`crate::layer::in_layer`] / [`crate::layer::defer_popup`] to block
 /// pointer hitboxes on lower overlays and popups, and by `Drawer` to
 /// avoid stealing focus when opened behind an open modal.
 pub(crate) fn is_layer_blocked_by_modal(query_layer: usize, window: &Window, cx: &App) -> bool {
@@ -1094,26 +1105,61 @@ pub(crate) fn is_layer_blocked_by_modal(query_layer: usize, window: &Window, cx:
 pub(crate) fn is_popup_blocked_by_modal(id: &ElementId, window: &mut Window, cx: &App) -> bool {
     let window_id = window.window_handle().window_id();
     window.with_global_id(id.clone(), |host, _| {
-        is_blocked_by_topmost_modal(layer_priority(), window_id, cx, |dialog| {
+        is_blocked_by_topmost_modal(layer::current(), window_id, cx, |dialog| {
             dialog.starts_with(host)
         })
     })
 }
 
-/// Returns whether a modal [`Dialog`]'s scrim is in `window`'s frame: drawn
-/// in the last one or prepainted in this. A dialog that is open but not
-/// drawn, under `div().hidden()` say, has none.
-pub(crate) fn has_drawn_modal(window: &Window, cx: &App) -> bool {
+/// Where the window's chrome is painted while a modal [`Dialog`]'s scrim is
+/// in `window`'s frame: drawn in the last one or prepainted in this. A dialog
+/// that is open but not drawn, under `div().hidden()` say, has none.
+///
+/// It is over the highest modal dialog that is open, and not only over those
+/// that are drawn: one that opens over another is not drawn yet when the
+/// title bar is, and the bar would be under its scrim for a frame.
+pub(crate) fn chrome_priority(window: &Window, cx: &App) -> Option<usize> {
     let window_id = window.window_handle().window_id();
-    cx.try_global::<OpenDialogStacks>()
-        .and_then(|stacks| stacks.windows.get(&window_id))
-        .is_some_and(|stack| {
-            stack
-                .borrow()
-                .open
-                .iter()
-                .any(|entry| entry.is_blocking_modal())
-        })
+    let stack = cx
+        .try_global::<OpenDialogStacks>()?
+        .windows
+        .get(&window_id)?
+        .borrow();
+    if !stack.open.iter().any(OpenDialogEntry::is_blocking_modal) {
+        return None;
+    }
+    let highest = stack
+        .open
+        .iter()
+        .filter(|entry| entry.modal && entry.handle.is_open())
+        .map(|entry| entry.priority)
+        .max()?;
+    Some(layer::chrome(highest))
+}
+
+/// Whether the scrim of a modal [`Dialog`] in `window`'s frame is prepainted
+/// after what asks this in the `round`th round of deferred draws. A dialog
+/// drawn from a cached view does not say so itself, and is where the chrome
+/// found it when it was last drawn in full.
+pub(crate) fn scrims_come_after(round: usize, window: &Window, cx: &App) -> bool {
+    let Some(stack) = cx
+        .try_global::<OpenDialogStacks>()
+        .and_then(|stacks| stacks.windows.get(&window.window_handle().window_id()))
+    else {
+        return false;
+    };
+    let mut later = false;
+    for entry in &mut stack.borrow_mut().open {
+        if !entry.is_blocking_modal() {
+            continue;
+        }
+        if entry.scrim_prepainted {
+            entry.scrim_round.get_or_insert(round);
+        } else {
+            later |= entry.scrim_round.is_none_or(|last| round < last);
+        }
+    }
+    later
 }
 
 /// Returns whether `handle` is allowed to hold focus under the window's active
@@ -1478,6 +1524,7 @@ fn reconcile_modal_layers(window: &mut Window, in_draw: bool, cx: &mut App) {
         let current = stack_ref.topmost_painted_modal_priority();
         for entry in &mut stack_ref.open {
             entry.prepainted_this_frame = false;
+            entry.scrim_prepainted = false;
         }
         let changed = current != stack_ref.last_blocking_modal_priority;
         stack_ref.last_blocking_modal_priority = current;
@@ -1580,6 +1627,7 @@ pub(crate) fn prepare_window(window: &mut Window, cx: &mut App) {
         let mut stack_ref = stack.borrow_mut();
         for entry in &mut stack_ref.open {
             entry.prepainted_this_frame = false;
+            entry.scrim_prepainted = false;
         }
     }
     if prune_window_if_idle(&stack, window_id, cx) {
@@ -1695,12 +1743,11 @@ fn dialog_prepaint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyEleme
                 .and_then(|stack| {
                     let mut stack_ref = stack.borrow_mut();
                     let pos = stack_ref.open.iter().position(|e| e.id == dialog_id)?;
-                    stack_ref.open[pos].prepainted_this_frame = true;
-                    if stack_ref.open[pos].modal {
-                        Some(stack_ref.open[pos].priority)
-                    } else {
-                        None
-                    }
+                    let entry = &mut stack_ref.open[pos];
+                    entry.prepainted_this_frame = true;
+                    entry.scrim_prepainted = false;
+                    entry.scrim_round = None;
+                    entry.modal.then_some(entry.priority)
                 });
             if let Some(priority) = dismiss_below_priority {
                 let to_dismiss = crate::menu::take_popups_below_modal(priority, window, cx);
@@ -1738,6 +1785,7 @@ fn dialog_paint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyElement 
                     let mut stack = stack.borrow_mut();
                     let pos = stack.open.iter().position(|e| e.id == dialog_id)?;
                     let entry = &mut stack.open[pos];
+                    entry.scrim_prepainted = true;
                     if !std::mem::take(&mut entry.needs_initial_focus) {
                         return None;
                     }
@@ -1859,7 +1907,7 @@ struct MountedDialog {
     focus_handle: FocusHandle,
     trap_handle: Option<FocusHandle>,
     priority: usize,
-    base_layer: usize,
+    base_id: usize,
     topmost: bool,
     topmost_modal: bool,
     open_change_slot: Weak<OpenChangeSlot>,
@@ -1983,10 +2031,9 @@ impl Dialog {
             root: handle.clone(),
             preferred: self.initial_focus.clone(),
         };
-        let parent_layer = layer_priority();
         let path: Rc<[ElementId]> =
             window.with_global_id(self.id.clone(), |path, _| path.iter().cloned().collect());
-        let (priority, topmost, topmost_modal, traps_focus, stack_restore) = {
+        let (priority, base_id, topmost, topmost_modal, traps_focus, stack_restore) = {
             let mut stack_ref = stack.borrow_mut();
             if open {
                 stack_ref.prune_closed();
@@ -2019,6 +2066,8 @@ impl Dialog {
                         paint_token: Weak::new(),
                         needs_initial_focus: false,
                         prepainted_this_frame: false,
+                        scrim_prepainted: false,
+                        scrim_round: None,
                         path,
                     });
                 }
@@ -2027,21 +2076,21 @@ impl Dialog {
                     .iter()
                     .position(|entry| entry.id == dialog_id)
                     .unwrap_or(0);
-                let stable_layer = stack_ref.open[pos].layer.min(MAX_DIALOG_LAYER);
-                let priority = (DIALOG_BASE_PRIORITY + stable_layer * 2)
-                    .max(if parent_layer >= DIALOG_BASE_PRIORITY {
-                        parent_layer + 1
-                    } else {
-                        DIALOG_BASE_PRIORITY
-                    })
-                    .min(crate::chrome::CHROME_PRIORITY - 1);
-                stack_ref.open[pos].priority = priority;
+                let priority = stack_ref.place(pos, layer::current());
+                let base_id = stack_ref.open[pos].layer;
                 let topmost = pos + 1 == stack_ref.open.len();
                 let modal_idx = stack_ref.topmost_modal_index();
                 let topmost_modal = modal && modal_idx == Some(pos);
                 let traps_focus = !modal && modal_idx.is_some_and(|m| pos > m);
                 let entry_restore = stack_ref.open[pos].restore.clone();
-                (priority, topmost, topmost_modal, traps_focus, entry_restore)
+                (
+                    priority,
+                    base_id,
+                    topmost,
+                    topmost_modal,
+                    traps_focus,
+                    entry_restore,
+                )
             } else {
                 // Remove `dialog_id` BEFORE `prune_closed()` so its saved
                 // `restore` target is not discarded while `handle.is_open()`
@@ -2053,7 +2102,7 @@ impl Dialog {
                 }
                 let restore = removed.and_then(|e| e.restore);
                 stack_ref.hand_down_restore(&handle, restore.as_ref(), window);
-                (DIALOG_BASE_PRIORITY, false, false, false, restore)
+                (0, 0, false, false, false, restore)
             }
         };
 
@@ -2147,7 +2196,7 @@ impl Dialog {
             focus_handle: handle,
             trap_handle,
             priority,
-            base_layer: priority - DIALOG_BASE_PRIORITY,
+            base_id,
             topmost,
             topmost_modal,
             open_change_slot,
@@ -2235,6 +2284,8 @@ fn make_base_open_change(
                     paint_token: Weak::new(),
                     needs_initial_focus: false,
                     prepainted_this_frame: false,
+                    scrim_prepainted: false,
+                    scrim_round: None,
                     // Its next render says where it is, before it is painted.
                     path: Rc::from([]),
                 });
@@ -2412,7 +2463,6 @@ impl RenderOnce for Dialog {
         };
 
         let priority = mounted.priority;
-        let base_layer = mounted.base_layer;
 
         // Base's part sizes the popup and keeps a press on it from reaching
         // what is behind it; the surface inside it is Fluent's. Wrap the
@@ -2606,7 +2656,11 @@ impl RenderOnce for Dialog {
                 // Keep the assistive-technology modal flag on the topmost
                 // modal even when a non-modal tool floats above it, while
                 // allowing backdrop press dismissal only when truly topmost.
-                .layer(base_layer, mounted.topmost_modal)
+                .stacked_layer(
+                    mounted.base_id,
+                    layer::base_dialog_layer(priority),
+                    mounted.topmost_modal,
+                )
                 .close_on_backdrop_press(mounted.topmost)
                 // The scrim below takes every press on it: Base's own handler
                 // leaves those over a title bar alone.
@@ -2622,6 +2676,13 @@ impl RenderOnce for Dialog {
                 // Fluent declines Base's action so Enter reaches the focused
                 // control and any application wrappers first; an opt-in
                 // default action runs in the bubble phase below.
+                //
+                // Base also takes an Enter that nothing in the dialog acted
+                // on, and stops it (`gpui-base-1.1.0/src/dialog.rs:100`). It
+                // does so only where it binds the keys itself, so its key
+                // context is off and the element around it has it instead:
+                // Escape still closes the dialog through Base's `Cancel`.
+                .close_on_escape(false)
                 .on_ok(|_, _, cx| {
                     cx.propagate();
                     false
@@ -2671,6 +2732,7 @@ impl RenderOnce for Dialog {
             return div()
                 .absolute()
                 .size_0()
+                .key_context(KEY_CONTEXT)
                 .capture_action(move |action: &Enter, window, cx| {
                     if !action.secondary && !action.shift {
                         push_dialog_enter_scope(open_change_id, &capture_focus, true, window, cx);
@@ -2720,7 +2782,7 @@ impl RenderOnce for Dialog {
             .role(Role::Dialog)
             .when_some(accessible_name, |this, name| this.aria_label(name))
             .track_focus(&focus_handle)
-            .key_context("Dialog")
+            .key_context(KEY_CONTEXT)
             .on_action(move |_: &Cancel, window, cx| {
                 escape_handle.close(window, cx);
             })

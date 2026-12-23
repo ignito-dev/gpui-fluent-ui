@@ -27,7 +27,6 @@ use gpui_kit::{
 };
 use web_time::{Duration, Instant};
 
-use crate::focus::layer_priority;
 use crate::layout::{Reach, Way, way_to};
 
 /// Whether `typed` is the access key `key`, whatever the case of either.
@@ -353,7 +352,7 @@ pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
     }
     // Labels are laid out before their focus handles are in this frame's
     // tree. Use the layer of the painted modal, as for popup hit testing.
-    let layer = crate::focus::owner_layer_priority();
+    let layer = crate::layer::owner();
     keys.is_none_or(|keys| keys.modal_layer.get() <= layer)
 }
 
@@ -456,7 +455,7 @@ pub(crate) fn surface(root: &FocusHandle, kind: SurfaceKind) -> impl IntoElement
     let root = root.clone();
     canvas(
         |_, _, _| {},
-        move |_, _, window, cx| paint_surface(&root, kind, layer_priority(), window, cx),
+        move |_, _, window, cx| paint_surface(&root, kind, crate::layer::current(), window, cx),
     )
     .absolute()
     .size_0()

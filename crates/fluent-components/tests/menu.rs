@@ -2060,7 +2060,7 @@ mod row_gap {
     }
 
     #[gpui_kit::test]
-    fn it_is_two_pixels_unless_set(cx: &mut TestAppContext) {
+    fn it_is_two_pixels_unless_set_or_compact(cx: &mut TestAppContext) {
         assert_eq!(MenuList::new().row_gap(), None);
         assert_eq!(MenuList::new().with_row_gap(px(4.)).row_gap(), Some(px(4.)));
         assert_eq!(
@@ -2087,6 +2087,317 @@ mod row_gap {
                     assert_eq!(between(window, "wrap", "ruler"), px(0.), "{case}");
                 });
             }
+        }
+    }
+
+    /// Two commands and an open submenu of two, with `gap` set on the list or
+    /// nothing. The rows are `a`, `b`, `c` and `d`.
+    fn nested(gap: Option<f32>) -> MenuList {
+        let list = MenuList::new()
+            .entry(MenuItem::new("a", "Alpha"))
+            .entry(MenuItem::new("b", "Beta"))
+            .entry(
+                MenuItem::new("more", "More")
+                    .submenu(
+                        MenuList::new()
+                            .entry(MenuItem::new("c", "Gamma"))
+                            .entry(MenuItem::new("d", "Delta")),
+                    )
+                    .default_open(true),
+            );
+        match gap {
+            Some(gap) => list.with_row_gap(px(gap)),
+            None => list,
+        }
+    }
+
+    fn set_density(cx: &mut TestAppContext, density: Option<FluentSize>) {
+        if let Some(density) = density {
+            cx.update(|cx| change_control_size(density, cx));
+        }
+    }
+
+    fn render_frames(window: &mut Window, cx: &mut App) {
+        for _ in 0..4 {
+            window.render_frame(cx);
+        }
+    }
+
+    /// Only the small menus of an application that is small itself have none.
+    #[gpui_kit::test]
+    fn only_a_small_menu_of_a_compact_application_has_none(cx: &mut TestAppContext) {
+        use FluentSize::{Large, Medium, Small};
+
+        for density in [None, Some(Medium), Some(Large), Some(Small)] {
+            for size in [None, Some(Small), Some(Medium), Some(Large)] {
+                set_density(cx, density);
+                let (window, _) = mount_menu(
+                    cx,
+                    |_| nested(None),
+                    move |menu| match size {
+                        Some(size) => menu.with_size(size),
+                        None => menu,
+                    },
+                );
+                on(cx, window, |window, cx| {
+                    open(window, cx);
+                    render_frames(window, cx);
+                    let case = format!("{size:?} in {density:?}");
+                    let is_small = size.or(density) == Some(Small);
+                    let gap = if is_small && density == Some(Small) {
+                        0.
+                    } else {
+                        2.
+                    };
+                    let row = if is_small { 24. } else { 32. };
+                    assert_eq!(bounds_of(window, "a").size.height, px(row), "{case}");
+                    assert_eq!(between(window, "a", "b"), px(gap), "{case}");
+                    assert_eq!(between(window, "c", "d"), px(gap), "{case}: submenu");
+                });
+            }
+            // The next density starts from an application that has set none.
+            cx.update(|cx| change_control_size(FluentSize::default(), cx));
+        }
+    }
+
+    /// Whatever shows the menu, a compact application's small one has no gap,
+    /// and one set on the list is kept.
+    #[gpui_kit::test]
+    fn every_kind_of_menu_is_gapless_in_a_compact_application(cx: &mut TestAppContext) {
+        use fluent_components::menubar::part as bar_part;
+        use fluent_components::splitbutton::part as split_part;
+        use fluent_components::{MenuBar, MenuBarMenu, SplitButton};
+
+        type Build = fn(Option<f32>) -> AnyElement;
+        type Show = fn(&mut Window, &mut App);
+        let hosts: [(&str, Build, Show); 7] = [
+            (
+                "Menu",
+                |gap| {
+                    Menu::new("menu")
+                        .trigger(Button::new("trigger").label("Menu"))
+                        .list(nested(gap))
+                        .into_any_element()
+                },
+                |window, cx| window.click("trigger", cx),
+            ),
+            (
+                "Menu at a point",
+                |gap| {
+                    Menu::new("menu")
+                        .at(point(px(20.), px(40.)))
+                        .open(true)
+                        .list(nested(gap))
+                        .into_any_element()
+                },
+                |_, _| {},
+            ),
+            (
+                "MenuList in place",
+                |gap| {
+                    div()
+                        .flex()
+                        .child(nested(gap).with_id("list"))
+                        .into_any_element()
+                },
+                |_, _| {},
+            ),
+            (
+                "ContextMenu",
+                |gap| {
+                    ContextMenu::new("context")
+                        .target(Button::new("target").label("Target"))
+                        .list(nested(gap))
+                        .into_any_element()
+                },
+                |window, cx| window.right_click("target", cx),
+            ),
+            (
+                "MenuBar",
+                |gap| {
+                    MenuBar::new("bar")
+                        .menu(MenuBarMenu::new("file", "File").list(nested(gap)))
+                        .into_any_element()
+                },
+                |window, cx| window.click("file", cx),
+            ),
+            (
+                "collapsed MenuBar",
+                |gap| {
+                    MenuBar::new("bar")
+                        .collapsed(true)
+                        .menu(MenuBarMenu::new("file", "File").list(nested(gap)))
+                        .menu(MenuBarMenu::new("edit", "Edit").list(nested(None)))
+                        .into_any_element()
+                },
+                |window, cx| {
+                    window.click(bar_part::COLLAPSED, cx);
+                    window.render_frame(cx);
+                    // The list of names is the library's own.
+                    assert_eq!(between(window, "file", "edit"), px(0.));
+                    window.click("file", cx);
+                    window.render_frame(cx);
+                    window.click("more", cx);
+                },
+            ),
+            (
+                "SplitButton",
+                |gap| {
+                    Menu::new("split-menu")
+                        .trigger(SplitButton::new("split").label("Save"))
+                        .list(nested(gap))
+                        .into_any_element()
+                },
+                |window, cx| window.click(split_part::MENU_BUTTON, cx),
+            ),
+        ];
+        for (name, build, show) in hosts {
+            for (set, expected) in [(None, 0.), (Some(2.), 2.), (Some(5.), 5.)] {
+                let window = mount(cx, SMALL_WINDOW, move |_, _| vec![build(set)]);
+                set_density(cx, Some(FluentSize::Small));
+                settle_window(cx, window);
+                on(cx, window, |window, cx| {
+                    show(window, cx);
+                    render_frames(window, cx);
+                    let case = format!("{name}, {set:?} set");
+                    assert_eq!(bounds_of(window, "a").size.height, px(24.), "{case}");
+                    assert_eq!(between(window, "a", "b"), px(expected), "{case}");
+                    assert_eq!(between(window, "c", "d"), px(expected), "{case}: submenu");
+                });
+            }
+        }
+    }
+
+    /// Without a gap set, each surface has the default of its own size. One
+    /// that is set goes on to every submenu that sets none.
+    #[gpui_kit::test]
+    fn submenus_of_a_compact_application_follow_their_own_size(cx: &mut TestAppContext) {
+        use FluentSize::{Medium, Small};
+
+        /// A size and a gap, if set.
+        type Level = (Option<FluentSize>, Option<f32>);
+        fn level(
+            ids: [&'static str; 2],
+            (size, gap): Level,
+            child: Option<(MenuList, &'static str)>,
+        ) -> MenuList {
+            let mut list = MenuList::new()
+                .entry(MenuItem::new(ids[0], "One"))
+                .entry(MenuItem::new(ids[1], "Two"));
+            if let Some((child, opener)) = child {
+                list = list.entry(
+                    MenuItem::new(opener, "More")
+                        .submenu(child)
+                        .default_open(true),
+                );
+            }
+            if let Some(size) = size {
+                list = list.with_size(size);
+            }
+            match gap {
+                Some(gap) => list.with_row_gap(px(gap)),
+                None => list,
+            }
+        }
+        const ROWS: [[&str; 2]; 3] = [["a1", "a2"], ["b1", "b2"], ["c1", "c2"]];
+        const NONE: Level = (None, None);
+        cx.update(|cx| change_control_size(Small, cx));
+        for (levels, expected) in [
+            ([NONE; 3], [0., 0., 0.]),
+            ([NONE, (Some(Medium), None), NONE], [0., 2., 2.]),
+            (
+                [(Some(Medium), None), (Some(Small), None), NONE],
+                [2., 0., 0.],
+            ),
+            ([(None, Some(4.)), NONE, (Some(Medium), None)], [4., 4., 4.]),
+            ([NONE, (None, Some(2.)), NONE], [0., 2., 2.]),
+            (
+                [(None, Some(2.)), (None, Some(0.)), (Some(Medium), None)],
+                [2., 0., 0.],
+            ),
+        ] {
+            let window = mount(cx, size(px(1200.), px(480.)), move |_, _| {
+                let second = level(ROWS[2], levels[2], None);
+                let first = level(ROWS[1], levels[1], Some((second, "to-second")));
+                let list = level(ROWS[0], levels[0], Some((first, "to-first")));
+                vec![
+                    Menu::new("menu")
+                        .at(point(px(20.), px(40.)))
+                        .open(true)
+                        .list(list)
+                        .into_any_element(),
+                ]
+            });
+            settle_window(cx, window);
+            on(cx, window, |window, cx| {
+                render_frames(window, cx);
+                for ([above, below], expected) in ROWS.into_iter().zip(expected) {
+                    assert_eq!(
+                        between(window, above, below),
+                        px(expected),
+                        "{above} of {levels:?}"
+                    );
+                }
+            });
+        }
+    }
+
+    /// Menus that are open when the density changes follow it, with their
+    /// submenus, and so do those opened afterwards.
+    #[gpui_kit::test]
+    fn a_new_density_changes_open_and_later_menus(cx: &mut TestAppContext) {
+        use FluentSize::{Large, Medium, Small};
+
+        const DENSITIES: [(FluentSize, f32); 4] =
+            [(Small, 0.), (Medium, 2.), (Small, 0.), (Large, 2.)];
+        fn gaps(cx: &mut TestAppContext, window: AnyWindowHandle) -> [Pixels; 2] {
+            on(cx, window, |window, cx| {
+                render_frames(window, cx);
+                [between(window, "a", "b"), between(window, "c", "d")]
+            })
+        }
+
+        // One window at a time: a menu closes when its window is no longer
+        // the active one.
+        for (size, set) in [(None, None), (Some(Small), None), (None, Some(3.))] {
+            let (window, _) = mount_menu(
+                cx,
+                move |_| nested(set),
+                move |menu| match size {
+                    Some(size) => menu.with_size(size),
+                    None => menu,
+                },
+            );
+            on(cx, window, open);
+            for (density, gap) in DENSITIES {
+                cx.update(|cx| change_control_size(density, cx));
+                assert_eq!(
+                    gaps(cx, window),
+                    [px(set.unwrap_or(gap)); 2],
+                    "open, {size:?} and {set:?} set, at {density:?}"
+                );
+            }
+        }
+
+        let in_place = mount(cx, SMALL_WINDOW, |_, _| {
+            vec![
+                div()
+                    .flex()
+                    .child(nested(None).with_id("list"))
+                    .into_any_element(),
+            ]
+        });
+        settle_window(cx, in_place);
+        for (density, gap) in DENSITIES {
+            cx.update(|cx| change_control_size(density, cx));
+            assert_eq!(gaps(cx, in_place), [px(gap); 2], "in place at {density:?}");
+        }
+
+        for (density, gap) in DENSITIES {
+            cx.update(|cx| change_control_size(density, cx));
+            let (window, _) = mount_menu(cx, |_| nested(None), unchanged);
+            on(cx, window, open);
+            assert_eq!(gaps(cx, window), [px(gap); 2], "later at {density:?}");
         }
     }
 
@@ -2255,20 +2566,35 @@ mod row_gap {
     }
 
     /// The focus ring is outside its row, over the rows it touches, and whole
-    /// at the first and the last row too.
+    /// at the first and the last row too, whether the gap is set to nothing or
+    /// a compact application has none.
     #[gpui_kit::test]
     fn the_focus_ring_lies_over_the_rows_it_touches(cx: &mut TestAppContext) {
         for appearance in [FluentAppearance::Light, FluentAppearance::HighContrast] {
             cx.update(|cx| FluentTheme::change(appearance, cx));
-            for (tier, _) in TIERS {
+            for (tier, is_compact) in [
+                (FluentSize::Small, false),
+                (FluentSize::Medium, false),
+                (FluentSize::Small, true),
+            ] {
+                let density = if is_compact {
+                    FluentSize::Small
+                } else {
+                    FluentSize::Medium
+                };
+                cx.update(|cx| change_control_size(density, cx));
                 let (window, _) = mount_menu(
                     cx,
-                    |log| {
-                        MenuList::new()
-                            .with_row_gap(px(0.))
+                    move |log| {
+                        let list = MenuList::new()
                             .entry(item(log, "first", "First"))
                             .entry(item(log, "second", "Second"))
-                            .entry(item(log, "third", "Third"))
+                            .entry(item(log, "third", "Third"));
+                        if is_compact {
+                            list
+                        } else {
+                            list.with_row_gap(px(0.))
+                        }
                     },
                     move |menu| menu.with_size(tier),
                 );
@@ -2281,7 +2607,7 @@ mod row_gap {
                         window.press(key, cx);
                         window.render_frame(cx);
                         assert_menu_active(window, id);
-                        let case = format!("{appearance:?} {tier:?} {id}");
+                        let case = format!("{appearance:?} {tier:?} compact {is_compact} {id}");
                         let row = bounds_of(window, id);
                         let painted = painted_boxes(window);
                         let ring = painted

@@ -40,9 +40,9 @@ use gpui_kit::{
 use smallvec::SmallVec;
 
 use crate::access_key;
-use crate::focus::{in_layer, layer_priority};
 use crate::focus_validation::{self, SurfaceGuard, SurfaceKind};
 use crate::icon::{IconSlot, dismiss_icon};
+use crate::layer::in_layer;
 use crate::pointer::GroupPressStyle as _;
 use crate::root::window_content_insets;
 use crate::size::is_compact;
@@ -52,11 +52,6 @@ use crate::{Button, ButtonAppearance, FluentSize, Icon, Sizable, Text, TextRole}
 /// The key context of a non-modal overlay's surface. A modal one is inside
 /// Base's sheet, which has its own.
 const CONTEXT: &str = "FluentDrawer";
-
-/// Where a modal drawer is painted among the window's deferred layers: over
-/// the page, and under a dialog (Base paints those from 10 up) or a popup
-/// that something inside the drawer opens.
-const OVERLAY_PRIORITY: usize = 9;
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", Cancel, Some(CONTEXT))]);
@@ -747,7 +742,6 @@ fn drawer_paint_tracker(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let layer = layer_priority();
     let before = window.focused(cx);
     let paint = state.clone();
     canvas(
@@ -770,6 +764,9 @@ fn drawer_paint_tracker(
                     focus.restore = restore;
                 }
             });
+            // Asked here, where the layer is the drawer's own. The drawer is
+            // built in the layer around it.
+            let layer = crate::layer::current();
             if crate::dialog::is_layer_blocked_by_modal(layer, window, cx)
                 || (!requested && overlay && !takes_focus)
             {
@@ -837,7 +834,7 @@ fn drawer_paint_tracker(
                 } else {
                     access_key::SurfaceKind::Open
                 };
-                access_key::paint_surface(&root, kind, layer_priority(), window, cx);
+                access_key::paint_surface(&root, kind, crate::layer::current(), window, cx);
             }
             if !crate::menu::has_fluent_root(window, cx) {
                 focus_validation::on_focus_validation_paint(window, cx);
@@ -1355,16 +1352,8 @@ impl RenderOnce for Drawer {
                 .into_any_element()
         };
 
-        // Paint at `OVERLAY_PRIORITY` on the page (under dialogs), or one layer
-        // above an enclosing dialog/overlay so a drawer opened from inside a
-        // modal dialog paints above it while staying below popups.
-        let parent_layer = layer_priority();
-        let inside_overlay = parent_layer >= OVERLAY_PRIORITY;
-        let priority = if inside_overlay {
-            (parent_layer + 1).min(gpui_kit::base::POPUP_PRIORITY - 1)
-        } else {
-            OVERLAY_PRIORITY
-        };
+        let inside_overlay = crate::layer::in_overlay();
+        let priority = crate::layer::drawer();
 
         if modal {
             let backdrop = div()
@@ -1410,7 +1399,7 @@ impl RenderOnce for Drawer {
                 .w(region.size.width)
                 .h(region.size.height);
             // Wrap the whole sheet in `in_layer(priority, ..)` so children see
-            // `layer_priority() == priority` and a modal above this layer
+            // `layer::current() == priority` and a modal above this layer
             // blocks pointer hitboxes on both backdrop and surface.
             return deferred(in_layer(priority, host))
                 .with_priority(priority)

@@ -12,13 +12,14 @@ use fluent_gallery::case::Case;
 use fluent_gallery::pages::Page;
 use fluent_gallery::pages::dropdown::{
     GROUP, GROUP_SECOND, GROUPED_FIRST, ListPart, Mode, OPEN_VIEWPORT, OPTION_AFTER, OptionState,
-    open_specs,
+    compact_case, open_specs,
 };
 use fluent_snapshot::reference::{Reference, Style};
 use fluent_snapshot::{
     Capture, Interaction, PixelRect, Rect, Session, Side, Spec, Target, edge_run, ink_peak,
 };
 use gpui_fluent_ui::component::dropdown::part;
+use gpui_fluent_ui::component::{FluentSize, change_control_size};
 use gpui_fluent_ui::theme::FluentAppearance;
 use image::Rgba;
 
@@ -38,6 +39,9 @@ pub fn case(
     case: &Case,
     theme: FluentAppearance,
 ) -> CaseResult {
+    if *case == compact_case() {
+        return compact(page, case, theme);
+    }
     match open_part(page, case) {
         Some((mode, list_part)) => open_case(worker, page, case, theme, mode, list_part),
         None => {
@@ -292,6 +296,28 @@ pub fn open_case(
     suite::checked_in(case, theme, capture, |rec, capture, expected, reference| {
         check_open(rec, capture, expected, reference, mode, list_part, id)
     })
+}
+
+/// The list of a compact application, with the keyboard on its third option,
+/// between two it touches.
+///
+/// Density is the whole application's, and once set it can't be unset, so this
+/// case has an application of its own.
+fn compact(page: &'static Page, case: &Case, theme: FluentAppearance) -> CaseResult {
+    let spec = Spec::new()
+        .theme(theme)
+        .padding(LIST_PADDING)
+        .viewport(OPEN_VIEWPORT.width.as_f32(), OPEN_VIEWPORT.height.as_f32())
+        .interaction(Interaction::Rest);
+    let capture = Worker::default().session(spec, page, case, |session| {
+        session.drive(|_, cx, _| change_control_size(FluentSize::Small, cx))?;
+        session.tab()?;
+        for _ in 0..3 {
+            session.key("down")?;
+        }
+        session.capture_of(&Target::element(part::LISTBOX))
+    });
+    suite::pictured(case, theme, capture)
 }
 
 /// Puts the pointer or the keyboard where a part's state says.

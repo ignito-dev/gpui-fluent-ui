@@ -5,8 +5,8 @@ use std::{ops::Range, rc::Rc};
 use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{
-    LayoutDirection, LogicalStyledExt as _, POPUP_PRIORITY, Scrollbar, ScrollbarMode,
-    ScrollbarPlacement, TestSupportExt as _,
+    LayoutDirection, LogicalStyledExt as _, Scrollbar, ScrollbarMode, ScrollbarPlacement,
+    TestSupportExt as _,
 };
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, ElementId, Entity, EventEmitter, FocusHandle,
@@ -493,7 +493,7 @@ impl Sizable for CommandPalette {
 
 impl RenderOnce for CommandPalette {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let owner_layer = crate::focus::layer_priority();
+        let owner_layer = crate::layer::current();
         // The query, headings and results use the same two tiers as Menu.
         let size = match crate::size::resolve_control_size(self.size, cx) {
             FluentSize::Small => FluentSize::Small,
@@ -810,8 +810,8 @@ impl RenderOnce for CommandPalette {
             ));
         let viewport = window.viewport_size();
         let dismiss = self.state;
-        let backdrop = crate::focus::defer_popup(
-            POPUP_PRIORITY,
+        let backdrop = crate::layer::defer_popup(
+            crate::layer::popup(),
             anchored().position(point(px(0.), px(0.))).child(
                 div()
                     .id((self.id.clone(), "backdrop"))
@@ -827,8 +827,8 @@ impl RenderOnce for CommandPalette {
             cx,
         );
         let origin = bounds.origin + point((bounds.size.width - width) / 2., gap);
-        let dialog = crate::focus::defer_popup(
-            POPUP_PRIORITY,
+        let dialog = crate::layer::defer_popup(
+            crate::layer::popup(),
             anchored().position(origin).child(entrance(
                 div().child(surface),
                 (self.id, "entrance"),

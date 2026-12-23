@@ -9,15 +9,21 @@
 //! start on the main thread on macOS, so it runs under
 //! `fluent_snapshot::runner`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use anyhow::{Context as _, Result, ensure};
 use fluent_gallery::brand::APPEARANCES;
 use fluent_snapshot::{Capture, Harness, Rect, Session, Spec, Target, rgba8};
 use gpui_fluent_ui::assets::IconName;
+use gpui_fluent_ui::component::dock::{self, DockLayout, DockPanel, Panel, PanelEvent};
 use gpui_fluent_ui::component::documenttabs::part;
 use gpui_fluent_ui::component::{DocumentTab, DocumentTabs, DocumentTabsAppearance, Icon};
 use gpui_fluent_ui::theme::{FluentAppearance, FluentTheme};
 use gpui_fluent_ui::{
-    App, AppContext as _, Div, Hsla, ParentElement as _, Styled as _, Window, div, px, rgb,
+    App, AppContext as _, Context, Div, EventEmitter, FocusHandle, Focusable, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Window, div, px, rgb,
 };
 use image::Rgba;
 
@@ -35,12 +41,34 @@ fn own() -> Hsla {
     rgb(0x12_9A_57).into()
 }
 
-/// Two unsaved tabs that keep their dot under the pointer, the first selected.
-/// `plain` has none of the options.
+/// What the tabs of a [`strip`] are given.
+#[derive(Clone, Copy, Debug)]
+struct Marks {
+    is_modified: bool,
+    is_closable: bool,
+    /// What the strip is told of its dots, if anything.
+    brand: Option<bool>,
+    /// The status icon's own colour.
+    color: Option<Hsla>,
+}
+
+/// Unsaved tabs that keep their dot under the pointer, having no close button.
+const UNSAVED: Marks = Marks {
+    is_modified: true,
+    is_closable: false,
+    brand: None,
+    color: None,
+};
+
+const BOTH: [DocumentTabsAppearance; 2] = [
+    DocumentTabsAppearance::Connected,
+    DocumentTabsAppearance::Underline,
+];
+
+/// Two tabs, the first selected.
 fn strip(
     appearance: DocumentTabsAppearance,
-    plain: bool,
-    color: Option<Hsla>,
+    marks: Marks,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -51,28 +79,43 @@ fn strip(
         .read(cx)
         .clone();
     let tabs = TABS.map(|id| {
-        let tab = DocumentTab::new(id, "Q3 budget")
-            .modified(true)
-            .closable(false);
-        if plain {
-            return tab;
-        }
         let icon = Icon::new(IconName::Circle12Filled);
-        tab.status_icon(
-            match color {
-                Some(color) => icon.with_color(color),
-                None => icon,
-            },
-            "Read-only",
-        )
+        DocumentTab::new(id, "Q3 budget")
+            .modified(marks.is_modified)
+            .closable(marks.is_closable)
+            .status_icon(
+                match marks.color {
+                    Some(color) => icon.with_color(color),
+                    None => icon,
+                },
+                "Read-only",
+            )
     });
-    div().w(px(400.)).child(
-        DocumentTabs::new("strip", &state)
-            .with_appearance(appearance)
-            .brand_unsaved_marks(!plain)
-            .tabs(tabs)
-            .selected_value("on")
-            .on_select(|_, _, _| {}),
+    let strip = DocumentTabs::new("strip", &state)
+        .with_appearance(appearance)
+        .tabs(tabs)
+        .selected_value("on")
+        .on_select(|_, _, _| {});
+    div().w(px(400.)).child(match marks.brand {
+        Some(brand) => strip.brand_unsaved_marks(brand),
+        None => strip,
+    })
+}
+
+/// The strip with the pointer in `state` on `tab`.
+fn draw(harness: &mut Harness, marks: Marks, case: Case) -> Result<Capture> {
+    harness.session(
+        Spec::new().theme(case.theme).viewport(480., 120.),
+        move |window, cx| strip(case.appearance, marks, window, cx),
+        |session: &mut Session<'_>| {
+            let target = Target::element(part::tab(case.tab));
+            match case.state {
+                State::Rest => {}
+                State::Hover => session.hover(&target)?,
+                State::Pressed => session.press(&target)?,
+            }
+            session.capture()
+        },
     )
 }
 
@@ -80,40 +123,25 @@ fn strip(
 /// first that fails: the runner does not look at what a test returns.
 fn in_every_state(
     harness: &mut Harness,
-    plain: bool,
-    color: Option<Hsla>,
-    mut check: impl FnMut(&Capture, &FluentTheme, Case) -> Result<()>,
+    appearances: &[DocumentTabsAppearance],
+    marks: Marks,
+    mut check: impl FnMut(&mut Harness, &Capture, &FluentTheme, Case) -> Result<()>,
 ) {
     for &(theme, ..) in APPEARANCES.iter() {
         let tokens = harness.with_theme(theme, |theme, _| theme.clone());
-        for appearance in [
-            DocumentTabsAppearance::Connected,
-            DocumentTabsAppearance::Underline,
-        ] {
+        for &appearance in appearances {
             for tab in TABS {
                 for state in [State::Rest, State::Hover, State::Pressed] {
-                    let spec = Spec::new().theme(theme).viewport(480., 120.);
-                    let capture = harness.session(
-                        spec,
-                        move |window, cx| strip(appearance, plain, color, window, cx),
-                        |session: &mut Session<'_>| {
-                            let target = Target::element(part::tab(tab));
-                            match state {
-                                State::Rest => {}
-                                State::Hover => session.hover(&target)?,
-                                State::Pressed => session.press(&target)?,
-                            }
-                            session.capture()
-                        },
-                    );
                     let case = Case {
                         theme,
                         appearance,
                         tab,
                         state,
                     };
-                    if let Err(error) = capture.and_then(|capture| check(&capture, &tokens, case)) {
-                        panic!("{case:?}, plain {plain}: {error:#}");
+                    let checked = draw(harness, marks, case)
+                        .and_then(|capture| check(harness, &capture, &tokens, case));
+                    if let Err(error) = checked {
+                        panic!("{case:?}, {marks:?}: {error:#}");
                     }
                 }
             }
@@ -194,12 +222,14 @@ fn ensure_near(name: &str, painted: Rgba<u8>, expected: Hsla) -> Result<()> {
     Ok(())
 }
 
-fn unsaved_dots_have_the_text_color_unless_told_to_have_the_brands() {
+fn unsaved_dots_have_the_brand_color_unless_told_to_have_the_texts() {
     let harness = &mut Harness::new().expect("the harness starts");
-    for plain in [true, false] {
-        in_every_state(harness, plain, None, |capture, theme, case| {
+    for brand in [None, Some(true), Some(false)] {
+        let marks = Marks { brand, ..UNSAVED };
+        let connected = &[DocumentTabsAppearance::Connected];
+        in_every_state(harness, connected, marks, |_, capture, theme, case| {
             let dot = center(capture, capture.element(part::unsaved(case.tab)))?;
-            let expected = if plain {
+            let expected = if brand == Some(false) {
                 case.text(theme)
             } else {
                 case.brand(theme)
@@ -218,9 +248,36 @@ fn unsaved_dots_have_the_text_color_unless_told_to_have_the_brands() {
     }
 }
 
+/// With and without a close button, to the pixel.
+fn an_underline_tab_looks_the_same_with_unsaved_changes() {
+    let harness = &mut Harness::new().expect("the harness starts");
+    let underline = &[DocumentTabsAppearance::Underline];
+    for is_closable in [false, true] {
+        for brand in [None, Some(false)] {
+            let modified = Marks {
+                is_closable,
+                brand,
+                ..UNSAVED
+            };
+            let saved = Marks {
+                is_modified: false,
+                ..modified
+            };
+            in_every_state(harness, underline, modified, |harness, capture, _, case| {
+                let saved = draw(harness, saved, case)?;
+                ensure!(
+                    capture.image == saved.image,
+                    "unsaved changes show in the picture"
+                );
+                Ok(())
+            });
+        }
+    }
+}
+
 fn a_status_icon_has_the_color_of_the_tabs_icon() {
     let harness = &mut Harness::new().expect("the harness starts");
-    in_every_state(harness, false, None, |capture, theme, case| {
+    in_every_state(harness, &BOTH, UNSAVED, |_, capture, theme, case| {
         let icon = center(
             capture,
             capture.element_within(part::tab(case.tab), part::STATUS_ICON),
@@ -231,7 +288,11 @@ fn a_status_icon_has_the_color_of_the_tabs_icon() {
 
 fn a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast() {
     let harness = &mut Harness::new().expect("the harness starts");
-    in_every_state(harness, false, Some(own()), |capture, theme, case| {
+    let marks = Marks {
+        color: Some(own()),
+        ..UNSAVED
+    };
+    in_every_state(harness, &BOTH, marks, |_, capture, theme, case| {
         let icon = center(
             capture,
             capture.element_within(part::tab(case.tab), part::STATUS_ICON),
@@ -245,10 +306,122 @@ fn a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast() {
     });
 }
 
+/// A panel whose status icon is a filled circle, in a colour of its own if it
+/// has one.
+struct Marked {
+    color: Option<Hsla>,
+    focus: FocusHandle,
+}
+
+impl Panel for Marked {
+    fn panel_name(&self) -> &'static str {
+        "marked"
+    }
+}
+
+impl DockPanel for Marked {
+    fn title(&self, _: &App) -> SharedString {
+        "Q3 budget".into()
+    }
+
+    fn status_icon(&self, _: &App) -> Option<(Icon, SharedString)> {
+        let icon = Icon::new(IconName::Circle12Filled);
+        let icon = match self.color {
+            Some(color) => icon.with_color(color),
+            None => icon,
+        };
+        Some((icon, "Read-only".into()))
+    }
+}
+
+impl EventEmitter<PanelEvent> for Marked {}
+
+impl Focusable for Marked {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Marked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().track_focus(&self.focus).size_full()
+    }
+}
+
+/// Two docked panels, the first shown, with the pointer in the case's state on
+/// one. Returns the colour at the centre of that tab's status icon.
+fn docked_icon(harness: &mut Harness, color: Option<Hsla>, case: Case) -> Result<Rgba<u8>> {
+    let ids = Rc::new(RefCell::new(Vec::new()));
+    harness.session(
+        Spec::new().theme(case.theme).viewport(480., 200.),
+        {
+            let ids = ids.clone();
+            move |window, cx| {
+                let area = window.use_keyed_state("area", cx, |window, cx| {
+                    let mut area = dock::dock_area("area", None, window, cx);
+                    let mut tabs = DockLayout::tabs();
+                    for _ in TABS {
+                        let panel = cx.new(|cx| Marked {
+                            color,
+                            focus: cx.focus_handle(),
+                        });
+                        ids.borrow_mut().push(panel.entity_id().as_u64());
+                        tabs = tabs.panel_view(dock::panel(panel), cx);
+                    }
+                    area.set_center(tabs, window, cx);
+                    area
+                });
+                div().w(px(440.)).h(px(160.)).child(area)
+            }
+        },
+        |session| {
+            let at = usize::from(!case.is_selected());
+            let tab = (dock::part::TAB, ids.borrow()[at]);
+            match case.state {
+                State::Rest => {}
+                State::Hover => session.hover(&Target::element(tab))?,
+                State::Pressed => session.press(&Target::element(tab))?,
+            }
+            let capture = session.capture()?;
+            center(&capture, capture.element_within(tab, part::STATUS_ICON))
+        },
+    )
+}
+
+fn a_docked_tabs_status_icon_has_the_colors_of_a_document_tabs() {
+    let harness = &mut Harness::new().expect("the harness starts");
+    for &(theme, ..) in APPEARANCES.iter() {
+        let tokens = harness.with_theme(theme, |theme, _| theme.clone());
+        for (color, tab) in [None, Some(own())]
+            .into_iter()
+            .flat_map(|color| TABS.map(|tab| (color, tab)))
+        {
+            for state in [State::Rest, State::Hover, State::Pressed] {
+                let case = Case {
+                    theme,
+                    appearance: DocumentTabsAppearance::Underline,
+                    tab,
+                    state,
+                };
+                let expected = color
+                    .filter(|_| theme != FluentAppearance::HighContrast)
+                    .unwrap_or_else(|| case.icon(&tokens));
+                let checked = docked_icon(harness, color, case)
+                    .and_then(|icon| ensure_near("status icon", icon, expected));
+                if let Err(error) = checked {
+                    panic!("{case:?}, {color:?}: {error:#}");
+                }
+            }
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     fluent_snapshot::runner::main(fluent_snapshot::capture_tests![
-        unsaved_dots_have_the_text_color_unless_told_to_have_the_brands,
+        unsaved_dots_have_the_brand_color_unless_told_to_have_the_texts,
+        an_underline_tab_looks_the_same_with_unsaved_changes,
         a_status_icon_has_the_color_of_the_tabs_icon,
         a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast,
+        a_docked_tabs_status_icon_has_the_colors_of_a_document_tabs,
     ])
 }

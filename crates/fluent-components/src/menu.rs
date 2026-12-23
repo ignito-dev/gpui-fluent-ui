@@ -27,7 +27,7 @@ use gpui_kit::base::actions::{
 use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::base::{
     A11yDisabledExt as _, Align, Easing, ElementExt as _, LayoutDirection, LogicalStyledExt as _,
-    POPUP_PRIORITY, Placement, Popup, Positioner, Scrollbar, ScrollbarPlacement, StyledExt as _,
+    Placement, Popup, Positioner, Scrollbar, ScrollbarPlacement, StyledExt as _,
     TestSupportExt as _, Transition, transition,
 };
 use gpui_kit::{
@@ -825,13 +825,16 @@ impl MenuList {
         self.max_width
     }
 
-    /// Overrides Fluent's 2px between rows, at every size. With zero the rows
-    /// touch, so a small menu has one every 24px, as a dense application's
-    /// other lists may have.
+    /// Sets the gap between rows, at every size. By default it is Fluent's 2px,
+    /// or none in a small menu of a compact application, one that called
+    /// [`change_control_size`](crate::change_control_size) with
+    /// [`FluentSize::Small`]. With zero the rows touch, so a small menu has one
+    /// every 24px.
     ///
     /// The gap is between the list's entries: the rows of a [`MenuGroup`]
     /// touch anyway, and a divider keeps its own margin. A negative gap counts
-    /// as zero. Submenus have the same gap unless they set their own.
+    /// as zero. Submenus have the same gap unless they set their own. Where no
+    /// gap is set, each menu and submenu has the default of its own size.
     pub fn with_row_gap(mut self, gap: Pixels) -> Self {
         let gap = if gap.as_f32().is_finite() {
             gap.max(Pixels::ZERO)
@@ -843,7 +846,7 @@ impl MenuList {
     }
 
     /// The gap between rows set on the list, or `None` when it has its parent
-    /// menu's or Fluent's.
+    /// menu's or the default.
     pub fn row_gap(&self) -> Option<Pixels> {
         self.row_gap
     }
@@ -2092,8 +2095,8 @@ pub(crate) struct Look {
     gap: Pixels,
     /// The divider's margin above and below.
     divider_my: Pixels,
-    /// The gap between items where the list sets none, and the padding either
-    /// side of an item's text.
+    /// The gap between items where neither the list nor a compact application
+    /// says otherwise, and the padding either side of an item's text.
     hair: Pixels,
     /// The gap between items set on the list or on one it opened from.
     /// Submenus take it over.
@@ -2787,12 +2790,19 @@ fn column(
         cx,
     );
 
+    let gap = look
+        .row_gap
+        .unwrap_or(if crate::size::is_compact(look.size, cx) {
+            Pixels::ZERO
+        } else {
+            look.hair
+        });
     let column = div()
         .id(part::LIST)
         .test_support()
         .flex()
         .flex_col()
-        .gap(look.row_gap.unwrap_or(look.hair))
+        .gap(gap)
         .children(rows)
         .children(pending_focus)
         .into_any_element();
@@ -4398,7 +4408,7 @@ pub(crate) fn light_dismiss_popup(
     is_open: impl Fn(&App) -> bool + 'static,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let owner_layer = crate::focus::owner_layer_priority();
+    let owner_layer = crate::layer::owner();
     let is_open = Rc::new(is_open);
     let dismiss: PopupDismiss = Rc::new(dismiss);
     canvas(
@@ -4449,7 +4459,7 @@ pub(crate) fn light_dismiss_popup(
 /// `Menu`, `level == 1` for an inline `MenuList`'s submenu) with
 /// [`OpenPopups`].
 fn record_surface(host: &Host, level: usize, stroke: Pixels, cx: &App) -> impl IntoElement {
-    let owner_layer = crate::focus::owner_layer_priority();
+    let owner_layer = crate::layer::owner();
     let surfaces = host.state.read(cx).surfaces.clone();
     let root_level = usize::from(host.inline);
     let root = (level == root_level).then(|| host.clone());
@@ -5330,18 +5340,19 @@ fn draw_item_row(
         .filter(|_| !manual && (expanded || (open_child.is_none() && active_on_focused_level)));
     // The ring is outside the item, in the gap between rows. The rows of a
     // group or of a list with no gap touch, so there it lies over the rows
-    // either side, and is drawn after them: deferred at the priority Base's
-    // Popup draws the surface at. GPUI paints deferred elements of one
-    // priority in the order they were deferred, so the ring comes after its
-    // own surface and before a submenu that opens from the item. A list drawn
-    // in place is under every popup, and so is its ring.
-    let ring_priority = if in_place {
-        crate::focus::layer_priority()
+    // either side, and is drawn after them: deferred at the priority the
+    // menu's own surface is. GPUI paints deferred elements of one priority in
+    // the order they were deferred, so the ring comes after its own surface
+    // and before a submenu that opens from the item. The rows of a menu are
+    // made before its layer is, so here the current layer is only that of a
+    // list drawn in place, which is under every popup, and so is its ring.
+    let ring_layer = if in_place {
+        crate::layer::current()
     } else {
-        POPUP_PRIORITY
+        crate::layer::popup()
     };
     let ring = focus_visible
-        .then(|| deferred(focus_outline(cx.fluent(), window)).with_priority(ring_priority));
+        .then(|| deferred(focus_outline(cx.fluent(), window)).with_priority(ring_layer));
 
     // What activating the item does, by a click, Enter or Space, or its
     // access key.
@@ -5512,8 +5523,8 @@ fn draw_item_row(
         let submenu_look = Look::new(cx.fluent(), submenu.size.unwrap_or(look.size))
             .with_max_width(submenu.max_width.or(look.max_width))
             .with_row_gap(submenu.row_gap.or(look.row_gap));
-        crate::focus::defer_popup(
-            POPUP_PRIORITY,
+        crate::layer::defer_popup(
+            crate::layer::popup(),
             Positioner::side(item_bounds)
                 .placement(side)
                 .align(Align::Start)
@@ -5636,7 +5647,7 @@ impl RenderOnce for Menu {
         let open = self.open.unwrap_or_else(|| state.read(cx).open);
         let controlled = self.open.is_some();
         let owner_view = window.current_view();
-        let owner_layer = crate::focus::layer_priority();
+        let owner_layer = crate::layer::current();
         let blocked = crate::dialog::is_layer_blocked_by_modal(owner_layer, window, cx);
 
         // What the change from the last frame asks for: an opened menu takes
@@ -5852,8 +5863,8 @@ impl RenderOnce for Menu {
                 } else {
                     Anchor::TopLeft
                 };
-                crate::focus::defer_popup(
-                    POPUP_PRIORITY,
+                crate::layer::defer_popup(
+                    crate::layer::popup(),
                     Positioner::corner(corner, position)
                         .margin(WINDOW_MARGIN)
                         .occlude()
@@ -5960,13 +5971,13 @@ impl RenderOnce for Menu {
             });
         let popup = if open && !blocked {
             let entrance_id = ElementId::from((self.id, "entrance"));
-            popup.content(MenuSurface {
+            popup.content(crate::layer::in_base_popup(MenuSurface {
                 host,
                 list: self.list,
                 entrance_id,
                 skip_entrance,
                 size: resolved_size,
-            })
+            }))
         } else {
             popup
         };

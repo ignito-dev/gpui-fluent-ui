@@ -880,14 +880,14 @@ impl RenderOnce for Popover {
                 let surface = elevated(style.shape.clone(), part::ARROW, body, children);
                 let surface = opener.popup(surface, &focus_handle);
                 let surface = entrance(surface, entrance_id, physical, cx);
-                if trap_focus {
+                crate::layer::in_base_popup(if trap_focus {
                     div()
                         .focus_trap("fluent-popover-trap", &focus_handle)
                         .child(surface)
                         .into_any_element()
                 } else {
                     surface
-                }
+                })
             });
         let popover = match self.trigger {
             Some(trigger) => popover.trigger_with(trigger),

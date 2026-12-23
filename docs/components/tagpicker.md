@@ -221,7 +221,9 @@ The compact desktop size aligns with a small `Input`. Use `small()` or
 `TagPickerSize::Small` to set it explicitly. An unsized picker follows
 `change_control_size(FluentSize::Small, cx)`. Its editor and options use
 12px text and its tags are 20px tall. Options with avatars or a second
-line grow to fit their content.
+line grow to fit their content. Options are 2px apart as Fluent's are, except
+that those of a small picker touch in a [compact
+application](README.md#compact-controls).
 
 Fluent's `TagPickerControl`, `TagPickerGroup`, `TagPickerInput`,
 `TagPickerButton` and `TagPickerList` are one `TagPicker`: the tags are drawn
