@@ -682,3 +682,20 @@ fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// In a compact font picker at a fractional text scale, VirtualList snaps each
+/// row height to device pixels before placing the rows, so the ring placed on
+/// the last visible row must use the same snapped row height to stay aligned
+/// with the active row.
+#[gpui_kit::test]
+fn compact_fontpicker_ring_aligns_with_snapped_rows_at_fractional_text_scale(
+    cx: &mut TestAppContext,
+) {
+    set_density(cx, Some(FluentSize::Small));
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.1), cx));
+    let (window, _) = FontPicker.open(cx, Content::plain(20), None);
+    on(cx, window, |window, cx| {
+        assert_ring(window, 0, "compact FontPicker at 1.1x text scale", cx);
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.), cx));
+}
