@@ -5758,6 +5758,11 @@ fn labels_of_marks_are_announced_and_listed(cx: &mut TestAppContext) {
             ..doc("blank")
         },
         Doc {
+            status: Some(" Locked "),
+            line: Some(" Trips "),
+            ..doc("padded")
+        },
+        Doc {
             modified: true,
             ..doc("plain")
         },
@@ -5773,6 +5778,7 @@ fn labels_of_marks_are_announced_and_listed(cx: &mut TestAppContext) {
             ("line", Some("Trips")),
             ("status", Some("Locked")),
             ("blank", None),
+            ("padded", Some("Locked. Trips")),
             ("plain", Some("Modified")),
         ] {
             let tab = window.find(part::tab(id));
@@ -5790,6 +5796,7 @@ fn labels_of_marks_are_announced_and_listed(cx: &mut TestAppContext) {
             ("line", Some("Trips")),
             ("status", Some("Locked")),
             ("blank", None),
+            ("padded", Some("Locked · Trips")),
             ("plain", Some("Modified")),
         ] {
             let shown = window

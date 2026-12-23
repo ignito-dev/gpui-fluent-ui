@@ -1619,8 +1619,16 @@ fn tab_facts(
     let labels = [tab.status_icon_label(), tab.line_label()]
         .into_iter()
         .flatten()
-        .filter(|label| !label.trim().is_empty())
-        .cloned();
+        .filter_map(|label| {
+            let trimmed = label.trim();
+            if trimmed.is_empty() {
+                None
+            } else if trimmed.len() == label.len() {
+                Some(label.clone())
+            } else {
+                Some(trimmed.to_owned().into())
+            }
+        });
     status.into_iter().chain(labels)
 }
 
