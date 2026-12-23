@@ -581,7 +581,8 @@ impl Button {
     /// Choose a character of the label, one no other control nearby has:
     /// where several have it, the key moves between them and presses none.
     /// The first occurrence in any case is underlined; a capital prefers
-    /// itself, so `'A'` is the second word's in "Replace All". An open
+    /// itself, so `'A'` is the second word's in "Replace All", and a key alone
+    /// in brackets, as in "開く(O)...", comes before both. An open
     /// dialog, drawer or popover with focus has its keys to itself or before
     /// the page's, and a `MenuBar`'s come last. The
     /// application's own binding of the keystroke wins over all of them.

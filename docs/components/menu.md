@@ -89,6 +89,7 @@ On `MenuItem::new(id, label)`:
 | Icon | `icon(impl Into<Icon>)` | Before the text |
 | Icon under the pointer | `hover_icon(impl Into<Icon>)` | Shown instead of the icon while the pointer is on the item or its submenu is open, in the brand colour: usually the filled variant (`IconName::CutFilled` for `IconName::Cut`). Fluent's own examples pass every item's icon as such a pair. A disabled item keeps its icon |
 | Shortcut | `shortcut(impl Into<SharedString>)` | Shown at the trailing edge. It binds no key. GPUI 0.3.0 does not pass it to screen readers |
+| Access key | `access_key(char)` | Pressing the key while the menu is open activates the item. It is underlined when the keyboard opened the menu, except on macOS. See [Access keys](README.md#access-keys) |
 | Sub text | `sub_text(impl Into<SharedString>)` | A smaller line under the text |
 | Disabled | `disabled(bool)` | Keeps its place in the keyboard order, is announced as disabled, and does nothing |
 | Checkable | `checkbox(bool)`, `radio(bool)`, `switch(bool)` | A check mark, or a switch's track at the trailing edge, while checked |
@@ -292,7 +293,7 @@ says so. The trigger says whether the menu is open. A group is
 | Enter, Space, Down | On the trigger, open the menu on its first item |
 | Up, Down | Move between items, round the ends, passing over headers and dividers |
 | Home, End | Go to the first and the last item |
-| A character | Goes to the next item that starts with it |
+| A character | Activates the item with that access key; where several share it, focus moves between them; with none, focus goes to the next item that starts with it |
 | Right, Left | Open an item's submenu on its first item; close the deepest open submenu (reversed under `LayoutDirection::Rtl`: Left opens and Right closes) |
 | Enter, Space | Activate the focused item; on an item with a submenu, open it |
 | Escape | Closes the deepest open level (including a hover-opened submenu while focus stays on its parent item) and keeps focus on what opened it |

@@ -284,10 +284,13 @@ fn mount_grid(cx: &mut TestAppContext, config: Config) -> Mounted {
                 let menus = menus_in_grid.clone();
                 data_grid = data_grid.context_menu(move |row, _, _| {
                     menus.borrow_mut().push(row);
-                    MenuList::new().entry(MenuItem::new(
-                        ElementId::Name(format!("context-{row}").into()),
-                        format!("Row {row}"),
-                    ))
+                    MenuList::new().entry(
+                        MenuItem::new(
+                            ElementId::Name(format!("context-{row}").into()),
+                            format!("Row {row}"),
+                        )
+                        .access_key('r'),
+                    )
                 });
             }
             if config.listens {
@@ -1107,12 +1110,16 @@ fn a_grid_row_menu_opens_for_the_pressed_row_and_the_active_row_from_the_keyboar
     on(cx, mounted.window, |window, _| {
         window.find("context-1");
         assert!(window.try_find("context-0").is_none());
+        assert!(window.painted_underlines().is_empty());
     });
     act(cx, &mounted, |window, cx| window.press("escape", cx));
     act(cx, &mounted, |window, cx| window.click(row(2), cx));
     act(cx, &mounted, |window, cx| window.press("shift-f10", cx));
-    on(cx, mounted.window, |window, _| {
+    on(cx, mounted.window, |window, cx| {
         window.find("context-2");
+        // Opened by the keyboard, it underlines its access key, but for macOS.
+        let shown = usize::from(!cx.platform_info().is_mac());
+        assert_eq!(window.painted_underlines().len(), shown);
     });
     let menus = mounted.menus.borrow();
     assert!(menus.contains(&1), "{menus:?}");

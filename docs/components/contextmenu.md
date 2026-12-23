@@ -128,7 +128,8 @@ and opening a modal dialog above its layer dismisses it.
 **The keyboard.** While focus is on the target or anywhere inside it,
 Shift+F10 or the Menu key opens the menu at the target's bottom-start corner
 (`keyboard_position` in LTR; `bounds.bottom_right()` under
-`LayoutDirection::Rtl`). Inside the open menu they do nothing.
+`LayoutDirection::Rtl`). Inside the open menu they do nothing. A menu opened
+this way underlines its [access keys](README.md#access-keys), except on macOS.
 Escape or Left (Right in RTL) closes the deepest open submenu and focuses
 the item that opened it, even when the pointer opened it by hovering.
 With no submenu open, Escape closes the context menu.

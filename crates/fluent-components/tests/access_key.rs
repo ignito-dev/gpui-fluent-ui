@@ -10,11 +10,11 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_focused, mount, on};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
-    Button, Checkbox, Combobox, ComboboxState, CompoundButton, DatePicker, DatePickerState, Dialog,
-    DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Field, FontPicker,
-    FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem, Popover, Radio,
-    RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState, always_show_access_keys,
-    change_always_show_access_keys,
+    Button, Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker,
+    DatePickerState, Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState,
+    Field, FontPicker, FontPickerState, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem,
+    MenuList, Popover, Radio, RadioGroup, Select, SplitButton, Switch, TagPicker, TagPickerState,
+    always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -331,12 +331,13 @@ fn a_capital_underlines_its_capital_and_a_key_not_in_the_label_nothing(cx: &mut 
             button(log, "small", "Replace All", 'a').into_any_element(),
             button(log, "capital", "Replace All", 'L').into_any_element(),
             button(log, "suffix", "查找(F)", 'f').into_any_element(),
+            button(log, "brackets", "Fax (F)", 'F').into_any_element(),
             button(log, "absent", "Zoom", 'x').into_any_element(),
         ]
     });
     on(cx, window, |window, cx| {
         hold_alt(window, true, cx);
-        assert_eq!(underlines(window), 3);
+        assert_eq!(underlines(window), 4);
         let scale = window.scale_factor();
         let marks = window.painted_underlines();
         let from_left = |id: &'static str| {
@@ -349,6 +350,7 @@ fn a_capital_underlines_its_capital_and_a_key_not_in_the_label_nothing(cx: &mut 
         // There is no capital L, so the first small one.
         assert!(from_left("capital") < from_left("small").map(|x| x * 2.));
         assert!(from_left("suffix") > Some(bounds_of(window, "suffix").size.width * 0.5));
+        assert!(from_left("brackets") > Some(bounds_of(window, "brackets").size.width * 0.5));
         assert_eq!(from_left("absent"), None);
         // What is not shown still answers.
         key(window, "alt-x", cx);
@@ -1202,6 +1204,187 @@ fn a_field_focuses_the_first_stop_of_a_child_and_nothing_of_an_empty_one(cx: &mu
         key(window, "alt-p", cx);
         assert!(is_focused(window, "paper"));
         assert_eq!(taken(&log), [""; 0], "the control is not activated");
+    });
+}
+
+// --- menus ---------------------------------------------------------------------
+
+/// Three items with an access key, the last with a submenu whose one item has
+/// one too, and an item without.
+fn commands() -> MenuList {
+    MenuList::new()
+        .entry(MenuItem::new("cut", "Cut").access_key('t'))
+        .entry(
+            MenuItem::new("paste", "Paste")
+                .access_key('p')
+                .disabled(true),
+        )
+        .entry(
+            MenuItem::new("more", "More")
+                .access_key('m')
+                .submenu(MenuList::new().entry(MenuItem::new("all", "Select all").access_key('a'))),
+        )
+        .entry(MenuItem::new("plain", "Rename"))
+}
+
+/// A button (`"target"`) with a context menu, and a button (`"trigger"`) that
+/// opens a menu, both of [`commands`].
+fn mount_menus(cx: &mut TestAppContext) -> AnyWindowHandle {
+    let (window, _) = mount_page(cx, |_, _, _| {
+        vec![
+            ContextMenu::new("context")
+                .target(Button::new("target").label("Target"))
+                .list(commands())
+                .into_any_element(),
+            Menu::new("menu")
+                .trigger(Button::new("trigger").label("Trigger"))
+                .list(commands())
+                .into_any_element(),
+        ]
+    });
+    window
+}
+
+fn is_menu_open(window: &Window) -> bool {
+    window.try_find(menu_part::SURFACE).is_some()
+}
+
+/// Tabs from the page's start to `id`.
+fn tab_to(window: &mut Window, id: &'static str, cx: &mut App) {
+    for _ in 0..4 {
+        if is_focused(window, id) {
+            return;
+        }
+        key(window, "tab", cx);
+    }
+    panic!("Tab reaches {id}");
+}
+
+#[gpui_kit::test]
+fn a_context_menu_the_keyboard_opened_underlines_its_keys(cx: &mut TestAppContext) {
+    let window = mount_menus(cx);
+    on(cx, window, |window, cx| {
+        for opener in ["shift-f10", "menu"] {
+            tab_to(window, "target", cx);
+            assert_eq!(underlines(window), 0);
+            key(window, opener, cx);
+            assert!(is_menu_open(window), "{opener}");
+            assert_eq!(underlines(window), 3, "{opener}");
+            // Its submenu does too, and the pointer over the menu hides none.
+            key(window, "m", cx);
+            assert!(window.try_find("all").is_some());
+            assert_eq!(underlines(window), 4, "{opener}");
+            window.hover("all", cx);
+            settle(window, cx);
+            assert_eq!(underlines(window), 4, "{opener}");
+            key(window, "escape", cx);
+            key(window, "escape", cx);
+            assert!(!is_menu_open(window));
+            assert_eq!(underlines(window), 0);
+        }
+        // A right press while it is open opens it again, by the pointer.
+        key(window, "shift-f10", cx);
+        assert_eq!(underlines(window), 3);
+        let target = bounds_of(window, "target");
+        window.pointer_down(target.center(), gpui_kit::MouseButton::Right, cx);
+        window.pointer_up(target.center(), gpui_kit::MouseButton::Right, cx);
+        settle(window, cx);
+        assert!(is_menu_open(window));
+        assert_eq!(underlines(window), 0);
+        // The keyboard in a menu the pointer opened shows none.
+        key(window, "m", cx);
+        assert!(window.try_find("all").is_some());
+        assert_eq!(underlines(window), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn a_menu_button_underlines_the_keys_of_a_menu_a_key_opened(cx: &mut TestAppContext) {
+    let window = mount_menus(cx);
+    on(cx, window, |window, cx| {
+        for opener in ["enter", "space", "down"] {
+            tab_to(window, "trigger", cx);
+            key(window, opener, cx);
+            assert!(is_menu_open(window), "{opener}");
+            assert_eq!(underlines(window), 3, "{opener}");
+            key(window, "escape", cx);
+            window.click("trigger", cx);
+            settle(window, cx);
+            assert!(is_menu_open(window));
+            assert_eq!(underlines(window), 0, "a click after {opener}");
+            key(window, "escape", cx);
+            assert!(!is_menu_open(window));
+        }
+    });
+    // The setting shows them whatever opened the menu.
+    cx.update(|cx| change_always_show_access_keys(true, cx));
+    on(cx, window, |window, cx| {
+        window.click("trigger", cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 3);
+    });
+}
+
+#[gpui_kit::test]
+fn a_menu_underlines_no_keys_on_macos_but_a_menu_bars(cx: &mut TestAppContext) {
+    let window = mount_menus(cx);
+    set_os(cx, OperatingSystem::Mac);
+    on(cx, window, |window, cx| {
+        tab_to(window, "target", cx);
+        key(window, "shift-f10", cx);
+        assert!(is_menu_open(window));
+        assert_eq!(underlines(window), 0);
+        key(window, "escape", cx);
+        tab_to(window, "trigger", cx);
+        key(window, "enter", cx);
+        assert!(is_menu_open(window));
+        assert_eq!(underlines(window), 0);
+        // The letters work all the same.
+        key(window, "m", cx);
+        assert!(window.try_find("all").is_some());
+    });
+    let (window, _) = mount_page(cx, |_, _, _| vec![bar().into_any_element()]);
+    set_os(cx, OperatingSystem::Mac);
+    on(cx, window, |window, cx| {
+        key(window, "f10", cx);
+        key(window, "down", cx);
+        assert!(is_file_open(window));
+        assert_eq!(underlines(window), 3);
+    });
+}
+
+#[gpui_kit::test]
+fn an_item_prefers_its_capital_and_a_key_in_brackets_to_its_first_letter(cx: &mut TestAppContext) {
+    // Each label starts with the letter in the other place it could be.
+    const LABELS: [(&str, &str, char); 3] = [
+        ("capital", "all All", 'A'),
+        ("brackets", "Fax (F)", 'F'),
+        ("wide", "Fax（F）…", 'f'),
+    ];
+    let (window, _) = mount_page(cx, |_, _, _| {
+        let items = LABELS.map(|(id, label, key)| MenuItem::new(id, label).access_key(key));
+        vec![
+            Menu::new("menu")
+                .trigger(Button::new("trigger").label("Trigger"))
+                .entries(items)
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        tab_to(window, "trigger", cx);
+        key(window, "enter", cx);
+        let scale = window.scale_factor();
+        let marks = window.painted_underlines();
+        assert_eq!(marks.len(), LABELS.len());
+        for (id, _, _) in LABELS {
+            let content = window.within(id).find(menu_part::CONTENT).bounds();
+            let mark = marks
+                .iter()
+                .map(|mark| mark.bounds.origin.map(|v| px(v.as_f32() / scale)))
+                .find(|at| content.contains(at))
+                .unwrap_or_else(|| panic!("{id} underlines its key"));
+            assert!(mark.x - content.left() > px(16.), "{id}: {mark:?}");
+        }
     });
 }
 

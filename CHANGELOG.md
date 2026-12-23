@@ -7,6 +7,12 @@
   it is disabled, and the arrows and page keys no longer skip disabled ones.
   Enter and a click on one do nothing and leave the palette open. It has a ring
   instead of the highlight and is announced as disabled.
+- A menu that the keyboard opened underlines its access keys, submenus
+  included, as `MenuBar` did already: a `ContextMenu`, the row menus of `List`,
+  `Tree` and `DataGrid`, and a menu button. Not on macOS.
+- Access keys are underlined where a label has them alone in brackets, as in
+  "開く(O)...". The items of a menu prefer a capital as controls do, so `'A'` is
+  the second word's in "Replace All".
 
 ## 0.2.1-alpha (2026-12-22)
 

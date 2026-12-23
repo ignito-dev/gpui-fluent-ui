@@ -50,6 +50,12 @@ The letter is underlined in the label while Alt is held. The first one in
 either case is underlined, unless the key is a capital the label has: `'A'`
 above is the second word's. A letter that is not in the label still works
 and is not shown, so add it to a label in another script yourself: "查找(F)".
+A key alone in brackets is underlined before any other.
+
+The items of a menu have access keys too, pressed without Alt while the menu
+is open. A menu that the keyboard opened underlines them, and its submenus do
+too. One that the pointer opened does not. On macOS only the menus of a
+`MenuBar` underline them.
 
 The key acts as a click does and takes focus with it. A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
