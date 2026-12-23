@@ -9,6 +9,8 @@
 - Add `DocumentTabsState::reveal`, which scrolls a tab into view for an
   application that draws its own list of the open tabs. It selects nothing and
   moves no focus.
+- Enter and Space on a focused document tab call `on_select` once, when the key
+  is let go. They called it twice, and again for each repeat of a held key.
 
 ## 0.2.2-alpha (2026-12-23)
 

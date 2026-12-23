@@ -435,6 +435,8 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
   - `Left` / `Right` move focus and select (automatic activation, mirroring
     reading direction in RTL) and wrap at the ends;
   - `Home` / `End` jump to the first / last tab and select it;
+  - `Enter` / `Space` choose the focused tab when the key is let go, as a click
+    does: `on_select` is called once, however long the key is held;
   - `Delete` (or `Backspace` on macOS, matching the physical Delete key) closes
     the focused tab when closable and not pinned;
   - `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` move the focused tab within

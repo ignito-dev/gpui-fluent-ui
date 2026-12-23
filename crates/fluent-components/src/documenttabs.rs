@@ -2389,12 +2389,9 @@ impl RenderOnce for DocumentTabs {
                                 "right" => move_to(if rtl { prev } else { next }, window, cx),
                                 "home" => move_to(0, window, cx),
                                 "end" => move_to(last, window, cx),
-                                "enter" | "space" => {
-                                    state.update(cx, |s, cx| s.reveal_chosen(ix, cx));
-                                    if let Some(handler) = &on_select {
-                                        handler(&tab_id, window, cx);
-                                    }
-                                }
+                                // GPUI makes a click of the press when the key
+                                // is let go, and that click chooses the tab.
+                                "enter" | "space" => {}
                                 key if is_closable
                                     && (key == "delete"
                                         || (key == "backspace"

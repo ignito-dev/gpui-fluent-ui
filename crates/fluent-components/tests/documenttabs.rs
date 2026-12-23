@@ -4140,7 +4140,7 @@ fn choosing_the_selected_tab_by_keyboard_brings_it_back(cx: &mut TestAppContext)
                     wrong.push(format!("{case}: out of view"));
                 }
                 let chosen = strips.owners[0].read_with(cx, |owner, _| owner.chosen.clone());
-                if chosen.is_empty() || chosen.iter().any(|id| id != selected) {
+                if chosen != [selected] {
                     wrong.push(format!("{case}: reported {chosen:?}"));
                 }
                 on(cx, strips.window, |window, _| window.remove_window());
@@ -4436,4 +4436,115 @@ fn what_the_user_does_after_a_reveal_wins(cx: &mut TestAppContext) {
         assert!(!strips.shows(cx, 0, "t11"), "rtl {rtl}");
         strips.close(cx);
     }
+}
+
+#[gpui_kit::test]
+fn one_press_or_click_selects_once(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for id in ["t5", "t6"] {
+        for way in ["enter", "space", "held enter", "held space", "click"] {
+            let strips = Owned::new(cx, &["one"], 1100., &twelve_docs(), "t5", |s| s);
+            // An owner that keeps its selection, so that the focused tab need
+            // not be the selected one.
+            strips.owners[0].update(cx, |owner, _| owner.follows = false);
+            strips.reveal(cx, 0, id);
+            let (tab, _) = strips.boxes(cx, 0, id);
+            strips.click(cx, tab.center());
+            let chosen = |cx: &mut TestAppContext| {
+                strips.owners[0].update(cx, |owner, _| std::mem::take(&mut owner.chosen))
+            };
+            assert_eq!(chosen(cx), [id]);
+            if way == "click" {
+                // What GPUI makes of a click by an assistive tool: a press
+                // and a release on the tab, with no pointer moved to it.
+                for down in [true, false] {
+                    let (button, position) = (MouseButton::Left, tab.center());
+                    let modifiers = Default::default();
+                    if down {
+                        strips.send(
+                            cx,
+                            MouseDownEvent {
+                                button,
+                                position,
+                                modifiers,
+                                click_count: 1,
+                                first_mouse: false,
+                            },
+                        );
+                    } else {
+                        strips.send(
+                            cx,
+                            MouseUpEvent {
+                                button,
+                                position,
+                                modifiers,
+                                click_count: 1,
+                            },
+                        );
+                    }
+                }
+            } else {
+                let keystroke = Keystroke::parse(if way.ends_with("enter") {
+                    "enter"
+                } else {
+                    "space"
+                })
+                .unwrap();
+                let repeats = if way.starts_with("held") { 4 } else { 1 };
+                for press in 0..repeats {
+                    strips.send(
+                        cx,
+                        KeyDownEvent {
+                            keystroke: keystroke.clone(),
+                            is_held: press > 0,
+                            prefer_character_input: false,
+                        },
+                    );
+                }
+                strips.send(cx, KeyUpEvent { keystroke });
+            }
+            let calls = chosen(cx);
+            if calls != [id] {
+                wrong.push(format!("{way} on {id}: {calls:?}"));
+            }
+            strips.close(cx);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[gpui_kit::test]
+fn enter_on_a_tab_is_not_also_its_parents(cx: &mut TestAppContext) {
+    use gpui_kit::InteractiveElement as _;
+
+    let heard = Rc::new(Cell::new(0));
+    let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+    let window = mount(cx, SMALL_WINDOW, {
+        let (heard, state) = (heard.clone(), state.clone());
+        move |_, _| {
+            let heard = heard.clone();
+            vec![
+                div()
+                    .w(px(400.))
+                    .on_key_down(move |_, _, _| heard.set(heard.get() + 1))
+                    .child(
+                        DocumentTabs::new("strip", &state)
+                            .tabs(default_docs().iter().map(Doc::to_tab))
+                            .selected_value("budget"),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+    settle(cx, window);
+    on(cx, window, |window, cx| {
+        state.focus_handle(cx).focus(window, cx);
+        window.render_frame(cx);
+        for key in ["enter", "space"] {
+            press(window, key, cx);
+        }
+        assert_eq!(heard.get(), 0);
+        press(window, "x", cx);
+        assert_eq!(heard.get(), 1);
+    });
 }
