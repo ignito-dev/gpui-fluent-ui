@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Choosing the selected tab of `DocumentTabs` again scrolls it back into view by
+  key and by action too: Enter, Space, Home, End and `ActivateTab`. A click and
+  the all-tabs menu did so already. A selected tab that is all in view no longer
+  moves by a pixel when it is chosen again.
+- Add `DocumentTabsState::reveal`, which scrolls a tab into view for an
+  application that draws its own list of the open tabs. It selects nothing and
+  moves no focus.
+- **Behaviour change:** Enter and Space on a focused document tab call
+  `on_select` once, when the key is let go. They called it when the key went
+  down, again when it was let go, and for each repeat of a held key.
+
 ## 0.2.3-alpha (2026-12-23)
 
 - **Fixes dialogs in new apps.** The library now pins `gpui-base` to `=1.0.0`,

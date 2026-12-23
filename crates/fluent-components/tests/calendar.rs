@@ -389,6 +389,7 @@ fn arrows_move_through_the_days_and_enter_chooses_one(cx: &mut TestAppContext) {
         press(window, "left", cx);
         press(window, "space", cx);
         assert_eq!(value(&mounted), Some(date(2025, 5, 21)));
+        assert_eq!(mounted.ranges.borrow().len(), 2, "one report for each");
     });
 }
 

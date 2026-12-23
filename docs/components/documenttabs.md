@@ -191,6 +191,70 @@ impl Render for WindowBar {
 }
 ```
 
+With a menu of the open tabs that the application draws itself, call
+`DocumentTabsState::reveal` for the tab the user picks. A new selection is
+scrolled to anyway, but the tab may be selected already and scrolled out of
+view:
+
+```rust
+use gpui_fluent_ui::{
+    component::{
+        Button, DocumentTab, DocumentTabs, DocumentTabsState, Menu, MenuItem, MenuList,
+    },
+    *,
+};
+
+struct Documents {
+    tabs_state: Entity<DocumentTabsState>,
+    docs: Vec<(SharedString, SharedString)>,
+    active: SharedString,
+}
+
+impl Documents {
+    fn pick(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        self.active = id.clone();
+        self.tabs_state.update(cx, |tabs, cx| tabs.reveal(id, cx));
+        cx.notify();
+    }
+}
+
+impl Render for Documents {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = MenuList::new();
+        for (id, title) in &self.docs {
+            let picked = id.clone();
+            list = list.entry(
+                MenuItem::new(SharedString::from(format!("open-{id}")), title.clone())
+                    .radio(*id == self.active)
+                    .persist_on_click(false)
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick(&picked, cx))),
+            );
+        }
+        div()
+            .flex()
+            .child(
+                DocumentTabs::new("documents", &self.tabs_state)
+                    .flex_1()
+                    .tabs(
+                        self.docs
+                            .iter()
+                            .map(|(id, title)| DocumentTab::new(id.clone(), title.clone())),
+                    )
+                    .selected_value(self.active.clone())
+                    .on_select(cx.listener(|this, id: &SharedString, _, cx| {
+                        this.active = id.clone();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Menu::new("open-documents")
+                    .trigger(Button::new("open-documents-button").label("Open documents"))
+                    .list(list),
+            )
+    }
+}
+```
+
 ## Variants
 
 ### `DocumentTabs`
@@ -288,6 +352,8 @@ The application binds these per platform (for example `ctrl-tab` / `ctrl-w` /
 ## Behaviour
 
 **Selection and pointer.** Clicking a tab selects it (`on_select`).
+`on_select` is also called when the user chooses the selected tab again, by
+any way there is to choose one.
 Double-clicking the same tab fires `on_double_click` with its id, once for
 every second click of a run of quick clicks. The first click of the pair
 selects the tab; with `on_double_click` set, the second does not call
@@ -319,7 +385,14 @@ text scale or the layout direction changes, tabs are reordered, or a title,
 icon or close button comes, goes or grows. If you scrolled away from the
 selection, by wheel, trackpad or scroll button, such a change leaves the
 strip where you scrolled it, within the new scroll range. A new selection is
-always scrolled to. Under a right-to-left layout direction, the strip, tab internals
+always scrolled to. So is a tab the user chooses by click, key, action or the
+all-tabs menu, even if it is selected already or the application does not
+select it. A tab that is all in view stays where it is.
+`DocumentTabsState::reveal(id, cx)` scrolls to a tab in the same way for the
+application. It does not select the tab, move focus or call `on_select`. The
+strip scrolls when it is next drawn, so the tab may be one added in the same
+update, or the strip may not have been drawn yet. An id that is not among the
+tabs by then is forgotten. Under a right-to-left layout direction, the strip, tab internals
 (icon, title, close/pin/unsaved slot), new-tab button and
 all-tabs button mirror right-to-left, and an overflowing strip starts at the
 right edge and scrolls leftward. Each scroll button announces the direction
@@ -362,6 +435,8 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
   - `Left` / `Right` move focus and select (automatic activation, mirroring
     reading direction in RTL) and wrap at the ends;
   - `Home` / `End` jump to the first / last tab and select it;
+  - `Enter` / `Space` choose the focused tab when the key is let go, as a click
+    does: `on_select` is called once, however long the key is held;
   - `Delete` (or `Backspace` on macOS, matching the physical Delete key) closes
     the focused tab when closable and not pinned;
   - `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` move the focused tab within
