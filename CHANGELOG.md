@@ -1,28 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.2.2-alpha (2026-12-23)
 
-- A long text with a `Tooltip` shrinks in a row as it does without one, when it
-  has a `min_w` of its own or hides what does not fit. A lone document tab with
-  a tooltip shrinks with its strip.
-- An element given to `TreeItemLayout::icon_element` shrinks to the row when it
-  is wider than the row. Icons and small elements keep their size.
-- Screen readers announce a `MessageBar` and a `Toast` when they appear and when
-  their text changes: the title and then the body, politely for a status and at
-  once for an alert.
-- A `MessageBar` is a `Role::Group` to screen readers, and the toasts of a
-  toaster are a `Role::List` of `Role::ListItem`s, as in Fluent. A `Toast` on
-  its own is a group. They are no longer a `Role::Status` or `Role::Alert`: only
-  the announcement is one, and it is gone after a second.
-- An access key scrolls the control it focuses into view, as Tab does, and works
-  for a control that is scrolled out of view: it scrolls there first and then
-  acts. What is in view and the menu bar come before. Controls that share a
-  letter also share it with one that is out of view, so the key then only moves
-  between them. This works in a `Page`, a `Dialog`, a `Drawer` and a region with
-  `reveal_tab_focus`.
-- Tab no longer scrolls a control out of view when it is in a part taller than
-  its page, dialog or drawer, such as a dialog with one long form. The control
-  itself comes into view. Tab in a popup leaves the page under it where it is.
 - In an application made small with `change_control_size`, icons fit their small
   controls: 16px instead of 20px, and 12px crosses on tags, fields,
   message bars, find bars, drawers and dialogs. Buttons stay as large as they were.
@@ -31,23 +10,44 @@
   exact size. See [Icon](docs/components/icon.md#in-a-compact-application).
 - The close button of a `Dialog` or `Drawer` is 24px in such an application, and
   a small `Switch` is 24px tall instead of 32px.
-- `CommandPalette` can select a disabled result, as a `Menu`, `Dropdown` and
-  `Combobox` can. **Behaviour change:** the first result is selected even when
+- **Behaviour change:** `CommandPalette` can select a disabled result, as a
+  `Menu`, `Dropdown` and `Combobox` can. The first result is selected even when
   it is disabled, and the arrows and page keys no longer skip disabled ones.
   Enter and a click on one do nothing and leave the palette open. It has a ring
   instead of the highlight and is announced as disabled.
+- Screen readers announce a `MessageBar` and a `Toast` when they appear and when
+  their text changes: the title and then the body, politely for a status and at
+  once for an alert.
+- **Behaviour change:** a `MessageBar` is a `Role::Group` to screen readers, and
+  the toasts of a toaster are a `Role::List` of `Role::ListItem`s, as in Fluent.
+  A `Toast` on its own is a group. They are no longer a `Role::Status` or
+  `Role::Alert`: only the announcement is one, and it is gone after a second.
+- An access key scrolls the control it focuses into view, as Tab does, and works
+  for a control that is scrolled out of view: it scrolls there first and then
+  acts. What is in view and the menu bar come before. Controls that share a
+  letter also share it with one that is out of view, so the key then only moves
+  between them. This works in a `Page`, a `Dialog`, a `Drawer` and a region with
+  `reveal_tab_focus`.
 - A menu that the keyboard opened underlines its access keys, submenus
   included, as `MenuBar` did already: a `ContextMenu`, the row menus of `List`,
   `Tree` and `DataGrid`, and a menu button. Not on macOS.
 - Access keys are underlined where a label has them alone in brackets, as in
   "開く(O)...". The items of a menu prefer a capital as controls do, so `'A'` is
   the second word's in "Replace All".
+- Tab no longer scrolls a control out of view when it is in a part taller than
+  its page, dialog or drawer, such as a dialog with one long form. The control
+  itself comes into view. Tab in a popup leaves the page under it where it is.
 - The scrolled list of a `Select`, `Dropdown`, `Combobox`, `TagPicker` or
   `AutoSuggestBox` keeps its padding at the first and last option, no longer
   cuts the ring of the option the keyboard is on, and follows the keyboard
   through groups, showing a group's label with its first option.
 - The first item of a scrolled menu brings the header before it into view when
   the keyboard reaches it.
+- A long text with a `Tooltip` shrinks in a row as it does without one, when it
+  has a `min_w` of its own or hides what does not fit. A lone document tab with
+  a tooltip shrinks with its strip.
+- An element given to `TreeItemLayout::icon_element` shrinks to the row when it
+  is wider than the row. Icons and small elements keep their size.
 
 ## 0.2.1-alpha (2026-12-22)
 

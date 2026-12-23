@@ -42,7 +42,7 @@ Add [gpui-fluent-ui](https://crates.io/crates/gpui-fluent-ui) to your `Cargo.tom
 
 ```toml
 [dependencies]
-gpui-fluent-ui = "=0.2.1-alpha"
+gpui-fluent-ui = "=0.2.2-alpha"
 ```
 
 Run `cargo run --locked -p gpui-fluent-ui --example hello` from the repository root. [hello.rs](crates/gpui-fluent-ui/examples/hello.rs) opens a window with one button. The default UI font is Segoe UI Variable Text, then Segoe UI, then bundled Selawik.
