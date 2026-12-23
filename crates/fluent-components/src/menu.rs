@@ -5207,13 +5207,25 @@ fn draw_item_row(
         let row = row
             .role(Role::ListBoxOption)
             .aria_selected(option.active)
-            .when(option.active && !disabled, |this| {
-                this.aria_active_descendant()
-            })
+            .when(option.active, |this| this.aria_active_descendant())
             .aria_position_in_set(option.position)
             .aria_size_of_set(option.count)
             .when_some(on_click.filter(|_| interactive), |this, click| {
                 this.on_click(move |event, window, cx| click(event, window, cx))
+            })
+            // A disabled option keeps its resting fill, as its text cannot be
+            // read on the highlight in high contrast. The ring a Dropdown's
+            // option has marks it, inside the row because the list clips.
+            .when(option.active && disabled, |this| {
+                let theme = cx.fluent();
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .border(theme.stroke.thick)
+                        .border_color(theme.colors.stroke_focus_2)
+                        .rounded(look.radius),
+                )
             })
             .a11y_disabled(disabled);
         return hover.track(row).into_any_element();

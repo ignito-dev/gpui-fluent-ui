@@ -241,6 +241,118 @@ fn disabled_click_is_inert_enabled_click_runs_and_outside_click_dismisses(cx: &m
     );
 }
 
+/// A best match that cannot run, before one that can.
+fn unavailable_first() -> PaletteGroup {
+    PaletteGroup::ungrouped()
+        .item(PaletteItem::new("next", "Find next").disabled(true))
+        .item(PaletteItem::new("replace", "Find and replace"))
+}
+
+#[gpui_kit::test]
+fn a_disabled_best_match_is_selected_and_runs_nothing(cx: &mut TestAppContext) {
+    let stage = stage(cx, SMALL_WINDOW, [unavailable_first()]);
+    common::activate(cx, stage.window);
+    on(cx, stage.window, |window, cx| {
+        let editor = window.focused(cx).expect("the query has focus");
+        assert_eq!(window.find("next").selected(), Some(true));
+        assert_eq!(window.find("next").disabled(), Some(true));
+        key(window, "enter", cx);
+        window.click("next", cx);
+        window.render_frame(cx);
+        assert!(stage.palette.read(cx).is_open());
+        assert!(editor.is_focused(window));
+        assert_eq!(window.find("next").selected(), Some(true));
+        assert!(stage.events.borrow().is_empty());
+        // Both arrows go through it, and round the ends.
+        for id in ["replace", "next"] {
+            key(window, "down", cx);
+            assert_eq!(window.find(id).selected(), Some(true));
+        }
+        for id in ["replace", "next", "replace"] {
+            key(window, "up", cx);
+            assert_eq!(window.find(id).selected(), Some(true));
+        }
+        key(window, "enter", cx);
+    });
+    assert_eq!(
+        *stage.events.borrow(),
+        [
+            CommandPaletteEvent::Dismissed,
+            CommandPaletteEvent::Run("replace".into()),
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn a_disabled_selection_has_a_ring_inside_its_row_and_no_highlight(cx: &mut TestAppContext) {
+    use fluent_components::{FluentSize, change_control_size};
+    use fluent_theme::{FluentAppearance, FluentTheme};
+    use gpui_kit::base::LayoutDirection;
+
+    let stage = stage(cx, size(px(320.), px(480.)), [unavailable_first()]);
+    for appearance in [
+        FluentAppearance::Light,
+        FluentAppearance::Dark,
+        FluentAppearance::HighContrast,
+    ] {
+        for (tier, direction, scale) in [
+            (FluentSize::Medium, LayoutDirection::Ltr, 1.),
+            (FluentSize::Small, LayoutDirection::Rtl, 2.),
+        ] {
+            cx.update(|cx| {
+                FluentTheme::change(appearance, cx);
+                FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+                change_control_size(tier, cx);
+                direction.set_global(cx);
+            });
+            on(cx, stage.window, |window, cx| {
+                window.render_frame(cx);
+                let case = format!("{appearance:?} {tier:?}");
+                let (ring, width, radius, rest, highlight) = {
+                    let theme = cx.fluent();
+                    (
+                        theme.colors.stroke_focus_2,
+                        theme.stroke.thick,
+                        theme.radius.medium,
+                        theme.colors.neutral_background_1,
+                        theme.colors.neutral_background_1_hover,
+                    )
+                };
+                let boxes = |window: &Window, id: &'static str| {
+                    let row = bounds_of(window, id);
+                    let mut painted = painted_boxes(window);
+                    painted.retain(|painted| painted.bounds == row);
+                    painted
+                };
+                let is_ring = |painted: &PaintedBox| {
+                    painted.border_color == ring
+                        && painted.has_uniform_border(width)
+                        && painted.has_uniform_radius(radius)
+                };
+                let next = boxes(window, "next");
+                assert!(next.iter().any(is_ring), "{case}: {next:#?}");
+                assert!(next.iter().any(|painted| painted.has_background(rest)));
+                assert!(
+                    !next.iter().any(|painted| painted.has_background(highlight)),
+                    "{case}: {next:#?}"
+                );
+                // An enabled selection has the highlight alone.
+                key(window, "down", cx);
+                assert!(!boxes(window, "next").iter().any(is_ring), "{case}");
+                let replace = boxes(window, "replace");
+                assert!(!replace.iter().any(is_ring), "{case}");
+                assert!(
+                    replace
+                        .iter()
+                        .any(|painted| painted.has_background(highlight)),
+                    "{case}: {replace:#?}"
+                );
+                key(window, "up", cx);
+            });
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn large_results_use_viewport_width_height_and_virtual_rows(cx: &mut TestAppContext) {
     let group = (0..10_000).fold(PaletteGroup::ungrouped(), |group, i| {
@@ -357,6 +469,11 @@ fn accessible_dialog_names_the_editor_list_and_options(cx: &mut TestAppContext) 
         assert_eq!(window.find("disabled").disabled(), Some(true));
         key(window, "down", cx);
     });
+    let on_disabled = announced(cx, stage.window);
+    assert_eq!(announced_node(&on_disabled, "disabled")["selected"], true);
+    let status = announced_node(&on_disabled, "command-palette-result-count");
+    assert_eq!(status["label"], "A disabled item, disabled, 2 of 3");
+    on(cx, stage.window, |window, cx| key(window, "down", cx));
     let after_down = announced(cx, stage.window);
     assert_eq!(announced_node(&after_down, "first")["selected"], true);
     let status = announced_node(&after_down, "command-palette-result-count");
@@ -755,7 +872,7 @@ fn live_status_announces_active_command_paging_filtering_empty_and_two_palettes(
         status_id
     );
 
-    // All-disabled items fall back to count-only output; empty results say "0 results".
+    // Disabled items are announced like any other; empty results say "0 results".
     on(cx, stage.window, |window, cx| {
         stage.palette.update(cx, |state, cx| {
             state.set_results(
@@ -768,7 +885,10 @@ fn live_status_announces_active_command_paging_filtering_empty_and_two_palettes(
         window.render_frame(cx);
     });
     assert_eq!(
-        assert_single_status(&announced_statuses(cx, stage.window), Some("2 results")),
+        assert_single_status(
+            &announced_statuses(cx, stage.window),
+            Some("Locked 1, disabled, 1 of 2")
+        ),
         status_id
     );
     on(cx, stage.window, |window, cx| {
@@ -937,12 +1057,12 @@ fn live_status_probe_pointer_open_is_silent_and_keyboard_open_announces(cx: &mut
     assert_eq!(
         assert_single_status(
             &announced_statuses(cx, window),
-            Some("Alphabetically first, 3 of 3")
+            Some("A disabled item, disabled, 2 of 3")
         ),
         status_id
     );
 
-    // Close, then open by keyboard activation on the button: announces the first enabled command.
+    // Close, then open by keyboard activation on the button: announces the first command.
     on(cx, window, |window, cx| {
         key(window, "escape", cx);
         window.press("enter", cx);
@@ -981,7 +1101,7 @@ fn the_palette_uses_the_app_catalogue_for_names_and_live_messages(cx: &mut TestA
     assert_eq!(announced_node(&tree, part::RESULTS)["label"], "Résultats");
     assert_eq!(
         announced_node(&tree, "command-palette-result-count")["label"],
-        "3 sur 3 • Alphabetically first"
+        "2 sur 3 • A disabled item"
     );
 }
 
@@ -1304,7 +1424,7 @@ fn the_scrollbar_scrolls_and_leaves_focus_in_the_query(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn paging_counts_headings_and_skips_disabled_rows_in_rtl(cx: &mut TestAppContext) {
+fn paging_counts_headings_and_reaches_disabled_rows_in_rtl(cx: &mut TestAppContext) {
     cx.update(|cx| {
         fluent_components::init(cx);
         gpui_kit::base::LayoutDirection::Rtl.set_global(cx);
@@ -1315,9 +1435,17 @@ fn paging_counts_headings_and_skips_disabled_rows_in_rtl(cx: &mut TestAppContext
         items().into_iter().chain([files(10)]),
     );
     on(cx, stage.window, |window, cx| {
-        // Four rows down from "last" lands on Files. Four back from
-        // its first file lands on Editing, just above the disabled row.
-        for (stroke, id) in [("pagedown", "row-0"), ("pageup", "last"), ("down", "first")] {
+        // Four rows down from "last" lands on Files, so its first file is
+        // next. Four back from there lands on Editing, so "last" is next.
+        for (stroke, id) in [
+            ("pagedown", "row-0"),
+            ("pageup", "last"),
+            ("down", "disabled"),
+            ("down", "first"),
+            ("up", "disabled"),
+            ("pagedown", "row-1"),
+            ("pageup", "disabled"),
+        ] {
             key(window, stroke, cx);
             assert_eq!(window.find(id).selected(), Some(true));
             let row = bounds_of(window, id);

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `CommandPalette` can select a disabled result, as a `Menu`, `Dropdown` and
+  `Combobox` can. **Behaviour change:** the first result is selected even when
+  it is disabled, and the arrows and page keys no longer skip disabled ones.
+  Enter and a click on one do nothing and leave the palette open. It has a ring
+  instead of the highlight and is announced as disabled.
+
 ## 0.2.1-alpha (2026-12-22)
 
 - `access_key` gives `Button`, `CompoundButton`, `SplitButton`, `Checkbox`,
