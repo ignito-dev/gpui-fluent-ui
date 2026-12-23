@@ -2487,7 +2487,7 @@ fn a_next_key_after_a_failed_scroll_does_not_press_an_unseen_control(cx: &mut Te
 
 #[gpui_kit::test]
 fn a_next_key_after_a_scrolled_press_respects_the_new_view(cx: &mut TestAppContext) {
-    for opens_modal in [true, false] {
+    for (opens_modal, in_dialog) in [(true, false), (false, false), (true, true), (false, true)] {
         let dialog = DialogHandle::new(false);
         let other_disabled = Rc::new(std::cell::Cell::new(false));
         let (window, log) = mount_page(cx, {
@@ -2511,7 +2511,7 @@ fn a_next_key_after_a_scrolled_press_respects_the_new_view(cx: &mut TestAppConte
                     )
                 };
                 let rows = fillers(0, 15).chain([save.into_any_element()]);
-                vec![
+                let mut all = vec![
                     button(log, "other", "Other", 'o')
                         .disabled(other_disabled.get())
                         .into_any_element(),
@@ -2521,20 +2521,31 @@ fn a_next_key_after_a_scrolled_press_respects_the_new_view(cx: &mut TestAppConte
                         .flex_col()
                         .child(Page::new("page").title("Settings").children(rows))
                         .into_any_element(),
+                ];
+                if in_dialog {
+                    all = vec![Over::Modal.with(&DialogHandle::new(true), all)];
+                }
+                all.push(
                     Dialog::new("dialog", &dialog)
                         .title("Confirm")
                         .action(button(log, "forward", "Forward", 'f'))
                         .into_any_element(),
-                ]
+                );
+                all
             }
         });
         on(cx, window, |window, cx| {
+            settle(window, cx);
             send_key(window, "alt-s", false, cx);
             send_key(window, "alt-o", false, cx);
         });
         cx.run_until_parked();
         on(cx, window, settle);
-        assert_eq!(taken(&log), ["save"], "opens_modal: {opens_modal}");
+        assert_eq!(
+            taken(&log),
+            ["save"],
+            "opens a dialog: {opens_modal}, in a dialog: {in_dialog}"
+        );
     }
 }
 
@@ -3780,6 +3791,51 @@ fn longer_bindings_come_after_a_surface_unless_its_contents_have_them(cx: &mut T
         assert_eq!(taken(&log), [""; 0]);
         key(window, "x", cx);
         assert_eq!(taken(&log), ["grid"]);
+    });
+}
+
+#[gpui_kit::test]
+fn a_menu_in_a_dialog_has_its_keys_as_on_the_page(cx: &mut TestAppContext) {
+    let (window, log) = mount_app(cx, |log, _, _| {
+        let find = button(log, "find", "Find", 'f').into_any_element();
+        let rows = fillers(0, 15).chain([find]);
+        let children = vec![
+            bar().into_any_element(),
+            Menu::new("menu")
+                .trigger(Button::new("more").label("More").access_key('m'))
+                .item(MenuItem::new("first", "First").access_key('t'))
+                .into_any_element(),
+            button(log, "keep", "Keep", 'k').into_any_element(),
+            div()
+                .w(px(300.))
+                .h(px(150.))
+                .flex()
+                .flex_col()
+                .child(Page::new("page").title("Rows").children(rows))
+                .into_any_element(),
+        ];
+        vec![Over::Modal.with(&DialogHandle::new(true), children)]
+    });
+    bind(cx, "alt-k", Some("App"));
+    on(cx, window, |window, cx| {
+        window.click("keep", cx);
+        taken(&log);
+        // The bar comes before what is out of view.
+        assert!(is_out_of_view(window, Region::Page, "find"));
+        key(window, "alt-f", cx);
+        assert!(is_file_open(window));
+        key(window, "escape", cx);
+        // Focus is on the bar, and then in a menu: the binding comes first.
+        assert!(is_focused(window, "file"));
+        key(window, "alt-k", cx);
+        assert_eq!(taken(&log), ["window"]);
+        key(window, "alt-m", cx);
+        assert!(window.try_find("first").is_some());
+        key(window, "alt-k", cx);
+        assert_eq!(taken(&log), ["window"]);
+        key(window, "escape", cx);
+        key(window, "alt-k", cx);
+        assert_eq!(taken(&log), ["keep"]);
     });
 }
 
