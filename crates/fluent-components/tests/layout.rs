@@ -1452,55 +1452,67 @@ fn tab_brings_a_region_inside_a_tall_part_into_view(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn tab_in_a_popup_leaves_the_region_around_its_trigger_where_it_is(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
-    // A popup with a region of its own, too.
-    for has_region in [false, true] {
-        let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
-        let window = mount(cx, size(px(640.), px(480.)), move |_, _| {
-            let buttons = stack(Space::S)
-                .child(Button::new("first").label("First"))
-                .child(Button::new("second").label("Second"));
-            let options = div()
-                .id("options")
-                .max_h(px(200.))
-                .overflow_y_scroll()
-                .track_scroll(&scroll);
-            let content = if has_region {
-                reveal_tab_focus(options.child(buttons), &scroll).into_any_element()
-            } else {
-                buttons.into_any_element()
-            };
-            Dialog::new("settings", &dialog)
-                .title("Settings")
-                .child(
-                    div()
-                        .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+    // A popup with a region of its own, and triggers in both a tall part and a
+    // direct child partly cut off at the top.
+    for in_tall_part in [true, false] {
+        for has_region in [false, true] {
+            let case = format!("tall: {in_tall_part}, region: {has_region}");
+            let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+            let window = mount(cx, size(px(640.), px(480.)), move |_, _| {
+                let buttons = stack(Space::S)
+                    .child(Button::new("first").label("First"))
+                    .child(Button::new("second").label("Second"));
+                let options = div()
+                    .id("options")
+                    .max_h(px(200.))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll);
+                let content = if has_region {
+                    reveal_tab_focus(options.child(buttons), &scroll).into_any_element()
+                } else {
+                    buttons.into_any_element()
+                };
+                let popover = Popover::new("popover")
+                    .trigger(Button::new(("details", 0usize)).label("Details"))
+                    .child(content);
+                let dialog = Dialog::new("settings", &dialog).title("Settings");
+                if in_tall_part {
+                    dialog
                         .child(
-                            Popover::new("popover")
-                                .trigger(Button::new(("details", 0usize)).label("Details"))
-                                .child(content),
+                            div()
+                                .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                                .child(popover)
+                                .children((0..40).map(|line| Text::new(format!("Line {line}")))),
                         )
-                        .children((0..40).map(|line| Text::new(format!("Line {line}")))),
-                )
-                .into_any_element()
-        });
-        on(cx, window, |w, cx| {
-            // The popup opens above it, over the title.
-            scroll_to(w, cx, dialog::part::CONTENT, ("details", 0), px(8.));
-            w.click(("details", 0usize), cx);
-        });
-        cx.run_until_parked();
-        let before = on(cx, window, |w, cx| {
-            w.render_frame(cx);
-            w.click("first", cx);
-            let body = w.find(dialog::part::CONTENT).bounds();
-            assert!(w.find("first").bounds().top() < body.top());
-            w.find(("details", 0usize)).bounds()
-        });
-        press_and_release(cx, window, "tab");
-        on(cx, window, |w, _| {
-            assert_eq!(w.find("second").focused(), Some(true), "{has_region}");
-            assert_eq!(w.find(("details", 0usize)).bounds(), before, "{has_region}");
-        });
+                        .into_any_element()
+                } else {
+                    dialog
+                        .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                        .child(popover)
+                        .children((0..40).map(|line| Text::new(format!("Line {line}"))))
+                        .into_any_element()
+                }
+            });
+            on(cx, window, |w, cx| {
+                // The popup opens above it, over the title.
+                let at = if in_tall_part { px(8.) } else { px(-8.) };
+                scroll_to(w, cx, dialog::part::CONTENT, ("details", 0), at);
+                w.click(("details", 0usize), cx);
+            });
+            cx.run_until_parked();
+            let before = on(cx, window, |w, cx| {
+                w.render_frame(cx);
+                w.click("first", cx);
+                let body = w.find(dialog::part::CONTENT).bounds();
+                assert!(w.find("first").bounds().top() < body.top(), "{case}");
+                w.find(("details", 0usize)).bounds()
+            });
+            press_and_release(cx, window, "tab");
+            on(cx, window, |w, _| {
+                assert_eq!(w.find("second").focused(), Some(true), "{case}");
+                assert_eq!(w.find(("details", 0usize)).bounds(), before, "{case}");
+            });
+        }
     }
 }
 

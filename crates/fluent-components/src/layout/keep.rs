@@ -326,15 +326,14 @@ impl Arrival {
         let sighting = self.sightings.pop_front();
         let part = self.part.take();
         let (region, from) = (scroll.bounds(), scroll.offset());
+        if self.is_over(region) || matches!(sighting, Some(Sighting::Elsewhere)) {
+            return Some(from);
+        }
         let fits = part.is_some_and(|part| part.size.height <= region.size.height);
         let to = if let Some(part) = part.filter(|_| fits) {
             offset_to(scroll, part)
         } else if let Some(control) = self.control {
-            if self.is_over(region) {
-                from
-            } else {
-                offset_to(scroll, control)
-            }
+            offset_to(scroll, control)
         } else {
             let part = part?;
             match sighting {
