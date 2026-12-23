@@ -57,6 +57,9 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | separator | Connected, between two unselected non-hovered tabs | `strokeWidthThin`, `colorNeutralStroke2` | 1 × 16 |
 | close button | both | `FluentSize::Small.control_height()` square, `borderRadiusMedium`, `Dismiss16` at 16px in tab text colour (`colorNeutralForeground1Hover`/`Pressed` or `…2Hover`/`Pressed` when hovered/pressed); shown on selected, hovered or focused tabs by default (`OnPointerOver`), or on every closable unmodified tab under `Always`; selected Connected hover `colorSubtleBackgroundHover`, pressed `colorSubtleBackgroundPressed`; hovered tab fill steps to `colorSubtleBackgroundPressed` / `colorNeutralBackground3Pressed` | 24 × 24; 4; 16 |
 | unsaved mark | unpinned and modified, at rest | `Circle12Filled` at 8px in the tab's text colour (`colorNeutralForeground1` selected, `colorNeutralForeground2` unselected), centred in the 24×24 trailing square; becomes the close button on hover | 8 |
+| unsaved mark | with `brand_unsaved_marks(true)` | `colorCompoundBrandForeground1` / `Hover` / `Pressed`, on every tab; in high contrast the tab's text colour where the tab is filled with the highlight colour | 8 |
+| status icon | with `status_icon`, not on a compact pinned tab | 16×16 in the tab icon's colour, after the title and before the trailing square, with the tab's internal gap on both sides | 16 |
+| coloured line | with `color_line` | `strokeWidthThick`, `borderRadiusCircular`, at the top edge of the tab and as long as its straight part (Connected: inset by the corner radius) or as the selection indicator (Underline). The application's colour in every state; in high contrast `colorCompoundBrandStroke`, or the tab's text colour where the tab is filled with the highlight colour. Not drawn on a tab that shows the keyboard focus ring | 2 tall; 8 or 6 inset |
 | pin mark | pinned, normal | `Pin12` at 12px in tab text colour, centred in the 24×24 trailing square (takes precedence over the unsaved dot when a tab is both pinned and modified; modified status is still surfaced in the accessible description and All-tabs menu) | 12 |
 | pin icon | pinned, compact with no icon | `Pin16` at 16px in the tab's icon colour | 16 |
 | scroll buttons | overflowing (`> 1` tabs) | `Button::subtle().small()` (`ChevronLeft` / `ChevronRight` at 16px), `borderRadiusMedium`, `spacingHorizontalXS` gap from the tab viewport | 24 × 24; 16; 4 |
@@ -67,7 +70,7 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | focus indicator | keyboard focus on a tab | inset outer `strokeWidthThick` `colorStrokeFocus2` and inner `strokeWidthThin` `colorStrokeFocus1` | 2, 1 |
 
 Part ids in `documenttabs::part`: `LIST`, `TAB`, `ICON`, `TITLE`,
-`CLOSE`, `UNSAVED`, `PIN`, `INDICATOR`, `HOVER_INDICATOR`, `SEPARATOR`,
+`STATUS_ICON`, `COLOR_LINE`, `CLOSE`, `UNSAVED`, `PIN`, `INDICATOR`, `HOVER_INDICATOR`, `SEPARATOR`,
 `INSERTION`, `SCROLL_START`, `SCROLL_END`, `NEW_TAB`, `ALL_TABS`, `DRAG_AREA`,
 plus `part::tab(id)` and `part::close(id)`.
 
@@ -269,6 +272,7 @@ impl Render for Documents {
 | Title-bar layout | `in_title_bar()` | Fills its parent `TitleBar` (`TitleBar::tall()` for Medium, or either `TitleBar::new()` 32px or `TitleBar::tall()` 48px for Small), aligns tabs to the bottom, leaves the strip background transparent so it inherits the bar's fill or translucent backdrop, occludes tabs and buttons from `WindowControlArea::Drag`, and leaves a trailing drag area |
 | Compact pinned tabs | `compact_pinned(bool)` | Draws pinned tabs as icon-only squares matching the tab height |
 | All-tabs menu | `all_tabs_menu(bool)` | Adds a 24×24 chevron-down button opening a `Menu` of every tab |
+| Unsaved marks in the brand colour | `brand_unsaved_marks(bool)` | `false` by default: each mark has its tab's text colour |
 | New-tab button | `on_new_tab(Fn(&(), &mut Window, &mut App))` | Shows a subtle `+` button matching the tab height after the tabs; tooltip includes the shortcut bound to `NewTab` when one exists |
 | New-tab tooltip | `new_tab_tooltip(impl Into<SharedString>)` | Overrides the default `"New tab"` (or `"New tab (<shortcut>)"`) |
 | Tab context menu | `context_menu(Fn(&DocumentTab, &mut Window, &mut App) -> MenuList)` | Wraps each tab in `ContextMenu` (right-click, Control+click on macOS, Shift+F10, Menu key) |
@@ -276,7 +280,8 @@ impl Render for Documents {
 | Accessible name | `accessibility_label(impl Into<SharedString>)` | Names the `TabList`; defaults to `"Document tabs"` |
 
 Readers: `appearance()`, `close_button_overlay_mode()`, `selection()`,
-`is_in_title_bar()`, `is_compact_pinned()`, `has_all_tabs_menu()`, `size()`.
+`is_in_title_bar()`, `is_compact_pinned()`, `has_all_tabs_menu()`,
+`has_brand_unsaved_marks()`, `size()`.
 `DocumentTabs` is `Styled`.
 
 ## Sizes
@@ -298,6 +303,8 @@ with an explicit size keeps that size.
 | strip height (Underline) | 32px | 24px | Matches tab height |
 | tab title | `body_1` (14/20; Underline selected semibold) | `caption_1` (12/16; Underline selected semibold, width reserved) | Small control typography and WinUI’s 12px `TabViewItemHeaderFontSize` |
 | tab icon | 16 × 16 | 16 × 16 | `Tag::small` / `Menu::small` 16px glyph |
+| status icon | 16 × 16 | 16 × 16 | As the tab icon |
+| coloured line | 2px, inset 8 (Connected) or 6 (Underline) | 2px, inset 6 (Connected) or 4 (Underline) | The top corner radius; the indicator inset |
 | trailing square (close / unsaved / pin) | 24 × 24 (`Dismiss16` 16px, dot 8px, `Pin12` 12px) | 20 × 20 (`FluentSize::Small.icon_size()`, `Dismiss12` 12px, dot 8px, `Pin12` 12px) | A 20px square leaves 4px of the tab height for the surrounding chrome |
 | compact pinned tab | 32 × 32 | 24 × 24 | Square of tab height |
 | new-tab button (`+`) | `Button::subtle().medium()` (32 × 32, `Add` 16px) | `Button::subtle().small()` (24 × 24, `Add` 16px) | `Button::small()` icon-only |
@@ -326,11 +333,56 @@ strip grows with it.
 | Pinned state | `pinned(bool)` | Sorted before unpinned tabs; shows the 12px pin glyph; cannot be closed until unpinned; adds `"Pinned"` to the accessible description |
 | Compact pinned | `compact(bool)` | Draws this pinned tab as an icon-only square of the tab height |
 | Closable | `closable(bool)` | `true` by default; `false` hides the close button and ignores middle-click and Delete |
+| Coloured line | `color_line(Hsla, impl Into<SharedString>)` | A 2px line in the application's colour at the tab's top edge. The label says what the colour means; it joins the accessible description and the all-tabs menu |
+| Status icon | `status_icon(impl Into<Icon>, impl Into<SharedString>)` | One 16×16 glyph after the title, for a state such as read-only. The label is used as the line's is |
 | Tooltip | `tooltip(impl Into<SharedString>)` | Shown beside the tab on hover or keyboard focus (for example, a document summary or location) |
 | Accessible name | `accessibility_label(impl Into<SharedString>)` | Overrides `title` as the screen reader name |
 
 Readers: `id()`, `title()`, `is_modified()`, `is_pinned()`, `is_compact()`,
-`is_closable()`, `tooltip_text()`.
+`is_closable()`, `tooltip_text()`, `line_color()`, `line_label()`,
+`status_icon_label()`.
+
+### Marking tabs
+
+A document can have a colour from the user or the application, and a state
+that the title does not say:
+
+```rust
+use gpui_fluent_ui::{
+    assets::IconName,
+    component::{DocumentTab, DocumentTabs, DocumentTabsState},
+    theme::ActiveFluentTheme as _,
+    *,
+};
+
+fn marked_tabs(state: &Entity<DocumentTabsState>, cx: &App) -> DocumentTabs {
+    let work = cx.fluent().colors.palette_berry_border_active;
+    DocumentTabs::new("documents", state)
+        .brand_unsaved_marks(true)
+        .tab(
+            DocumentTab::new("budget", "Q3 budget")
+                .modified(true)
+                .color_line(work, "Work")
+                .status_icon(IconName::LockClosed, "Read-only"),
+        )
+        .selected_value("budget")
+}
+```
+
+A screen reader describes that tab as "Modified. Read-only. Work", and the
+all-tabs menu lists it as "Modified · Read-only · Work". A blank label is left
+out of both, and then nothing but the colour or the glyph says what is meant.
+
+- The line keeps its colour under the pointer, when pressed and when selected.
+  Choose one with a contrast of 3:1 or more against `colorNeutralBackground3`
+  and `colorNeutralBackground1` in the light and the dark theme. The
+  `palette_*_border_active` colours follow the theme.
+- In high contrast every line has the system's highlight colour, so only the
+  labels tell them apart.
+- A status icon with a colour of its own (`Icon::with_color`) keeps it in every
+  state. In high contrast it has the colour of the tab's icon instead.
+- A compact pinned tab has the line. Its square has no room for the status
+  icon, whose label is still announced and listed.
 
 ### Actions
 
@@ -428,6 +480,8 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
 - Each tab is `Role::Tab` with `aria_selected`, zero-based
   `aria_position_in_set`, its title as `aria_label`, and `"Modified"`,
   `"Pinned"`, or `"Pinned, Modified"` as `aria_description` when applicable.
+  The labels of its status icon and its coloured line follow, and then a tooltip
+  that says more than the title.
 - Each close button is `Role::Button` named `"Close <title>"` and is not a
   tab stop (keyboard users close the focused tab with `Delete`—or `Backspace`
   on macOS—or `CloseTab`).
@@ -494,6 +548,14 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
 - **`selected_value` and `selection()` follow the library's naming rule.**
   Every controlled selector in `gpui-fluent-ui` uses `selected_value` and
   `selection()`, reserving `selected(bool)` for `Selectable`.
+- **Coloured lines, status icons and brand unsaved marks are options beyond
+  WinUI's `TabView`.** They are off unless set, and a strip without them is
+  drawn as before. The line is at the top edge because the bottom one has the
+  selection and hover indicators of `Underline`, and in `Connected` joins the
+  page; Visual Studio Code draws its line there too. The icon follows the title,
+  so that titles stay in line.
+- **The focus ring takes the place of a coloured line.** Both run along the top
+  edge, and a ring over a line would show slivers of the colour.
 - **Reordering stays within one strip.** Per the desktop tier's scope, moving
   tabs between panes, docks or windows is left to the application and to the
   later Dock integration batch.

@@ -84,6 +84,13 @@ name = "component_pictures"
 path = "tests/component_pictures.rs"
 harness = false
 
+# The colours of a document tab's glyphs in every state, which only a drawn
+# picture shows. The same runner; see the top of `tests/tab_marks.rs`.
+[[test]]
+name = "tab_marks"
+path = "tests/tab_marks.rs"
+harness = false
+
 # Pictures of the whole window, on any page, in any theme, at any size: a
 # tool for designing the gallery, which writes nothing unless it is told
 # where. The same runner; see the top of `tests/window_pictures.rs`.

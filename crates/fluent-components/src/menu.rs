@@ -714,6 +714,7 @@ pub struct MenuList {
     has_checkmarks: bool,
     size: Option<FluentSize>,
     max_width: Option<Pixels>,
+    row_gap: Option<Pixels>,
     accessibility_label: Option<SharedString>,
     tab_index: Option<isize>,
     tab_stop: Option<bool>,
@@ -822,6 +823,29 @@ impl MenuList {
     /// menu's or Fluent's.
     pub fn max_width(&self) -> Option<Pixels> {
         self.max_width
+    }
+
+    /// Overrides Fluent's 2px between rows, at every size. With zero the rows
+    /// touch, so a small menu has one every 24px, as a dense application's
+    /// other lists may have.
+    ///
+    /// The gap is between the list's entries: the rows of a [`MenuGroup`]
+    /// touch anyway, and a divider keeps its own margin. A negative gap counts
+    /// as zero. Submenus have the same gap unless they set their own.
+    pub fn with_row_gap(mut self, gap: Pixels) -> Self {
+        let gap = if gap.as_f32().is_finite() {
+            gap.max(Pixels::ZERO)
+        } else {
+            Pixels::ZERO
+        };
+        self.row_gap = Some(gap);
+        self
+    }
+
+    /// The gap between rows set on the list, or `None` when it has its parent
+    /// menu's or Fluent's.
+    pub fn row_gap(&self) -> Option<Pixels> {
+        self.row_gap
     }
 
     /// How many rows the list has.
@@ -2068,8 +2092,12 @@ pub(crate) struct Look {
     gap: Pixels,
     /// The divider's margin above and below.
     divider_my: Pixels,
-    /// The gap between items, and the padding either side of an item's text.
+    /// The gap between items where the list sets none, and the padding either
+    /// side of an item's text.
     hair: Pixels,
+    /// The gap between items set on the list or on one it opened from.
+    /// Submenus take it over.
+    row_gap: Option<Pixels>,
     /// An item's horizontal and vertical padding.
     inset_x: Pixels,
     inset_y: Pixels,
@@ -2156,6 +2184,7 @@ impl Look {
                 theme.spacing.horizontal.xs
             },
             hair: theme.spacing.horizontal.xxs,
+            row_gap: None,
             inset_x: theme.spacing.horizontal.s_nudge,
             inset_y: if small {
                 theme.spacing.vertical.xs
@@ -2210,6 +2239,13 @@ impl Look {
     /// Limits a surface, and those that open from it, to `width`.
     fn with_max_width(mut self, width: Option<Pixels>) -> Self {
         self.max_width = width;
+        self
+    }
+
+    /// Puts `gap` between the rows of a surface, and of those that open from
+    /// it.
+    fn with_row_gap(mut self, gap: Option<Pixels>) -> Self {
+        self.row_gap = gap;
         self
     }
 
@@ -2756,7 +2792,7 @@ fn column(
         .test_support()
         .flex()
         .flex_col()
-        .gap(look.hair)
+        .gap(look.row_gap.unwrap_or(look.hair))
         .children(rows)
         .children(pending_focus)
         .into_any_element();
@@ -4564,7 +4600,9 @@ struct MenuSurface {
 
 impl RenderOnce for MenuSurface {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let look = Look::new(cx.fluent(), self.size).with_max_width(self.list.max_width);
+        let look = Look::new(cx.fluent(), self.size)
+            .with_max_width(self.list.max_width)
+            .with_row_gap(self.list.row_gap);
         let surface_el = surface(
             &self.host,
             self.list,
@@ -5291,12 +5329,12 @@ fn draw_item_row(
     let reveal = scroll
         .filter(|_| !manual && (expanded || (open_child.is_none() && active_on_focused_level)));
     // The ring is outside the item, in the gap between rows. The rows of a
-    // group touch, so there it lies over the rows either side, and is drawn
-    // after them: deferred at the priority Base's Popup draws the surface
-    // at. GPUI paints deferred elements of one priority in the order they
-    // were deferred, so the ring comes after its own surface and before a
-    // submenu that opens from the item. A list drawn in place is under
-    // every popup, and so is its ring.
+    // group or of a list with no gap touch, so there it lies over the rows
+    // either side, and is drawn after them: deferred at the priority Base's
+    // Popup draws the surface at. GPUI paints deferred elements of one
+    // priority in the order they were deferred, so the ring comes after its
+    // own surface and before a submenu that opens from the item. A list drawn
+    // in place is under every popup, and so is its ring.
     let ring_priority = if in_place {
         crate::focus::layer_priority()
     } else {
@@ -5470,9 +5508,10 @@ fn draw_item_row(
         let resolved_side = Rc::new(Cell::new(side));
         let skip_submenu_entrance = host.state.read(cx).skip_submenu_path.get(level) == Some(&id);
         // Explicit submenu size wins over the parent surface's resolved size.
-        // So does its explicit maximum width.
+        // So do its explicit maximum width and row gap.
         let submenu_look = Look::new(cx.fluent(), submenu.size.unwrap_or(look.size))
-            .with_max_width(submenu.max_width.or(look.max_width));
+            .with_max_width(submenu.max_width.or(look.max_width))
+            .with_row_gap(submenu.row_gap.or(look.row_gap));
         crate::focus::defer_popup(
             POPUP_PRIORITY,
             Positioner::side(item_bounds)
@@ -5789,8 +5828,9 @@ impl RenderOnce for Menu {
         let resolved_size = crate::size::resolve_control_size(self.list.size.or(self.size), cx);
         if let Some(position) = self.at {
             let content = (open && !blocked).then(|| {
-                let look =
-                    Look::new(cx.fluent(), resolved_size).with_max_width(self.list.max_width);
+                let look = Look::new(cx.fluent(), resolved_size)
+                    .with_max_width(self.list.max_width)
+                    .with_row_gap(self.list.row_gap);
                 let entrance_id = ElementId::from((self.id.clone(), "entrance"));
                 let surface_el = surface(
                     &host,
@@ -5970,7 +6010,9 @@ impl RenderOnce for MenuList {
             no_consume: None,
         };
         let size = crate::size::resolve_control_size(self.size, cx);
-        let mut look = Look::new(cx.fluent(), size).with_max_width(self.max_width);
+        let mut look = Look::new(cx.fluent(), size)
+            .with_max_width(self.max_width)
+            .with_row_gap(self.row_gap);
         if let Some(width) = self.max_width {
             look.item_max_width = width_in_window(width, window);
         }

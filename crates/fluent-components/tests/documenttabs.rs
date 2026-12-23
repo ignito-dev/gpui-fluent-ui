@@ -18,18 +18,18 @@ use fluent_components::documenttabs::part;
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
     ActivateTab, Button, CloseTab, DocumentTab, DocumentTabs, DocumentTabsAppearance,
-    DocumentTabsCloseButtonOverlayMode, DocumentTabsState, FluentSize, MenuItem, MenuList,
+    DocumentTabsCloseButtonOverlayMode, DocumentTabsState, FluentSize, Icon, MenuItem, MenuList,
     MoveTabLeft, MoveTabRight, NewTab, NextTab, PreviousTab, Sizable as _, TITLE_BAR_HEIGHT,
     TITLE_BAR_TALL_HEIGHT, TabMove, TitleBar, change_control_size,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::test::{ClickOptions, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, InputEvent as _,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, Hsla, InputEvent as _,
     IntoElement as _, KeyBinding, KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, OperatingSystem, ParentElement as _, Pixels, PlatformInfo, Point,
     Render, Role, ScrollDelta, ScrollEvent, ScrollHandle, SharedString, StyleRefinement,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, size,
+    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, rgb, size,
 };
 
 type Log = Rc<RefCell<Vec<String>>>;
@@ -44,6 +44,8 @@ struct Doc {
     compact: bool,
     closable: bool,
     tooltip: Option<SharedString>,
+    line: Option<&'static str>,
+    status: Option<&'static str>,
 }
 
 impl Doc {
@@ -57,6 +59,8 @@ impl Doc {
             compact: false,
             closable: true,
             tooltip: None,
+            line: None,
+            status: None,
         }
     }
 
@@ -72,8 +76,19 @@ impl Doc {
         if let Some(tip) = &self.tooltip {
             tab = tab.tooltip(tip.clone());
         }
+        if let Some(label) = self.line {
+            tab = tab.color_line(line_color(), label);
+        }
+        if let Some(label) = self.status {
+            tab = tab.status_icon(IconName::LockClosed, label);
+        }
         tab
     }
+}
+
+/// A colour no theme has.
+fn line_color() -> Hsla {
+    rgb(0x12_9A_57).into()
 }
 
 struct StripHarness {
@@ -5031,4 +5046,900 @@ fn keyboard_activation_edge_cases_match_other_controls(cx: &mut TestAppContext) 
         assert_eq!(default_clicks.get(), 0);
         on(cx, window, |window, _| window.remove_window());
     }
+}
+
+// --- Coloured lines, status icons and brand unsaved marks --------------------
+
+const SCALES: [f32; 5] = [1., 1.25, 1.5, 1.75, 2.];
+
+/// Four tabs of one title, each with another trailing part: a close button,
+/// an unsaved dot, none and a pin, which comes first.
+fn four_kinds() -> Vec<Doc> {
+    let doc = |id| Doc::new(id, "Q3 budget");
+    vec![
+        doc("close"),
+        Doc {
+            modified: true,
+            ..doc("dot")
+        },
+        Doc {
+            closable: false,
+            ..doc("none")
+        },
+        Doc {
+            pinned: true,
+            ..doc("pin")
+        },
+    ]
+}
+
+/// Two strips of the same tabs, one above the other. Only the second has the
+/// options under test, so whatever differs is theirs.
+struct Pair {
+    window: AnyWindowHandle,
+    active: Rc<RefCell<SharedString>>,
+    moved: Log,
+}
+
+/// What a tab is made of, as distances from the tab's own corner.
+#[derive(Debug, PartialEq)]
+struct Parts {
+    tab: gpui_kit::Bounds<Pixels>,
+    parts: Vec<(&'static str, gpui_kit::Bounds<Pixels>)>,
+}
+
+impl Pair {
+    fn mount(
+        cx: &mut TestAppContext,
+        docs: Vec<Doc>,
+        marked: Vec<Doc>,
+        active: &str,
+        configure: impl Fn(DocumentTabs) -> DocumentTabs + 'static,
+    ) -> Self {
+        let states = [(); 2].map(|_| cx.update(|cx| cx.new(DocumentTabsState::new)));
+        let active = Rc::new(RefCell::new(SharedString::from(active.to_owned())));
+        let moved: Log = Rc::default();
+        let window = mount(cx, size(px(1400.), px(300.)), {
+            let (active, moved) = (active.clone(), moved.clone());
+            move |_, _| {
+                [("plain", &docs), ("marked", &marked)]
+                    .into_iter()
+                    .zip(&states)
+                    .map(|((id, docs), state)| {
+                        let (active_sel, moved) = (active.clone(), moved.clone());
+                        configure(
+                            DocumentTabs::new(id, state)
+                                .tabs(docs.iter().map(Doc::to_tab))
+                                .selected_value(active.borrow().clone())
+                                .on_select(move |id, _, _| *active_sel.borrow_mut() = id.clone())
+                                .on_close(|_, _, _| {})
+                                .on_reorder(move |mv, _, _| {
+                                    moved.borrow_mut().push(format!("{id} {}", mv.id()))
+                                }),
+                        )
+                        .into_any_element()
+                    })
+                    .collect()
+            }
+        });
+        settle(cx, window);
+        Self {
+            window,
+            active,
+            moved,
+        }
+    }
+
+    fn select(&self, window: &mut Window, id: &str, cx: &mut App) {
+        *self.active.borrow_mut() = id.to_owned().into();
+        window.render_frame(cx);
+        window.render_frame(cx);
+    }
+
+    fn tab(window: &mut Window, strip: &'static str, id: &str) -> gpui_kit::Bounds<Pixels> {
+        window.within(strip).find(part::tab(id)).bounds()
+    }
+
+    fn line(window: &mut Window, id: &str) -> Option<gpui_kit::Bounds<Pixels>> {
+        window
+            .within("marked")
+            .within(part::tab(id))
+            .try_find(part::COLOR_LINE)
+            .map(|line| line.bounds())
+    }
+
+    fn parts(window: &mut Window, strip: &'static str, id: &str) -> Parts {
+        let top = window.find(strip).bounds().origin;
+        let whole = Self::tab(window, strip, id);
+        let mut strip = window.within(strip);
+        let tab = strip.within(part::tab(id));
+        // Sums of fractions of a pixel differ in their last digits.
+        let round = |length: Pixels| px((length.as_f32() * 100.).round() / 100.);
+        let from = |bounds: gpui_kit::Bounds<Pixels>| gpui_kit::Bounds {
+            origin: (bounds.origin - top).map(round),
+            size: bounds.size.map(round),
+        };
+        let mut parts = Vec::new();
+        for name in [part::ICON, part::TITLE] {
+            if let Some(found) = tab.try_find(name) {
+                parts.push((name, from(found.bounds())));
+            }
+        }
+        for (name, id) in [
+            ("close", part::close(id)),
+            ("unsaved", part::unsaved(id)),
+            ("pin", part::pin(id)),
+        ] {
+            if let Some(found) = tab.try_find(id) {
+                parts.push((name, from(found.bounds())));
+            }
+        }
+        Parts {
+            tab: from(whole),
+            parts,
+        }
+    }
+}
+
+const BOTH: [DocumentTabsAppearance; 2] = [
+    DocumentTabsAppearance::Connected,
+    DocumentTabsAppearance::Underline,
+];
+
+/// The line is 2px high at the very top of its tab, ends where the corners
+/// begin, and moves nothing, whichever tab is selected.
+#[gpui_kit::test]
+fn a_color_line_lies_on_the_top_edge_and_moves_nothing(cx: &mut TestAppContext) {
+    for (appearance, tier, inset) in [
+        (DocumentTabsAppearance::Connected, FluentSize::Medium, 8.),
+        (DocumentTabsAppearance::Connected, FluentSize::Small, 6.),
+        (DocumentTabsAppearance::Underline, FluentSize::Medium, 6.),
+        (DocumentTabsAppearance::Underline, FluentSize::Small, 4.),
+    ] {
+        for (rtl, text_scale, compact) in [
+            (false, 1., false),
+            (true, 1., true),
+            (false, 2., true),
+            (true, 2., false),
+        ] {
+            set_rtl(cx, rtl);
+            scale_text(cx, text_scale);
+            let marked = four_kinds()
+                .into_iter()
+                .map(|doc| Doc {
+                    line: Some("Budget group"),
+                    ..doc
+                })
+                .collect();
+            let pair = Pair::mount(cx, four_kinds(), marked, "close", move |s| {
+                s.with_appearance(appearance)
+                    .with_size(tier)
+                    .compact_pinned(compact)
+            });
+            on(cx, pair.window, |window, cx| {
+                for scale in SCALES {
+                    window.set_scale_factor(scale);
+                    for selected in ["close", "pin"] {
+                        pair.select(window, selected, cx);
+                        for id in ["close", "dot", "none", "pin"] {
+                            let case = format!(
+                                "{appearance:?} {tier:?} rtl {rtl} text {text_scale} compact \
+                                 {compact} {scale}x: {id} with {selected} selected"
+                            );
+                            assert_eq!(
+                                Pair::parts(window, "marked", id),
+                                Pair::parts(window, "plain", id),
+                                "{case}"
+                            );
+                            let tab = Pair::tab(window, "marked", id);
+                            let line = Pair::line(window, id).expect("a line");
+                            assert_eq!(line.top(), tab.top(), "{case}");
+                            assert_eq!(line.size.height, window.pixel_snap(px(2.)), "{case}");
+                            // Edges land on whole device pixels.
+                            let close = |a: Pixels, b: Pixels| (a - b).abs() <= px(1.01 / scale);
+                            assert!(
+                                close(line.left() - tab.left(), px(inset))
+                                    && close(tab.right() - line.right(), px(inset)),
+                                "{case}: {line:?} on {tab:?}"
+                            );
+                            assert!(
+                                painted_boxes(window)
+                                    .iter()
+                                    .any(|b| b.has_background(line_color()) && b.bounds == line),
+                                "{case}"
+                            );
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// The colour is the application's in every state, and in high contrast one
+/// that shows on the tab's fill. The border of a selected tab does not cover
+/// it there.
+#[gpui_kit::test]
+fn a_color_line_keeps_its_color_and_shows_in_high_contrast(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+
+    let docs = || vec![Doc::new("on", "Q3 budget"), Doc::new("off", "Holiday")];
+    for theme in [
+        FluentAppearance::Light,
+        FluentAppearance::Dark,
+        FluentAppearance::HighContrast,
+    ] {
+        cx.update(|cx| FluentTheme::change(theme, cx));
+        for (appearance, tier) in BOTH
+            .into_iter()
+            .flat_map(|look| [FluentSize::Medium, FluentSize::Small].map(|tier| (look, tier)))
+        {
+            let marked = docs()
+                .into_iter()
+                .map(|doc| Doc {
+                    line: Some("Budget group"),
+                    ..doc
+                })
+                .collect();
+            let pair = Pair::mount(cx, docs(), marked, "on", move |s| {
+                s.with_appearance(appearance).with_size(tier)
+            });
+            on(cx, pair.window, |window, cx| {
+                let colors = cx.fluent().colors;
+                for id in ["on", "off"] {
+                    let center = Pair::tab(window, "marked", id).center();
+                    for state in ["rest", "hover", "pressed"] {
+                        let case = format!("{theme:?} {appearance:?} {tier:?} {id} {state}");
+                        match state {
+                            "rest" => window.pointer_move(point(px(1300.), px(290.)), None, cx),
+                            "hover" => window.pointer_move(center, None, cx),
+                            _ => window.pointer_down(center, MouseButton::Left, cx),
+                        }
+                        window.render_frame(cx);
+                        let tab = Pair::tab(window, "marked", id);
+                        let line = Pair::line(window, id).expect("a line");
+                        let painted = painted_boxes(window);
+                        let at = |color: Hsla| {
+                            painted
+                                .iter()
+                                .rposition(|b| b.bounds == line && b.has_background(color))
+                        };
+                        if theme != FluentAppearance::HighContrast {
+                            assert!(at(line_color()).is_some(), "{case}");
+                        } else {
+                            assert!(at(line_color()).is_none(), "{case}");
+                            // The page is black and a hovered or pressed tab
+                            // is filled with the highlight colour, except a
+                            // selected Connected one.
+                            let filled = state != "rest"
+                                && !(id == "on" && appearance == DocumentTabsAppearance::Connected);
+                            let expected = match (filled, state) {
+                                (false, _) => colors.compound_brand_stroke,
+                                (true, "hover") => colors.neutral_foreground_1_hover,
+                                (true, _) => colors.neutral_foreground_1_pressed,
+                            };
+                            let drawn = at(expected).unwrap_or_else(|| panic!("{case}"));
+                            for (ix, over) in painted.iter().enumerate() {
+                                assert!(
+                                    ix <= drawn
+                                        || over.border_widths[0] == px(0.)
+                                        || over.border_color.is_transparent()
+                                        || !over.bounds.intersects(&line),
+                                    "{case}: {over:?} covers the line"
+                                );
+                            }
+                            if (id, appearance) == ("on", DocumentTabsAppearance::Connected) {
+                                assert!(
+                                    painted.iter().any(|b| b.bounds == tab
+                                        && b.border_color == colors.transparent_stroke
+                                        && b.border_widths == [px(1.), px(1.), px(0.), px(1.)]),
+                                    "{case}: the selected tab keeps its border"
+                                );
+                            }
+                        }
+                        if state == "pressed" {
+                            window.pointer_up(center, MouseButton::Left, cx);
+                            pair.select(window, "on", cx);
+                        }
+                    }
+                }
+            });
+        }
+    }
+    cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+}
+
+/// The keyboard focus ring runs along the same edge, so it is drawn alone.
+#[gpui_kit::test]
+fn the_focus_ring_takes_the_place_of_a_color_line(cx: &mut TestAppContext) {
+    for appearance in BOTH {
+        for tier in [FluentSize::Medium, FluentSize::Small] {
+            let docs = ["roadmap", "budget"]
+                .map(|id| Doc {
+                    line: Some("Budget group"),
+                    ..Doc::new(id, "Q3 budget")
+                })
+                .to_vec();
+            let h = mount_strip(cx, SMALL_WINDOW, docs, "roadmap", move |s| {
+                s.with_appearance(appearance).with_size(tier)
+            });
+            on(cx, h.window, |window, cx| {
+                let has_line = |window: &mut Window, id: &str| {
+                    window
+                        .within(part::tab(id))
+                        .try_find(part::COLOR_LINE)
+                        .is_some()
+                };
+                let ring_color = cx.fluent().colors.stroke_focus_2;
+                let ring = |window: &Window, id: &str| {
+                    let tab = bounds_of(window, part::tab(id));
+                    painted_boxes(window).iter().any(|b| {
+                        b.border_color == ring_color
+                            && b.has_uniform_border(px(2.))
+                            && tab.contains(&b.bounds.center())
+                    })
+                };
+                let before = bounds_of(window, part::tab("roadmap"));
+                assert!(has_line(window, "roadmap") && !ring(window, "roadmap"));
+                window.press("tab", cx);
+                window.press("tab", cx);
+                window.render_frame(cx);
+                assert!(ring(window, "roadmap"), "{appearance:?} {tier:?}");
+                assert!(!has_line(window, "roadmap"), "{appearance:?} {tier:?}");
+                assert!(has_line(window, "budget"), "{appearance:?} {tier:?}");
+                assert_eq!(bounds_of(window, part::tab("roadmap")), before);
+                // A click takes the ring away and brings the line back.
+                window.click(part::tab("budget"), cx);
+                window.render_frame(cx);
+                for id in ["roadmap", "budget"] {
+                    assert!(has_line(window, id) && !ring(window, id), "{id}");
+                }
+            });
+        }
+    }
+}
+
+/// While a tab is dragged, the insertion line shows on the tab it would land
+/// beside. It and a coloured line both stay whole.
+#[gpui_kit::test]
+fn the_insertion_line_and_a_color_line_do_not_meet(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        for appearance in BOTH {
+            for tier in [FluentSize::Medium, FluentSize::Small] {
+                let docs = ["a", "b", "c"]
+                    .map(|id| Doc::new(id, "Holiday photos"))
+                    .to_vec();
+                let marked = docs
+                    .iter()
+                    .cloned()
+                    .map(|doc| Doc {
+                        line: Some("Trips"),
+                        ..doc
+                    })
+                    .collect();
+                let pair = Pair::mount(cx, docs, marked, "b", move |s| {
+                    s.with_appearance(appearance).with_size(tier)
+                });
+                on(cx, pair.window, |window, cx| {
+                    let case = format!("{appearance:?} {tier:?} rtl {rtl}");
+                    let brand = cx.fluent().colors.compound_brand_stroke;
+                    let from = Pair::tab(window, "marked", "a").center();
+                    window.pointer_down(from, MouseButton::Left, cx);
+                    for (target, plain) in [("b", false), ("c", false), ("c", true)] {
+                        let strip = if plain { "plain" } else { "marked" };
+                        let tab = Pair::tab(window, strip, target);
+                        // The first move starts the drag, the next is over a tab.
+                        for _ in 0..2 {
+                            window.pointer_move(tab.center(), Some(MouseButton::Left), cx);
+                        }
+                        window.render_frame(cx);
+                        // GPUI paints the one edge a border has as a filled
+                        // box cut down to that edge.
+                        let insertion: Vec<_> = window
+                            .painted_quads()
+                            .into_iter()
+                            .filter(|quad| quad.background == gpui_kit::Background::from(brand))
+                            .map(|quad| quad.content_mask.bounds.intersect(&quad.bounds))
+                            .filter(|edge| edge.size.height > edge.size.width)
+                            .collect();
+                        if plain {
+                            assert!(insertion.is_empty(), "{case}: another strip takes the tab");
+                            continue;
+                        }
+                        let [insertion] = &insertion[..] else {
+                            panic!("{case}: {insertion:?}");
+                        };
+                        let [left, right] = [insertion.left(), insertion.right()]
+                            .map(|x| px(x.as_f32() / window.scale_factor()));
+                        assert_eq!(right - left, px(2.), "{case}");
+                        // Dropping a tab further on lands it after this one.
+                        assert!(
+                            if rtl {
+                                left - tab.left() <= px(1.)
+                            } else {
+                                tab.right() - right <= px(1.)
+                            },
+                            "{case}: {insertion:?} on {tab:?}"
+                        );
+                        let line = Pair::line(window, target).expect("the line stays");
+                        assert!(
+                            painted_boxes(window)
+                                .iter()
+                                .any(|b| b.bounds == line && b.has_background(line_color())),
+                            "{case}"
+                        );
+                        let between = if rtl {
+                            line.left() - right
+                        } else {
+                            left - line.right()
+                        };
+                        assert!(between >= px(1.), "{case}: {between:?} apart");
+                    }
+                    let to = Pair::tab(window, "marked", "c").center();
+                    window.pointer_move(to, Some(MouseButton::Left), cx);
+                    window.pointer_up(to, MouseButton::Left, cx);
+                });
+                assert_eq!(*pair.moved.borrow(), ["marked a"]);
+            }
+        }
+    }
+}
+
+/// The status icon follows the title and comes before the pin, dot or close
+/// button. It is 16px like the leading icon and centred like it.
+#[gpui_kit::test]
+fn a_status_icon_sits_between_the_title_and_the_trailing_part(cx: &mut TestAppContext) {
+    for appearance in BOTH {
+        for (tier, gap) in [(FluentSize::Medium, 6.), (FluentSize::Small, 4.)] {
+            for (rtl, text_scale) in [(false, 1.), (true, 1.), (false, 2.)] {
+                set_rtl(cx, rtl);
+                scale_text(cx, text_scale);
+                let marked = four_kinds()
+                    .into_iter()
+                    .map(|doc| Doc {
+                        status: Some("Read-only"),
+                        ..doc
+                    })
+                    .collect();
+                let pair = Pair::mount(cx, four_kinds(), marked, "close", move |s| {
+                    s.with_appearance(appearance).with_size(tier)
+                });
+                on(cx, pair.window, |window, cx| {
+                    for scale in SCALES {
+                        window.set_scale_factor(scale);
+                        for selected in ["close", "none"] {
+                            pair.select(window, selected, cx);
+                            for id in ["close", "dot", "none", "pin"] {
+                                let case = format!(
+                                    "{appearance:?} {tier:?} rtl {rtl} text {text_scale} \
+                                     {scale}x: {id} with {selected} selected"
+                                );
+                                let glyph = window.pixel_snap(px(16.));
+                                let mut strip = window.within("marked");
+                                let tab = strip.within(part::tab(id));
+                                let icon = tab.find(part::ICON).bounds();
+                                let title = tab.find(part::TITLE).bounds();
+                                let status = tab.find(part::STATUS_ICON).bounds();
+                                assert_eq!(status.size, icon.size, "{case}");
+                                assert_eq!(status.top(), icon.top(), "{case}");
+                                assert_eq!(status.size.width, glyph, "{case}");
+                                assert_eq!(
+                                    tab.find("status-glyph").bounds().size.width,
+                                    glyph,
+                                    "{case}"
+                                );
+                                let after = |first: gpui_kit::Bounds<Pixels>,
+                                             second: gpui_kit::Bounds<Pixels>| {
+                                    if rtl {
+                                        first.left() - second.right()
+                                    } else {
+                                        second.left() - first.right()
+                                    }
+                                };
+                                let near =
+                                    |a: Pixels, b: f32| (a - px(b)).abs() <= px(1.01 / scale);
+                                assert!(
+                                    near(after(title, status), gap),
+                                    "{case}: {title:?} {status:?}"
+                                );
+                                let trailing = match id {
+                                    "close" => Some(part::close(id)),
+                                    "dot" => Some(part::unsaved(id)),
+                                    "pin" => Some(part::pin(id)),
+                                    _ => None,
+                                };
+                                if let Some(trailing) = trailing {
+                                    let trailing = tab.find(trailing).bounds();
+                                    assert!(
+                                        near(after(status, trailing), gap),
+                                        "{case}: {status:?} {trailing:?}"
+                                    );
+                                }
+                                // The tab grows by the icon and its gap where
+                                // neither tab is at the 100px least width.
+                                let plain = Pair::tab(window, "plain", id);
+                                let wider = tab_width(window, id) - plain.size.width;
+                                if plain.size.width > px(100.) {
+                                    assert!(near(wider, 16. + gap), "{case}: {wider:?}");
+                                }
+                                assert_eq!(
+                                    Pair::tab(window, "marked", id).size.height,
+                                    plain.size.height,
+                                    "{case}"
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+}
+
+fn tab_width(window: &mut Window, id: &str) -> Pixels {
+    Pair::tab(window, "marked", id).size.width
+}
+
+/// Room runs out for the title first: both icons and the close button stay
+/// whole inside their tab, alone in the strip or not.
+#[gpui_kit::test]
+fn a_narrow_tab_keeps_its_status_icon_whole(cx: &mut TestAppContext) {
+    let doc = |id: &str| Doc {
+        status: Some("Read-only"),
+        line: Some("Budget group"),
+        ..Doc::new(id, LONG)
+    };
+    for appearance in BOTH {
+        for (tier, gap) in [(FluentSize::Medium, 6.), (FluentSize::Small, 4.)] {
+            for docs in [vec![doc("a")], vec![doc("a"), doc("b"), doc("c")]] {
+                for rtl in [false, true] {
+                    set_rtl(cx, rtl);
+                    let count = docs.len();
+                    let configure =
+                        move |s: DocumentTabs| s.with_appearance(appearance).with_size(tier);
+                    let strip = mount_boxed(cx, px(900.), docs.clone(), "a", configure);
+                    let bare = docs
+                        .iter()
+                        .cloned()
+                        .map(|doc| Doc {
+                            status: None,
+                            ..doc
+                        })
+                        .collect();
+                    let plain = mount_boxed(cx, px(900.), bare, "a", configure);
+                    for width in [300., 160., 120., 40.] {
+                        strip.resize(cx, width);
+                        plain.resize(cx, width);
+                        let case =
+                            format!("{appearance:?} {tier:?} rtl {rtl} {count} tabs {width}px");
+                        let widths = on(cx, strip.window, |window, _| {
+                            for id in ["a", "b", "c"].into_iter().take(count) {
+                                let tab = bounds_of(window, part::tab(id));
+                                let within = window.within(part::tab(id));
+                                let mut row = [
+                                    within.find(part::ICON).bounds(),
+                                    within.find(part::TITLE).bounds(),
+                                    within.find(part::STATUS_ICON).bounds(),
+                                    within.find(part::close(id)).bounds(),
+                                ];
+                                assert_eq!(row[0].size.width, px(16.), "{case}");
+                                assert_eq!(row[2].size.width, px(16.), "{case}");
+                                if rtl {
+                                    row.reverse();
+                                }
+                                assert!(
+                                    tab.left() <= row[0].left() && row[3].right() <= tab.right(),
+                                    "{case}: {row:?} leaves {tab:?}"
+                                );
+                                for pair in row.windows(2) {
+                                    assert!(
+                                        pair[0].right() <= pair[1].left(),
+                                        "{case}: {pair:?} overlap"
+                                    );
+                                }
+                                let line = within.find(part::COLOR_LINE).bounds();
+                                assert!(line.size.width > px(0.), "{case}");
+                            }
+                            bounds_of(window, part::tab("a")).size.width
+                        });
+                        if width == 40. {
+                            let bare = on(cx, plain.window, |window, _| {
+                                bounds_of(window, part::tab("a")).size.width
+                            });
+                            assert_eq!(widths - bare, px(16. + gap), "{case}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One ordinary tab beside compact pins decides whether the scroll buttons can
+/// go again, and its status icon counts in that.
+#[gpui_kit::test]
+fn a_status_icon_counts_when_a_strip_widens_again(cx: &mut TestAppContext) {
+    let compact = Doc {
+        pinned: true,
+        compact: true,
+        status: Some("Read-only"),
+        ..Doc::new("pin", "Pinned")
+    };
+    let docs = vec![
+        compact,
+        Doc {
+            status: Some("Read-only"),
+            ..Doc::new("b", "Holiday photos")
+        },
+    ];
+    for appearance in BOTH {
+        for tier in [FluentSize::Medium, FluentSize::Small] {
+            let configure = move |s: DocumentTabs| s.with_appearance(appearance).with_size(tier);
+            let used = mount_boxed(cx, px(90.), docs.clone(), "b", configure);
+            for width in (150..=320).step_by(10) {
+                used.resize(cx, 70.);
+                used.resize(cx, width as f32);
+                let fresh = mount_boxed(cx, px(width as f32), docs.clone(), "b", configure);
+                assert_eq!(
+                    used.look(cx),
+                    fresh.look(cx),
+                    "{appearance:?} {tier:?}: {width}px after being narrow"
+                );
+                on(cx, fresh.window, |window, _| window.remove_window());
+            }
+        }
+    }
+}
+
+/// A compact pinned tab has room for one glyph. It stays a square with its
+/// line, and says what the icon would have.
+#[gpui_kit::test]
+fn a_compact_tab_announces_its_status_without_drawing_it(cx: &mut TestAppContext) {
+    let docs = vec![
+        Doc {
+            pinned: true,
+            compact: true,
+            status: Some("Read-only"),
+            line: Some("Budget group"),
+            ..Doc::new("pin", "Pinned")
+        },
+        Doc::new("b", "Q3 budget"),
+    ];
+    for (tier, edge) in [(FluentSize::Medium, 32.), (FluentSize::Small, 24.)] {
+        for appearance in BOTH {
+            let h = mount_strip(cx, SMALL_WINDOW, docs.clone(), "b", move |s| {
+                s.with_appearance(appearance).with_size(tier)
+            });
+            on(cx, h.window, |window, _| {
+                let tab = bounds_of(window, part::tab("pin"));
+                assert_eq!(tab.size.width, px(edge), "{appearance:?} {tier:?}");
+                assert!(window.try_find(part::STATUS_ICON).is_none());
+                assert!(
+                    window
+                        .within(part::tab("pin"))
+                        .try_find(part::COLOR_LINE)
+                        .is_some()
+                );
+                assert_eq!(
+                    window.find(part::tab("pin")).description(),
+                    Some("Pinned. Read-only. Budget group")
+                );
+            });
+        }
+    }
+}
+
+/// Screen readers get both labels, after Pinned and Modified and before the
+/// tooltip, and the all-tabs menu shows them.
+#[gpui_kit::test]
+fn labels_of_marks_are_announced_and_listed(cx: &mut TestAppContext) {
+    let doc = |id: &str| Doc::new(id, "Q3 budget");
+    let docs = vec![
+        Doc {
+            pinned: true,
+            modified: true,
+            status: Some("Locked"),
+            line: Some("Trips"),
+            tooltip: Some("C:/budget.xlsx".into()),
+            ..doc("all")
+        },
+        Doc {
+            line: Some("Trips"),
+            ..doc("line")
+        },
+        Doc {
+            status: Some("Locked"),
+            ..doc("status")
+        },
+        Doc {
+            status: Some(" "),
+            line: Some(""),
+            ..doc("blank")
+        },
+        Doc {
+            status: Some(" Locked "),
+            line: Some(" Trips "),
+            ..doc("padded")
+        },
+        Doc {
+            modified: true,
+            ..doc("plain")
+        },
+    ];
+    set_rtl(cx, true);
+    let h = mount_strip(cx, size(px(1200.), px(500.)), docs, "plain", |s| s);
+    on(cx, h.window, |window, _| {
+        for (id, expected) in [
+            (
+                "all",
+                Some("Pinned, Modified. Locked. Trips. C:/budget.xlsx"),
+            ),
+            ("line", Some("Trips")),
+            ("status", Some("Locked")),
+            ("blank", None),
+            ("padded", Some("Locked. Trips")),
+            ("plain", Some("Modified")),
+        ] {
+            let tab = window.find(part::tab(id));
+            assert_eq!(tab.label(), Some("Q3 budget"), "{id}");
+            assert_eq!(tab.description(), expected, "{id}");
+        }
+    });
+    on(cx, h.window, |window, cx| {
+        window.click(part::ALL_TABS, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let size = cx.fluent().typography.caption_2.size;
+        for (id, expected) in [
+            ("all", Some("Pinned · Modified · Locked · Trips")),
+            ("line", Some("Trips")),
+            ("status", Some("Locked")),
+            ("blank", None),
+            ("padded", Some("Locked · Trips")),
+            ("plain", Some("Modified")),
+        ] {
+            let shown = window
+                .within(part::all_tabs_item(id))
+                .try_find(menu_part::SUB_TEXT)
+                .map(|text| text.bounds().size.width);
+            // The text is not observed, but right to left its box is as wide
+            // as its words.
+            let words = expected.map(|text| {
+                let run = window.text_style().to_run(text.len());
+                let line = window.text_system().layout_line(text, size, &[run], None);
+                line.width.ceil()
+            });
+            assert_eq!(shown, words, "{id}");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn marks_are_off_by_default_and_can_be_read_back(cx: &mut TestAppContext) {
+    let tab = DocumentTab::new("a", "A");
+    assert_eq!(
+        (tab.line_color(), tab.line_label(), tab.status_icon_label()),
+        (None, None, None)
+    );
+    let tab = tab
+        .color_line(line_color(), "Budget group")
+        .status_icon(IconName::LockClosed, "Read-only");
+    assert_eq!(tab.line_color(), Some(line_color()));
+    assert_eq!(tab.line_label().map(|l| l.as_ref()), Some("Budget group"));
+    assert_eq!(
+        tab.status_icon_label().map(|l| l.as_ref()),
+        Some("Read-only")
+    );
+    let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+    let strip = DocumentTabs::new("strip", &state);
+    assert!(!strip.has_brand_unsaved_marks());
+    assert!(strip.brand_unsaved_marks(true).has_brand_unsaved_marks());
+}
+
+/// A status icon given a larger edge of its own stays inside its 16×16 slot
+/// without overlapping the title or trailing button, while a smaller edge
+/// stays centred in the slot.
+#[gpui_kit::test]
+fn a_status_icon_stays_within_its_slot_when_given_its_own_edge(cx: &mut TestAppContext) {
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            vec![
+                DocumentTabs::new("strip", &state)
+                    .with_size(tier)
+                    .tab(
+                        DocumentTab::new("big", "Q3 budget")
+                            .status_icon(Icon::new(IconName::LockClosed).with_edge(px(28.)), "Big"),
+                    )
+                    .tab(
+                        DocumentTab::new("small", "Invoice").status_icon(
+                            Icon::new(IconName::LockClosed).with_edge(px(12.)),
+                            "Small",
+                        ),
+                    )
+                    .selected_value("big")
+                    .on_select(|_, _, _| {})
+                    .on_close(|_, _, _| {})
+                    .into_any_element(),
+            ]
+        });
+        settle(cx, window);
+        on(cx, window, |window, _| {
+            for (id, expected) in [("big", px(16.)), ("small", px(12.))] {
+                let within = window.within(part::tab(id));
+                let slot = within.find(part::STATUS_ICON).bounds();
+                let glyph = within.find("status-glyph").bounds();
+                let title = within.find(part::TITLE).bounds();
+                let close = within.find(part::close(id)).bounds();
+                assert_eq!(slot.size, size(px(16.), px(16.)), "{tier:?} {id}");
+                assert_eq!(glyph.size, size(expected, expected), "{tier:?} {id}");
+                assert!(
+                    slot.left() <= glyph.left()
+                        && glyph.right() <= slot.right()
+                        && slot.top() <= glyph.top()
+                        && glyph.bottom() <= slot.bottom(),
+                    "{tier:?} {id}: {glyph:?} leaves {slot:?}"
+                );
+                assert!(
+                    title.right() <= glyph.left() && glyph.right() <= close.left(),
+                    "{tier:?} {id}: {glyph:?} overlaps {title:?} or {close:?}"
+                );
+            }
+        });
+    }
+}
+
+/// Dragging over a selected Connected tab in High Contrast paints the 2px
+/// insertion line after the selected border overlay, so the 1px border does
+/// not cover half the insertion line.
+#[gpui_kit::test]
+fn the_insertion_line_paints_over_a_selected_tabs_border_in_high_contrast(cx: &mut TestAppContext) {
+    use fluent_theme::{FluentAppearance, FluentTheme};
+
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        let docs = ["a", "b"]
+            .map(|id| Doc {
+                line: Some("Trips"),
+                ..Doc::new(id, "Holiday photos")
+            })
+            .to_vec();
+        let h = mount_strip(cx, SMALL_WINDOW, docs, "b", move |s| {
+            s.with_appearance(DocumentTabsAppearance::Connected)
+                .with_size(tier)
+        });
+        on(cx, h.window, |window, cx| {
+            let brand = cx.fluent().colors.compound_brand_stroke;
+            let border = cx.fluent().colors.transparent_stroke;
+            let from = bounds_of(window, part::tab("a")).center();
+            let target = bounds_of(window, part::tab("b"));
+            window.pointer_down(from, MouseButton::Left, cx);
+            for _ in 0..2 {
+                window.pointer_move(target.center(), Some(MouseButton::Left), cx);
+            }
+            window.render_frame(cx);
+            let quads = window.painted_quads();
+            let insertion_ix = quads
+                .iter()
+                .rposition(|quad| {
+                    quad.background == gpui_kit::Background::from(brand) && {
+                        let edge = quad.content_mask.bounds.intersect(&quad.bounds);
+                        edge.size.height > edge.size.width
+                    }
+                })
+                .unwrap_or_else(|| panic!("{tier:?}: no insertion quad"));
+            let scaled_target = target.scale(window.scale_factor());
+            let border_ix = quads
+                .iter()
+                .rposition(|quad| quad.border_color == border && quad.bounds == scaled_target)
+                .unwrap_or_else(|| panic!("{tier:?}: no selected border quad"));
+            assert!(
+                insertion_ix > border_ix,
+                "{tier:?}: insertion ({insertion_ix}) painted before selected border ({border_ix})"
+            );
+            window.pointer_up(target.center(), MouseButton::Left, cx);
+        });
+    }
+    cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
 }
