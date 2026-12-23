@@ -15,6 +15,9 @@
   before: 1010, and 1000 more for each one opened from another. What an app
   draws over dialogs itself, with GPUI's `deferred` and a priority under that, is
   now under them.
+- **Behaviour change:** a `Tooltip` that the pointer or the keyboard brings up is
+  drawn over everything an app draws with GPUI's `deferred`. It was under what
+  has a priority over 200.
 - The window buttons, the free space of a `TitleBar` and the resize edges work
   while a modal dialog inside another dialog, a `Drawer` or a `Popover` is open.
   A press on them closed the inner dialog.
@@ -36,6 +39,9 @@
 - In the code editor, indenting several lines leaves the empty ones empty and
   skips a line the selection only reaches the start of, and outdenting takes out
   a partial indent or a leading tab.
+- `EditorState::insert_completion`, for an app that draws its own completion
+  list, also makes the item's additional edits, such as an import. Undo takes
+  them back together with the completed word.
 - A space typed after the number in a `SpinButton` no longer gives the next step
   a decimal place more.
 - Choosing the selected tab of `DocumentTabs` again scrolls it back into view by
