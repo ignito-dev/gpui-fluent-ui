@@ -21,6 +21,7 @@ use gpui_kit::{
 use web_time::{Duration, Instant};
 
 use crate::focus::layer_priority;
+use crate::layout::Reach;
 
 /// Whether `typed` is the access key `key`, whatever the case of either.
 pub(crate) fn is_key(key: char, typed: char) -> bool {
@@ -75,7 +76,7 @@ pub(crate) fn shortcut(key: char, cx: &App) -> Option<SharedString> {
         .then(|| format!("Alt+{}", crate::keys::uppercase_key_char(key)).into())
 }
 
-fn single_char(text: &str) -> Option<char> {
+pub(crate) fn single_char(text: &str) -> Option<char> {
     let mut chars = text.chars();
     chars.next().filter(|_| chars.next().is_none())
 }
@@ -194,6 +195,8 @@ pub(crate) struct AccessKeys {
     composing: Cell<bool>,
     /// The last key answered, until it is seen to be released.
     answered: Cell<Option<(char, Instant)>>,
+    /// Where a control that got focus is left to be scrolled into view.
+    reach: Reach,
 }
 
 #[derive(Default)]
@@ -395,9 +398,12 @@ pub(crate) struct AccessKeyListeners {
 }
 
 impl AccessKeyListeners {
-    pub(crate) fn new(window: &Window, cx: &mut App) -> Self {
+    pub(crate) fn new(reach: Reach, window: &Window, cx: &mut App) -> Self {
         let id = window.window_handle();
-        let keys = Rc::new(AccessKeys::default());
+        let keys = Rc::new(AccessKeys {
+            reach,
+            ..AccessKeys::default()
+        });
         let windows = &mut cx.default_global::<Windows>().keys;
         windows.retain(|_, keys| keys.strong_count() > 0);
         windows.insert(id.window_id(), Rc::downgrade(&keys));
@@ -627,11 +633,35 @@ impl AccessKeys {
             (!matching.is_empty()).then_some(matching)
         });
         if let Some(matching) = matching {
-            activate(&matching, window, cx);
+            self.activate(&matching, window, cx);
             return true;
         }
         // A bar behind a modal surface answers nothing itself.
         !trapped && bars.iter().any(|bar| bar.open(typed, window, cx))
+    }
+
+    /// Activates the one control that has the key, or focuses the next of
+    /// several.
+    fn activate(&self, matching: &[Rc<Target>], window: &mut Window, cx: &mut App) {
+        if let [only] = matching {
+            if only.takes_focus {
+                self.focus(only, window, cx);
+            }
+            if let Some(activate) = &only.activate {
+                activate(&only.click, window, cx);
+            }
+            return;
+        }
+        let at = matching
+            .iter()
+            .position(|t| t.focus.contains_focused(window, cx));
+        let next = at.map_or(0, |at| (at + 1) % matching.len());
+        self.focus(&matching[next], window, cx);
+    }
+
+    fn focus(&self, target: &Target, window: &mut Window, cx: &mut App) {
+        target.take_focus(window, cx);
+        self.reach.reached(&target.focus, target.key);
     }
 }
 
@@ -641,25 +671,6 @@ use crate::menu::is_focus_in_popup;
 #[cfg(not(feature = "menu"))]
 fn is_focus_in_popup(_: &Window, _: &App) -> bool {
     false
-}
-
-/// Activates the one control that has the key, or focuses the next of
-/// several.
-fn activate(matching: &[Rc<Target>], window: &mut Window, cx: &mut App) {
-    if let [only] = matching {
-        if only.takes_focus {
-            only.take_focus(window, cx);
-        }
-        if let Some(activate) = &only.activate {
-            activate(&only.click, window, cx);
-        }
-        return;
-    }
-    let at = matching
-        .iter()
-        .position(|t| t.focus.contains_focused(window, cx));
-    let next = at.map_or(0, |at| (at + 1) % matching.len());
-    matching[next].take_focus(window, cx);
 }
 
 #[cfg(test)]

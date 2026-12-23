@@ -10,6 +10,9 @@
 - Screen readers announce a `MessageBar` and a `Toast` when they appear and when
   their text changes: the title and then the body, politely for a status and at
   once for an alert.
+- An access key scrolls the control it focuses into view, as Tab does. This
+  works in a `Page`, a `Dialog`, a `Drawer` and a region with
+  `reveal_tab_focus`.
 
 ## 0.2.1-alpha (2026-12-22)
 

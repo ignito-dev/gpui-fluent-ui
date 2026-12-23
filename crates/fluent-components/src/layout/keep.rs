@@ -1,6 +1,7 @@
-//! Revealing the part of a scroll region that Tab moves focus into.
+//! Revealing the part of a scroll region that Tab or an access key moves focus
+//! into.
 //!
-//! Remember where Tab moved focus during dispatch. GPUI keeps the focused
+//! Remember where the key moved focus during dispatch. GPUI keeps the focused
 //! element's bounds private, so if focus is still there on release, the
 //! innermost marked part around the control records its bounds as the event
 //! bubbles out. The nearest participating scroll region takes those bounds.
@@ -11,15 +12,16 @@ use std::rc::Rc;
 
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, Global, GlobalElementId,
-    InspectorElementId, InteractiveElement, IntoElement, KeyUpEvent, LayoutId, Modifiers,
-    ModifiersChangedEvent, MouseDownEvent, ParentElement as _, Pixels, RenderOnce, ScrollHandle,
-    StyleRefinement, Styled, Subscription, WeakFocusHandle, Window, WindowId, div, point, px,
+    AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, FocusHandle, Global,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyUpEvent, LayoutId,
+    Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _, Pixels, RenderOnce,
+    ScrollHandle, StyleRefinement, Styled, Subscription, WeakFocusHandle, Window, WindowId, div,
+    point, px,
 };
 
-use crate::access_key::AccessKeys;
+use crate::access_key::{AccessKeys, is_key, single_char};
 
-/// The origin during dispatch and the destination while Tab is held.
+/// The origin during dispatch and the destination while the key is held.
 enum Traversal {
     Pressed {
         origin: Option<WeakFocusHandle>,
@@ -29,6 +31,23 @@ enum Traversal {
         target: WeakFocusHandle,
         shifted: bool,
     },
+    /// The access key `key` focused `target`, or a tab stop inside it.
+    Reached { target: WeakFocusHandle, key: char },
+}
+
+/// Where the window's access keys say what they focused, for the release of
+/// the key to reveal.
+#[derive(Clone, Default)]
+pub(crate) struct Reach(Rc<Cell<Option<Traversal>>>);
+
+impl Reach {
+    /// The access key `key` has focused `target`, or a tab stop inside it.
+    pub(crate) fn reached(&self, target: &FocusHandle, key: char) {
+        self.0.set(Some(Traversal::Reached {
+            target: target.downgrade(),
+            key,
+        }));
+    }
 }
 
 fn plain_tab_modifiers(modifiers: Modifiers) -> bool {
@@ -36,8 +55,11 @@ fn plain_tab_modifiers(modifiers: Modifiers) -> bool {
 }
 
 fn on_modifiers_changed(traversal: &Cell<Option<Traversal>>, modifiers: Modifiers) {
-    let Some(Traversal::Moved { target, shifted }) = traversal.take() else {
-        return;
+    let (target, shifted) = match traversal.take() {
+        Some(Traversal::Moved { target, shifted }) => (target, shifted),
+        // Alt is often released before the letter.
+        reached @ Some(Traversal::Reached { .. }) => return traversal.set(reached),
+        _ => return,
     };
     let keep = if !modifiers.modified() {
         Some(false)
@@ -71,13 +93,20 @@ impl TabFocus {
                 return;
             }
             let key = &event.keystroke;
+            let pending = pressed.take();
+            // The letter of an access key repeats while it is held.
+            if let Some(Traversal::Reached { key: held, .. }) = &pending
+                && single_char(&key.key).is_some_and(|typed| is_key(*held, typed))
+            {
+                return pressed.set(pending);
+            }
             let plain = key.key == "tab" && plain_tab_modifiers(key.modifiers);
             pressed.set(plain.then(|| {
                 let origin = window.focused(cx).map(|h| h.downgrade());
                 // A held Tab can repeat at the only stop. Keep the earlier
                 // move only while the same destination still has focus.
                 let already_moved = matches!(
-                    pressed.take(),
+                    pending,
                     Some(Traversal::Moved { target, .. }) if origin.as_ref() == Some(&target)
                 );
                 Traversal::Pressed {
@@ -109,13 +138,18 @@ impl TabFocus {
         }
     }
 
-    /// Drops any pending Tab traversal and release scratch state for `window`.
+    /// Where the window's access keys leave what they focused.
+    pub(crate) fn reach(&self) -> Reach {
+        Reach(self.traversal.clone())
+    }
+
+    /// Drops any pending traversal and release scratch state for `window`.
     pub(crate) fn clear(&self, window: &Window, cx: &mut App) {
         self.traversal.set(None);
         clear_arrival(window, cx);
     }
 
-    /// Wraps the window root so pointer presses, modifier changes, and Tab
+    /// Wraps the window root so pointer presses, modifier changes, and key
     /// releases are observed in capture phase before any descendant can stop
     /// propagation or occlude hit testing.
     /// The window's access keys listen there too.
@@ -194,19 +228,26 @@ impl Element for TabFocusScope {
         });
         let key_traversal = self.traversal.clone();
         window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
-            if !is_tab(event) {
-                return;
-            }
             match phase {
                 DispatchPhase::Capture => {
                     let pending = key_traversal.take();
-                    let moved = matches!(
-                        pending,
-                        Some(Traversal::Moved { target, shifted })
-                            if (!event.keystroke.modifiers.modified()
-                                || (shifted && event.keystroke.modifiers == Modifiers::shift()))
+                    let modifiers = event.keystroke.modifiers;
+                    let moved = match pending {
+                        Some(Traversal::Reached { target, .. }) => target
+                            .upgrade()
+                            .is_some_and(|target| target.contains_focused(window, cx)),
+                        Some(Traversal::Moved { target, shifted }) if is_tab(event) => {
+                            (!modifiers.modified() || (shifted && modifiers == Modifiers::shift()))
                                 && window.focused(cx).is_some_and(|h| h == target)
-                    );
+                        }
+                        pending => {
+                            // Another key's release leaves Tab held.
+                            if !is_tab(event) {
+                                key_traversal.set(pending);
+                            }
+                            false
+                        }
+                    };
                     if moved {
                         *cx.default_global::<Arrival>() = Arrival {
                             window: Some(window.window_handle().window_id()),
@@ -304,8 +345,8 @@ impl Element for TabFocusPart {
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble && is_tab(event) {
+        window.on_key_event(move |_: &KeyUpEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble {
                 arrive(bounds, window, cx);
             }
         });
@@ -313,24 +354,23 @@ impl Element for TabFocusPart {
     }
 }
 
-/// Makes `div` a part that says where it is when Tab moves focus into it:
+/// Makes `div` a part that says where it is when a key moves focus into it:
 /// its first child's bounds, which is the part itself.
 pub(crate) fn track(div: Div) -> Div {
     let place = Rc::new(Cell::new(None::<Bounds<Pixels>>));
     let seen = place.clone();
     div.on_children_prepainted(move |children, _, _| seen.set(children.first().copied()))
-        .on_key_up(move |event, window, cx| {
-            if is_tab(event)
-                && let Some(bounds) = place.get()
-            {
+        .on_key_up(move |_, window, cx| {
+            if let Some(bounds) = place.get() {
                 arrive(bounds, window, cx);
             }
         })
 }
 
-/// Scrolls `region` vertically on release of Tab or Shift+Tab to show the
-/// innermost marked part that contains focus. A part already in view stays
-/// put. A part taller than the viewport scrolls to its top.
+/// Scrolls `region` vertically on release of Tab, Shift+Tab or a control's
+/// access key to show the innermost marked part that contains focus. A part
+/// already in view stays put. A part taller than the viewport scrolls to its
+/// top.
 ///
 /// Give the region a bounded height and pass the same retained [`ScrollHandle`]
 /// to `track_scroll` and this function. Mark each row with [`KeptInView`].
@@ -363,10 +403,8 @@ pub(crate) fn track(div: Div) -> Div {
 /// ```
 pub fn reveal_tab_focus<E: InteractiveElement>(region: E, scroll: &ScrollHandle) -> E {
     let scroll = scroll.clone();
-    region.on_key_up(move |event, window, cx| {
-        if is_tab(event)
-            && let Some(part) = arrival(window, cx).and_then(|arrival| arrival.part.take())
-        {
+    region.on_key_up(move |_, window, cx| {
+        if let Some(part) = arrival(window, cx).and_then(|arrival| arrival.part.take()) {
             reveal(&scroll, part, window);
         }
     })

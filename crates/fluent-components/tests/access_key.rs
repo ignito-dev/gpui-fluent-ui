@@ -8,6 +8,7 @@ mod common;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_focused, mount, on};
+use fluent_components::layout::{KeptInView, Page, reveal_tab_focus};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
     Button, Checkbox, Combobox, ComboboxState, CompoundButton, DatePicker, DatePickerState, Dialog,
@@ -21,10 +22,11 @@ use gpui_kit::base::{DialogHandle, TestSupportExt as _};
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, Keystroke,
-    Modifiers, ModifiersChangedEvent, OperatingSystem, ParentElement as _, PlatformInfo,
-    PlatformInput, Render, Role, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    TestAppContext, Window, actions, div, px,
+    Focusable as _, InputEvent as _, InteractiveElement as _, IntoElement, KeyBinding,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, OperatingSystem,
+    ParentElement as _, Pixels, PlatformInfo, PlatformInput, Render, Role, ScrollDelta,
+    ScrollHandle, StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestAppContext,
+    Window, actions, div, point, px,
 };
 use serde_json::Value;
 
@@ -1272,6 +1274,282 @@ fn only_the_visible_button_answers(cx: &mut TestAppContext) {
     on(cx, window, |window, cx| {
         key(window, "alt-s", cx);
         assert_eq!(taken(&log), ["save"]);
+    });
+}
+
+// --- scrolling to the control ------------------------------------------------
+
+/// Where the rows of a scroll region are.
+#[derive(Clone, Copy, Debug)]
+enum Region {
+    Page,
+    Dialog,
+    Drawer,
+    /// A region of the application's own, inside a dialog.
+    Nested,
+}
+
+impl Region {
+    /// The element that scrolls.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Dialog => fluent_components::dialog::part::CONTENT,
+            Self::Drawer => fluent_components::drawer::part::BODY,
+            Self::Nested => "options",
+        }
+    }
+}
+
+/// Mounts thirty rows in `region`. The one in the middle is what `row` makes.
+fn mount_rows(
+    cx: &mut TestAppContext,
+    region: Region,
+    row: impl Fn(&Log, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
+) -> (AnyWindowHandle, Log) {
+    let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+    let (window, log) = mount_page(cx, move |log, window, cx| {
+        let filler = |from: usize| {
+            (from..from + 15).map(|i| {
+                Checkbox::new(("filler", i))
+                    .label(format!("Row {i}"))
+                    .into_any_element()
+            })
+        };
+        let rows = filler(0).chain(row(log, window, cx)).chain(filler(15));
+        vec![match region {
+            Region::Page => div()
+                .w(px(600.))
+                .h(px(300.))
+                .flex()
+                .flex_col()
+                .child(Page::new("page").title("Settings").children(rows))
+                .into_any_element(),
+            Region::Dialog => Dialog::new("settings", &dialog)
+                .title("Settings")
+                .children(rows)
+                .into_any_element(),
+            Region::Drawer => Drawer::new("settings")
+                .open(true)
+                .title("Settings")
+                .children(rows)
+                .into_any_element(),
+            Region::Nested => {
+                let options = div()
+                    .id("options")
+                    .test_support()
+                    .h(px(120.))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .children(rows.map(KeptInView::new));
+                Dialog::new("settings", &dialog)
+                    .title("Settings")
+                    .child(reveal_tab_focus(options, &scroll))
+                    .into_any_element()
+            }
+        }]
+    });
+    on(cx, window, settle);
+    (window, log)
+}
+
+/// Scrolls `region` so that its bottom edge is `shown` below the top of `id`.
+fn scroll_to_edge(
+    window: &mut Window,
+    cx: &mut App,
+    region: Region,
+    id: &'static str,
+    shown: Pixels,
+) {
+    let bottom = bounds_of(window, region.id()).bottom();
+    let shift = bottom - shown - bounds_of(window, id).top();
+    window.scroll(region.id(), ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    settle(window, cx);
+    let top = bounds_of(window, id).top();
+    assert!(
+        (bottom - shown - top).abs() <= px(1.),
+        "{region:?}: {id} at {top:?}, not {shown:?} above {bottom:?}"
+    );
+}
+
+/// Scrolls `region` so that the top of `id` is cut off.
+fn cut_off_the_top(window: &mut Window, cx: &mut App, region: Region, id: &'static str) {
+    let top = bounds_of(window, region.id()).top();
+    let shift = top - px(8.) - bounds_of(window, id).top();
+    window.scroll(region.id(), ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    settle(window, cx);
+    assert!(!is_in_view(window, region, id), "{region:?}");
+}
+
+fn is_in_view(window: &Window, region: Region, id: &'static str) -> bool {
+    let (outer, inner) = (bounds_of(window, region.id()), bounds_of(window, id));
+    inner.top() >= outer.top() && inner.bottom() <= outer.bottom()
+}
+
+fn send_key(window: &mut Window, keystroke: &'static str, is_held: bool, cx: &mut App) {
+    let event = KeyDownEvent {
+        keystroke: Keystroke::parse(keystroke).unwrap(),
+        is_held,
+        prefer_character_input: false,
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
+    settle(window, cx);
+}
+
+fn release(window: &mut Window, keystroke: &'static str, cx: &mut App) {
+    let event = KeyUpEvent {
+        keystroke: Keystroke::parse(keystroke).unwrap(),
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
+    settle(window, cx);
+}
+
+fn save_row(log: &Log, _: &mut Window, _: &mut App) -> Vec<AnyElement> {
+    vec![button(log, "save", "Save", 's').into_any_element()]
+}
+
+#[gpui_kit::test]
+fn the_key_scrolls_to_the_control_it_focuses(cx: &mut TestAppContext) {
+    for region in [Region::Page, Region::Dialog, Region::Drawer, Region::Nested] {
+        for scale in [1., 2.] {
+            let (window, log) = mount_rows(cx, region, save_row);
+            cx.update(|cx| {
+                fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(scale), cx)
+            });
+            on(cx, window, |window, cx| {
+                settle(window, cx);
+                scroll_to_edge(window, cx, region, "save", px(8.));
+                key(window, "alt-s", cx);
+                assert!(is_focused(window, "save"), "{region:?}");
+                assert!(is_in_view(window, region, "save"), "{region:?} {scale}x");
+
+                cut_off_the_top(window, cx, region, "save");
+                key(window, "alt-s", cx);
+                assert!(is_in_view(window, region, "save"), "{region:?} {scale}x");
+                assert_eq!(taken(&log), ["save", "save"], "{region:?}");
+
+                // In view already, it stays where it is.
+                let before = bounds_of(window, "save");
+                key(window, "alt-s", cx);
+                assert_eq!(bounds_of(window, "save"), before, "{region:?}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_scrolls_to_a_fields_control(cx: &mut TestAppContext) {
+    for region in [Region::Page, Region::Dialog, Region::Nested] {
+        let state: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let (window, _) = mount_rows(cx, region, {
+            let state = state.clone();
+            move |_, window, cx| {
+                let input = window.use_keyed_state("text", cx, InputState::new);
+                *state.borrow_mut() = Some(input.clone());
+                vec![
+                    Field::new("field", "Name")
+                        .access_key('n')
+                        .child(div().id("holder").test_support().child(Input::new(&input)))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = state.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            scroll_to_edge(window, cx, region, "holder", px(8.));
+            key(window, "alt-n", cx);
+            assert!(
+                input.read(cx).focus_handle(cx).is_focused(window),
+                "{region:?}"
+            );
+            assert!(is_in_view(window, region, "holder"), "{region:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_shared_key_scrolls_to_each_control_and_presses_none(cx: &mut TestAppContext) {
+    for region in [Region::Dialog, Region::Nested] {
+        let (window, log) = mount_rows(cx, region, |log, _, _| {
+            vec![
+                button(log, "first", "Save", 's').into_any_element(),
+                button(log, "second", "Send", 's').into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            scroll_to_edge(window, cx, region, "second", px(8.));
+            let first = bounds_of(window, "first");
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, "first"));
+            assert_eq!(bounds_of(window, "first"), first);
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, "second"));
+            assert!(is_in_view(window, region, "second"), "{region:?}");
+            cut_off_the_top(window, cx, region, "first");
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, "first"));
+            assert!(is_in_view(window, region, "first"), "{region:?}");
+            assert_eq!(taken(&log), [""; 0]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_scrolls_however_it_is_held_and_released(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Dialog, save_row);
+    on(cx, window, |window, cx| {
+        // Alt first, then the letter.
+        scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+        hold_alt(window, true, cx);
+        send_key(window, "alt-s", false, cx);
+        hold_alt(window, false, cx);
+        release(window, "s", cx);
+        assert!(is_in_view(window, Region::Dialog, "save"));
+
+        // Held until it repeats.
+        scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+        send_key(window, "alt-s", false, cx);
+        send_key(window, "alt-s", true, cx);
+        send_key(window, "alt-s", true, cx);
+        release(window, "alt-s", cx);
+        assert!(is_in_view(window, Region::Dialog, "save"));
+        assert_eq!(taken(&log), ["save", "save"]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_key_does_not_scroll_once_something_else_is_done(cx: &mut TestAppContext) {
+    let (window, _) = mount_rows(cx, Region::Dialog, save_row);
+    let doings: [fn(&mut Window, &mut App); 3] = [
+        |window, cx| window.click("save", cx),
+        |window, cx| send_key(window, "alt-x", false, cx),
+        |window, cx| {
+            window.focus_next(cx);
+            settle(window, cx);
+        },
+    ];
+    for (which, doing) in doings.into_iter().enumerate() {
+        on(cx, window, |window, cx| {
+            scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+            send_key(window, "alt-s", false, cx);
+            let before = bounds_of(window, "save");
+            doing(window, cx);
+            release(window, "alt-s", cx);
+            assert_eq!(bounds_of(window, "save"), before, "{which}");
+        });
+    }
+    // Nor after the release went to another window.
+    on(cx, window, |window, cx| {
+        scroll_to_edge(window, cx, Region::Dialog, "save", px(8.));
+        send_key(window, "alt-s", false, cx);
+    });
+    let before = on(cx, window, |window, _| bounds_of(window, "save"));
+    gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+    activate(cx, window);
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        release(window, "alt-s", cx);
+        assert_eq!(bounds_of(window, "save"), before);
     });
 }
 

@@ -55,6 +55,11 @@ The key acts as a click does and takes focus with it. A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 
+A control that is partly out of view in a `Page`, a `Dialog`, a `Drawer` or a
+region with [`reveal_tab_focus`](../layout.md#keyboard) is scrolled into view
+when the key is released. A control that is scrolled out of view altogether
+does not answer its key.
+
 What is nearest to the keyboard comes first:
 
 1. An open menu, or a popover that traps focus, has its keys to itself.

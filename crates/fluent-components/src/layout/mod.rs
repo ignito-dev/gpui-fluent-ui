@@ -15,7 +15,7 @@
 //! | [`Page`], [`Section`] | The page's margins, its heading, and the sections stacked on it |
 //! | [`Grid`], [`Span`] | The column grid, and how many columns a child takes at each size class |
 //! | [`GridLines`] | Where the columns of a region start and end, in whole pixels |
-//! | [`KeptInView`], [`reveal_tab_focus`] | Mark a row and bring it into view when Tab moves focus into it |
+//! | [`KeptInView`], [`reveal_tab_focus`] | Mark a row and bring it into view when Tab or an access key moves focus into it |
 //! | [`show_grid_overlay`], [`GridOverlay`] | The grid drawn over the window, to look at a layout against |
 //! | [`LayoutCheck`] | The same rule asserted in a UI test |
 //!
@@ -77,10 +77,10 @@ pub use frame::{
     reveal_navigation, show_navigation,
 };
 pub use grid::{Across, Grid, GridLines, Span, balanced_rows};
-pub(crate) use keep::TabFocus;
 #[cfg(any(feature = "drawer", feature = "dialog"))]
 pub(crate) use keep::TabFocusPart;
 pub use keep::{KeptInView, reveal_tab_focus};
+pub(crate) use keep::{Reach, TabFocus};
 pub use overlay::{GridOverlay, is_grid_overlay_shown, show_grid_overlay};
 pub use page::{Page, READING_WIDTH, Section};
 pub use size_class::{SizeClass, region_width, rhythm};

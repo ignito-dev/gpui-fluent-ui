@@ -99,11 +99,12 @@ impl FluentSurface {
             #[cfg(feature = "dialog")]
             crate::focus_validation::on_window_focus_lost(window, cx);
         });
+        let tab_focus = crate::layout::TabFocus::new(window, cx);
         Self {
             #[cfg(feature = "dialog")]
             _keys: crate::focus_validation::observe_navigation(window, cx),
-            tab_focus: crate::layout::TabFocus::new(window, cx),
-            access_keys: crate::access_key::AccessKeyListeners::new(window, cx),
+            access_keys: crate::access_key::AccessKeyListeners::new(tab_focus.reach(), window, cx),
+            tab_focus,
             shadow_room: ShadowRoom::default(),
             _activation: activation,
             _focus_lost: focus_lost,
