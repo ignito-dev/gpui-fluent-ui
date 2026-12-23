@@ -8,6 +8,8 @@
 - A `Button` icon follows the same rule. One drawn for a smaller size, such as
   `IconName::Dismiss12`, keeps that size there. `Icon::with_edge` still sets an
   exact size. See [Icon](docs/components/icon.md#in-a-compact-application).
+- The close button of a `Dialog` or `Drawer` is 24px in such an application, and
+  a small `Switch` is 24px tall instead of 32px.
 
 ## 0.2.1-alpha (2026-12-22)
 

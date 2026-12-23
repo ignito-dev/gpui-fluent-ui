@@ -40,7 +40,7 @@ impl Render for Network {
 | Access key | `access_key(char)` | Alt and the key flip the switch. See [Access keys](README.md#access-keys) |
 | Label | `label(impl Into<SharedString>)` | The text beside the track, which is also the switch's name. In a switch narrower than its label (`max_w(px(400.))`, or a narrow column) the label wraps under itself and the track stays at the first line |
 | Label side | `with_label_position(SwitchLabelPosition)` | `After` the track (default). `Before` it, for a settings row whose switches line up at the end. `Above` it |
-| Size | `small()`, `medium()`, `large()` (`Sizable`) | Medium (default): a 40px by 20px track. Small: 32px by 16px. Fluent has no large switch: `large()` is drawn as medium |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | Medium (default): a 40px by 20px track. Small: 32px by 16px, in a control 32px tall, or 24px once `change_control_size` has made the application small. Fluent has no large switch: `large()` is drawn as medium |
 | Disabled | `disabled(bool)` | Prevents activation |
 | Required | `required(bool)` | Marks the label with Fluent's `*`, in red, or grey on a disabled switch, and says "Required" after the switch's name |
 | Name | `accessibility_label(impl Into<SharedString>)` | For a switch with no visible label, or whose label is not its name |

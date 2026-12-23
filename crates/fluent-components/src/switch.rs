@@ -265,6 +265,8 @@ struct Resolved {
     stroke: Pixels,
     radius: Pixels,
     margin: Pixels,
+    /// The space above and below the track.
+    margin_y: Pixels,
     /// How far the thumb is from the track's start when the switch is on.
     travel: Pixels,
     text_role: TextRole,
@@ -296,6 +298,8 @@ impl Resolved {
         disabled: bool,
         size: FluentSize,
         position: SwitchLabelPosition,
+        compact: bool,
+        labelled: bool,
         theme: &FluentTheme,
     ) -> Self {
         let c = &theme.colors;
@@ -380,10 +384,19 @@ impl Resolved {
         };
         let stroke = theme.stroke.thin;
         let margin = theme.spacing.vertical.s;
+        // Fluent's margin makes a small switch 32px tall, a third more than
+        // the small controls beside it. In a compact application it is as
+        // tall as they are, or as its label's line where that is taller.
+        let margin_y = if compact && position != SwitchLabelPosition::Above {
+            let line = if labelled { text.line_height } else { px(0.) };
+            (size.control_height().max(line) - track.1) / 2.
+        } else {
+            margin
+        };
         let label_padding = match position {
             // Beside the track the label's line is centred on it.
             SwitchLabelPosition::After | SwitchLabelPosition::Before => {
-                let y = margin + (track.1 - text.line_height) / 2.;
+                let y = margin_y + (track.1 - text.line_height) / 2.;
                 let (near, far) = (theme.spacing.horizontal.xs, theme.spacing.horizontal.s);
                 match position {
                     SwitchLabelPosition::After => [y, far, y, near],
@@ -403,6 +416,7 @@ impl Resolved {
             stroke,
             radius: theme.radius.circular,
             margin,
+            margin_y,
             // The thumb sits inside the track's stroke at both ends.
             travel: track.0 - stroke * 2. - thumb,
             text_role,
@@ -441,6 +455,8 @@ impl RenderOnce for Switch {
             self.disabled,
             size,
             self.label_position,
+            crate::size::is_compact(size, cx),
+            self.label.is_some(),
             theme,
         );
         let font_family = theme.font_family.clone();
@@ -515,7 +531,8 @@ impl RenderOnce for Switch {
         let track = div()
             .id(part::INDICATOR)
             .test_support()
-            .m(style.margin)
+            .mx(style.margin)
+            .my(style.margin_y)
             .when(above, |this| this.mt_0())
             .w(style.track.0)
             .h(style.track.1)
