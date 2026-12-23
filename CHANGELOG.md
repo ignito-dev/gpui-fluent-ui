@@ -16,7 +16,9 @@
 - The scrolled list of a `Select`, `Dropdown`, `Combobox`, `TagPicker` or
   `AutoSuggestBox` keeps its padding at the first and last option, no longer
   cuts the ring of the option the keyboard is on, and follows the keyboard
-  through groups.
+  through groups, showing a group's label with its first option.
+- The first item of a scrolled menu brings the header before it into view when
+  the keyboard reaches it.
 
 ## 0.2.1-alpha (2026-12-22)
 

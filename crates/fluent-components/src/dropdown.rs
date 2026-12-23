@@ -555,8 +555,13 @@ pub(crate) struct ListScroll {
     handle: ScrollHandle,
     pending: Rc<Cell<Option<Reveal>>>,
     /// The active option's box in the layout being drawn.
-    active: Rc<Cell<Option<LayoutId>>>,
+    active: LayoutSlot,
+    /// The box of its group's label, when it is the group's first option.
+    label: LayoutSlot,
 }
+
+/// Where a part of the list notes its box as it is laid out.
+type LayoutSlot = Rc<Cell<Option<LayoutId>>>;
 
 impl ListScroll {
     /// Goes back to the start, dropping any move still owed.
@@ -570,7 +575,18 @@ impl ListScroll {
         ListScrollPart {
             child: row,
             scroll: self.clone(),
-            is_row: true,
+            noted_in: Some(self.active.clone()),
+        }
+        .into_any_element()
+    }
+
+    /// `label` as the label of the group the active option comes first in,
+    /// which the list shows with the option where there is room for both.
+    pub fn active_label(&self, label: AnyElement) -> AnyElement {
+        ListScrollPart {
+            child: label,
+            scroll: self.clone(),
+            noted_in: Some(self.label.clone()),
         }
         .into_any_element()
     }
@@ -586,26 +602,34 @@ impl ListScroll {
                 .track_scroll(&self.handle)
                 .into_any_element(),
             scroll: self.clone(),
-            is_row: false,
+            noted_in: None,
         }
         .into_any_element()
     }
 
-    /// Makes the move owed. `viewport` and `row` are where this frame's layout
-    /// put the scroller and the active option, before any scrolling. GPUI
-    /// limits the offset to the list's length afterwards.
+    /// Makes the move owed. `viewport`, `row` and `label` are where this
+    /// frame's layout put the scroller, the active option and the label it
+    /// comes right after, before any scrolling. GPUI limits the offset to the
+    /// list's length afterwards.
     fn reveal(
         &self,
         viewport: Bounds<Pixels>,
         row: Bounds<Pixels>,
+        label: Option<Bounds<Pixels>>,
         ring: Pixels,
         padding: Pixels,
         to: Reveal,
     ) {
         let offset = self.handle.offset();
-        // The offsets that put the option and its ring at either edge.
-        let at_top = viewport.top() - (row.top() - ring);
-        let at_bottom = viewport.bottom() - (row.bottom() + ring);
+        // The offsets that put the option and its ring at either edge, with
+        // its group's label at the top one if both fit.
+        let bottom = row.bottom() + ring;
+        let top = label
+            .map(|label| label.top())
+            .filter(|top| bottom - *top <= viewport.size.height)
+            .unwrap_or(row.top() - ring);
+        let at_top = viewport.top() - top;
+        let at_bottom = viewport.bottom() - bottom;
         let from = match to {
             Reveal::Start => Pixels::ZERO,
             Reveal::End => {
@@ -621,13 +645,15 @@ impl ListScroll {
     }
 }
 
-/// The active option of a list, or the list's scroller around it: the first
-/// notes its box as it is laid out, and the second scrolls to that box before
-/// it places its content, so the frame that opens a list is already right.
+/// The active option of a list, its group's label, or the list's scroller
+/// around them: the first two note their boxes as they are laid out, and the
+/// scroller moves to those boxes before it places its content, so the frame
+/// that opens a list is already right.
 struct ListScrollPart {
     child: AnyElement,
     scroll: ListScroll,
-    is_row: bool,
+    /// Where the part notes its box; the scroller has none.
+    noted_in: Option<LayoutSlot>,
 }
 
 impl Element for ListScrollPart {
@@ -649,12 +675,13 @@ impl Element for ListScrollPart {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        if !self.is_row {
+        if self.noted_in.is_none() {
             self.scroll.active.set(None);
+            self.scroll.label.set(None);
         }
         let layout = self.child.request_layout(window, cx);
-        if self.is_row {
-            self.scroll.active.set(Some(layout));
+        if let Some(slot) = &self.noted_in {
+            slot.set(Some(layout));
         }
         (layout, ())
     }
@@ -668,15 +695,17 @@ impl Element for ListScrollPart {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        if !self.is_row
+        if self.noted_in.is_none()
             && let Some(to) = self.scroll.pending.take()
             && let Some(row) = self.scroll.active.get()
         {
             let row = window.layout_bounds(row);
+            let label = self.scroll.label.get();
+            let label = label.map(|label| window.layout_bounds(label));
             let theme = cx.fluent();
             let ring = crate::focus::snapped_stroke(window, theme.stroke.thick);
             let padding = window.pixel_snap(theme.spacing.horizontal.xs);
-            self.scroll.reveal(bounds, row, ring, padding, to);
+            self.scroll.reveal(bounds, row, label, ring, padding, to);
         }
         self.child.prepaint(window, cx);
     }
@@ -866,7 +895,14 @@ impl List {
                                 .presentational(true)
                                 .with_role(TextRole::Caption1Strong)
                                 .with_color(c.neutral_foreground_3),
-                        );
+                        )
+                        .into_any_element();
+                    let first = group.options.first().map(|option| &option.value);
+                    let label = if first.is_some() && first == self.active.as_ref() {
+                        self.scroll.active_label(label)
+                    } else {
+                        label
+                    };
                     let options = group.options.iter().map(|option| {
                         position += 1;
                         self.option(option, position, count, theme, window, cx)

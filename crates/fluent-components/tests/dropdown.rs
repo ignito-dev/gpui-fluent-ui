@@ -16,7 +16,7 @@ use std::{
 
 use common::{
     SMALL_WINDOW, announced, announced_node, assert_list_at_end, assert_list_at_start,
-    assert_option_ring_is_whole, mount, on,
+    assert_option_ring_is_whole, bounds_of, mount, on,
 };
 use fluent_components::dropdown::part;
 use fluent_components::menu::part as menu_part;
@@ -303,6 +303,12 @@ fn a_scrolled_list_of_groups_shows_each_option_and_the_first_label(cx: &mut Test
         for at in (0..35).rev() {
             press(window, "up", cx);
             ring(window, at, cx);
+            // The first option of a group comes with the group's label.
+            if at % 12 == 0 {
+                let group = bounds_of(window, format!("group-{}", at / 12));
+                let list = bounds_of(window, part::LISTBOX);
+                assert!(group.top() >= list.top(), "o{at}: {group:?} in {list:?}");
+            }
         }
         assert_list_at_start(window, part::LISTBOX, "group-0", "back at the first", cx);
         press(window, "end", cx);
@@ -311,6 +317,46 @@ fn a_scrolled_list_of_groups_shows_each_option_and_the_first_label(cx: &mut Test
         press(window, "home", cx);
         assert_list_at_start(window, part::LISTBOX, "group-0", "Home", cx);
         ring(window, 0, cx);
+    });
+}
+
+#[gpui_kit::test]
+fn a_group_label_does_not_push_its_first_option_out_of_a_low_list(cx: &mut TestAppContext) {
+    // Room for an option with its ring, and not for a label as well.
+    let mounted = mount(cx, gpui_kit::size(px(320.), px(70.)), {
+        let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+        move |window, cx| {
+            let state = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let dropdown = (0..3).fold(Dropdown::new(ID, &state), |dropdown, group| {
+                dropdown.group(
+                    ListboxGroup::new(format!("Group {group}")).options((0..2).map(|at| {
+                        let at = group * 2 + at;
+                        ListboxOption::new(format!("o{at}"), format!("Option {at}"))
+                    })),
+                )
+            });
+            vec![dropdown.accessibility_label("Option").into_any_element()]
+        }
+    });
+    on(cx, mounted, |window, cx| {
+        window.render_frame(cx);
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        let first = bounds_of(window, "group-0").top();
+        let option = bounds_of(window, "o0").bottom();
+        let room = bounds_of(window, part::LISTBOX).size.height;
+        assert!(
+            option - first > room,
+            "the label and the option must not fit"
+        );
+        press(window, "end", cx);
+        for at in (0..5).rev() {
+            press(window, "up", cx);
+            assert_option_ring_is_whole(window, part::LISTBOX, &format!("o{at}"), "", cx);
+        }
     });
 }
 

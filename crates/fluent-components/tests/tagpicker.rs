@@ -17,7 +17,7 @@ use std::{
 
 use common::{
     SMALL_WINDOW, announced, assert_list_at_end, assert_list_at_start, assert_option_ring_is_whole,
-    mount, on,
+    bounds_of, mount, on,
 };
 use fluent_assets::IconName;
 use fluent_components::menu::part as menu_part;
@@ -485,6 +485,31 @@ fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut Tes
             }
         });
     }
+}
+
+#[gpui_kit::test]
+fn moving_up_to_a_groups_first_option_shows_the_groups_label(cx: &mut TestAppContext) {
+    // After the group of four, "Team".
+    let mounted = mount_picker(cx, &[], |picker| {
+        picker.group(TagPickerOptionGroup::new("Guests").options(
+            (0..30).map(|at| TagPickerOption::new(format!("g{at}"), format!("Guest {at}"))),
+        ))
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        while active(&mounted, cx).as_deref() != Some("g29") {
+            press(window, "down", cx);
+        }
+        while active(&mounted, cx).as_deref() != Some("g0") {
+            press(window, "up", cx);
+        }
+        let group = bounds_of(window, format!("{}-1", part::OPTION_GROUP));
+        let list = bounds_of(window, part::LISTBOX);
+        assert!(group.top() >= list.top(), "{group:?} in {list:?}");
+        assert_option_ring_is_whole(window, part::LISTBOX, "g0", "", cx);
+    });
 }
 
 #[gpui_kit::test]

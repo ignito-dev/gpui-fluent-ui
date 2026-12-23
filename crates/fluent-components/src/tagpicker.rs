@@ -1852,7 +1852,14 @@ impl List {
                                 .presentational(true)
                                 .with_role(TextRole::Caption1Strong)
                                 .with_color(c.neutral_foreground_3),
-                        );
+                        )
+                        .into_any_element();
+                    let first = group.options.first().map(|option| &option.value);
+                    let label = if first.is_some() && first == self.active.as_ref() {
+                        self.scroll.active_label(label)
+                    } else {
+                        label
+                    };
                     let options: Vec<AnyElement> = group
                         .options
                         .iter()

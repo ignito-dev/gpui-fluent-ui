@@ -1393,16 +1393,24 @@ struct MenuScroll {
 
 /// A group can be taller than the viewport, and a split row holds two
 /// keyboard stops. Reveal the item itself, measured inside the scroller.
-fn reveal_item(scroll: &ScrollHandle, row: Bounds<Pixels>, window: &Window) {
+/// The `first` item a key reaches brings the start of the list with it, and
+/// so a header before it, where both fit. The pointer does not: a list that
+/// moved would put another row under it.
+fn reveal_item(scroll: &ScrollHandle, row: Bounds<Pixels>, first: bool, window: &Window) {
     let viewport = scroll.bounds();
-    let delta = if row.top() < viewport.top() || row.size.height > viewport.size.height {
+    let offset = scroll.offset();
+    let delta = if first
+        && window.last_input_was_keyboard()
+        && row.bottom() - offset.y <= viewport.bottom()
+    {
+        -offset.y
+    } else if row.top() < viewport.top() || row.size.height > viewport.size.height {
         viewport.top() - row.top()
     } else if row.bottom() > viewport.bottom() {
         viewport.bottom() - row.bottom()
     } else {
         return;
     };
-    let offset = scroll.offset();
     let y = (offset.y + delta).clamp(-scroll.max_offset().y, Pixels::ZERO);
     if y != offset.y {
         scroll.set_offset(point(offset.x, y));
@@ -5241,16 +5249,18 @@ fn draw_item_row(
     }
     let host = host.expect("a Menu row has a host");
     let in_place = host.inline && level == 0;
-    let (level_focus, active, scroll, manual, items) = {
+    let (level_focus, active, first, scroll, manual, items) = {
         let state = host.state.read(cx);
         let lvl = state.levels.get(level);
         let level_focus = lvl.map(|lvl| lvl.focus.clone());
         let active = lvl.is_some_and(|lvl| lvl.active.as_ref() == Some(&id));
+        let first = lvl.is_some_and(|lvl| lvl.items.first() == Some(&id));
         let scroll = state.scrolls.get(level).filter(|_| !in_place);
         let manual = scroll.is_some_and(|scroll| scroll.manual);
         (
             level_focus,
             active,
+            first,
             scroll.map(|scroll| scroll.handle.clone()),
             manual,
             state.items.clone(),
@@ -5387,7 +5397,7 @@ fn draw_item_row(
                     window.request_animation_frame();
                 }
                 if let Some(scroll) = reveal {
-                    reveal_item(&scroll, bounds, window);
+                    reveal_item(&scroll, bounds, first, window);
                 }
             }
         })
