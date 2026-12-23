@@ -54,7 +54,7 @@ impl AutoSuggestBoxState {
                 InputEvent::Change => {
                     this.close();
                     this.requesting = committed(&input, cx);
-                    this.navigation.scroll.set_offset(Default::default());
+                    this.navigation.scroll.reset();
                 }
                 InputEvent::Blur => this.close(),
                 _ => return,
@@ -214,7 +214,7 @@ impl AutoSuggestBox {
         self
     }
 
-    /// Marks the query as failing validation.
+    /// Marks the query as failing validation: see [`Input::invalid`](crate::Input::invalid).
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

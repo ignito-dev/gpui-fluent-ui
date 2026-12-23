@@ -708,3 +708,65 @@ pub fn assert_single_status(
     }
     id.clone()
 }
+
+/// Checks that the option `value` of the open list `listbox` has its keyboard
+/// ring, and that the list, which clips what it scrolls, cuts none of it.
+#[track_caller]
+pub fn assert_option_ring_is_whole(
+    window: &Window,
+    listbox: &'static str,
+    value: &str,
+    context: &str,
+    cx: &App,
+) {
+    let (width, color) = {
+        let theme = cx.fluent();
+        (theme.stroke.thick, theme.colors.stroke_focus_2)
+    };
+    let list = bounds_of(window, listbox);
+    let ring = bounds_of(window, value.to_owned()).dilate(width);
+    assert!(
+        painted_boxes(window)
+            .iter()
+            .any(|painted| painted.border_color == color && painted.bounds == ring),
+        "{context}: {value} has no ring"
+    );
+    assert!(
+        ring.top() >= list.top() && ring.bottom() <= list.bottom(),
+        "{context}: the list {list:?} cuts the ring {ring:?} of {value}"
+    );
+}
+
+/// Checks that the open list `listbox` is scrolled to its start, with its
+/// padding above `first`.
+#[track_caller]
+pub fn assert_list_at_start(
+    window: &Window,
+    listbox: &'static str,
+    first: impl Into<ElementId>,
+    context: &str,
+    cx: &App,
+) {
+    assert_eq!(
+        bounds_of(window, first).top() - bounds_of(window, listbox).top(),
+        cx.fluent().spacing.horizontal.xs,
+        "{context}: the padding above the first entry"
+    );
+}
+
+/// Checks that the open list `listbox` is scrolled to its end, with its
+/// padding below `last`.
+#[track_caller]
+pub fn assert_list_at_end(
+    window: &Window,
+    listbox: &'static str,
+    last: impl Into<ElementId>,
+    context: &str,
+    cx: &App,
+) {
+    assert_eq!(
+        bounds_of(window, listbox).bottom() - bounds_of(window, last).bottom(),
+        cx.fluent().spacing.horizontal.xs,
+        "{context}: the padding below the last entry"
+    );
+}

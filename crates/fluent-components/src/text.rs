@@ -496,7 +496,9 @@ impl Text {
     ///
     /// Turned off, the text stays on one line and is cut at the edge of its
     /// box, as Fluent UI React's `wrap={false}` is. `truncate()` does the
-    /// same and ends the line with an ellipsis.
+    /// same and ends the line with an ellipsis. Prefer it under a
+    /// right-to-left layout direction: left-to-right text aligned to the right
+    /// is cut at its beginning without it.
     pub fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
         self

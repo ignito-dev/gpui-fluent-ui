@@ -236,7 +236,7 @@ impl TimePicker {
         self
     }
 
-    /// Draw the validation error stroke.
+    /// Draw the validation error stroke: see [`Input::invalid`](crate::Input::invalid).
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

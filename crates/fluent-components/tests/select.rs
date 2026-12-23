@@ -14,18 +14,22 @@ use std::{
     rc::Rc,
 };
 
-use common::{SMALL_WINDOW, mount, on};
+use common::{
+    SMALL_WINDOW, assert_list_at_end, assert_list_at_start, assert_option_ring_is_whole, bounds_of,
+    mount, on,
+};
 use fluent_components::select::part;
 use fluent_components::{
     DropdownState, Field, FieldValidationState, FluentSize, InputAppearance, ListboxGroup,
     ListboxOption, Select, Sizable as _,
 };
+use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestAppContext, Window, div, px,
+    IntoElement as _, ParentElement as _, Role, ScrollDelta, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestAppContext, Window, div, point, px,
 };
 
 /// The select's id: its bordered control, Base's `Select`, is observed
@@ -277,6 +281,213 @@ fn typing_opens_the_list_on_the_option_it_starts(cx: &mut TestAppContext) {
         assert!(is_open(&mounted, cx));
         assert_eq!(active(&mounted, cx).as_deref(), Some("blue"));
     });
+}
+
+/// How many shades `mount_scrolling` puts between "Red" and "Zinc".
+const SHADES: usize = 30;
+
+/// A select with more options than the window has room for, "Zinc" the last.
+fn mount_scrolling(cx: &mut TestAppContext, chosen: &str, size: FluentSize) -> Mounted {
+    mount_select(cx, Some(chosen), move |select| {
+        select
+            .with_size(size)
+            .options(
+                (0..SHADES).map(|at| ListboxOption::new(format!("s{at}"), format!("Shade {at}"))),
+            )
+            .option(ListboxOption::new("zinc", "Zinc"))
+    })
+}
+
+#[gpui_kit::test]
+fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut TestAppContext) {
+    for size in [FluentSize::Small, FluentSize::Medium] {
+        for scale in [1., 2.] {
+            let context = &format!("{size:?} at {scale}x text");
+            // Opening on the last option.
+            let mounted = mount_scrolling(cx, "zinc", size);
+            cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(scale), cx));
+            on(cx, mounted.window, |window, cx| {
+                window.render_frame(cx);
+                press(window, "tab", cx);
+                press(window, "down", cx);
+                assert_eq!(active(&mounted, cx).as_deref(), Some("zinc"));
+                let at_end = |window: &Window, cx: &App| {
+                    assert_list_at_end(window, part::LISTBOX, "zinc", context, cx);
+                    assert_option_ring_is_whole(window, part::LISTBOX, "zinc", context, cx);
+                };
+                let at_start = |window: &Window, cx: &App| {
+                    assert_list_at_start(window, part::LISTBOX, "red", context, cx);
+                    assert_option_ring_is_whole(window, part::LISTBOX, "red", context, cx);
+                };
+                // The first frame of the open list, and the ones after it.
+                at_end(window, cx);
+                window.render_frame(cx);
+                at_end(window, cx);
+
+                press(window, "home", cx);
+                at_start(window, cx);
+                press(window, "end", cx);
+                at_end(window, cx);
+
+                // Every option on the way, in both directions.
+                for (key, last) in [("up", "red"), ("down", "zinc")] {
+                    while active(&mounted, cx).as_deref() != Some(last) {
+                        press(window, key, cx);
+                        let on = active(&mounted, cx).expect("an option is active");
+                        assert_option_ring_is_whole(window, part::LISTBOX, &on, context, cx);
+                    }
+                    if last == "red" {
+                        at_start(window, cx);
+                    } else {
+                        at_end(window, cx);
+                    }
+                }
+                // Down stops at the last option and stays there.
+                press(window, "down", cx);
+                at_end(window, cx);
+
+                // Typing goes past the last option to the first, and back.
+                press(window, "r", cx);
+                assert_eq!(active(&mounted, cx).as_deref(), Some("red"));
+                at_start(window, cx);
+            });
+            // Long enough for the letters typed so far to be forgotten.
+            on(cx, mounted.window, |window, cx| press(window, "escape", cx));
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            on(cx, mounted.window, |window, cx| {
+                press(window, "z", cx);
+                assert_eq!(active(&mounted, cx).as_deref(), Some("zinc"));
+                assert_list_at_end(window, part::LISTBOX, "zinc", context, cx);
+                assert_option_ring_is_whole(window, part::LISTBOX, "zinc", context, cx);
+            });
+            cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.), cx));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_list_opens_on_an_option_in_the_middle_with_its_ring_whole(cx: &mut TestAppContext) {
+    let mounted = mount_scrolling(cx, "s20", FluentSize::Medium);
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "s20", "opened", cx);
+        let placed = bounds_of(window, "s20");
+        window.render_frame(cx);
+        assert_eq!(
+            bounds_of(window, "s20"),
+            placed,
+            "the list does not move again"
+        );
+
+        // The wheel moves the list away from the active option, and it stays.
+        window.scroll(
+            part::LISTBOX,
+            ScrollDelta::Pixels(point(px(0.), px(60.))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "s20").top(), placed.top() + px(60.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_list_that_fits_does_not_scroll(cx: &mut TestAppContext) {
+    let mounted = mount_select(cx, Some("blue"), |select| select);
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        for key in ["down", "home", "end", "up"] {
+            press(window, key, cx);
+            assert_list_at_start(window, part::LISTBOX, "red", key, cx);
+            assert_list_at_end(window, part::LISTBOX, "violet", key, cx);
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn a_last_option_taller_than_the_popup_aligns_its_top_and_ring(cx: &mut TestAppContext) {
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, gpui_kit::size(px(320.), px(140.)), move |window, cx| {
+        let entity = state
+            .borrow_mut()
+            .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+            .clone();
+        vec![
+            Select::new(ID, &entity)
+                .w(px(250.))
+                .accessibility_label("Choice")
+                .option(ListboxOption::new("first", "First option"))
+                .option(ListboxOption::new(
+                    "tall",
+                    "A long last option whose wrapped lines are taller than the open popup at double text size",
+                ))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        press(window, "end", cx);
+        let list = bounds_of(window, part::LISTBOX);
+        let tall = bounds_of(window, "tall");
+        let ring = cx.fluent().stroke.thick;
+        assert!(
+            tall.size.height > list.size.height,
+            "the last option must exceed the popup height: {tall:?} vs {list:?}"
+        );
+        assert_eq!(
+            tall.top() - ring,
+            list.top(),
+            "a tall last option keeps its top and ring inside the popup"
+        );
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.), cx));
+}
+
+#[gpui_kit::test]
+fn disabled_ends_and_rtl_keep_padding_and_ring_whole(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        fluent_components::init(cx);
+        gpui_kit::base::LayoutDirection::Rtl.set_global(cx);
+    });
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, move |window, cx| {
+        let entity = state
+            .borrow_mut()
+            .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+            .clone();
+        vec![
+            Select::new(ID, &entity)
+                .accessibility_label("Option")
+                .option(ListboxOption::new("first", "First").disabled(true))
+                .options(
+                    (0..30).map(|at| ListboxOption::new(format!("o{at}"), format!("Opt {at}"))),
+                )
+                .option(ListboxOption::new("last", "Last").disabled(true))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        // Select skips the disabled first option for its value, so Up reaches it.
+        press(window, "up", cx);
+        assert_list_at_start(window, part::LISTBOX, "first", "rtl disabled start", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "first", "rtl disabled start", cx);
+        press(window, "end", cx);
+        assert_list_at_end(window, part::LISTBOX, "last", "rtl disabled end", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "last", "rtl disabled end", cx);
+        press(window, "home", cx);
+        assert_list_at_start(window, part::LISTBOX, "first", "rtl disabled home", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "first", "rtl disabled home", cx);
+    });
+    cx.update(|cx| gpui_kit::base::LayoutDirection::Ltr.set_global(cx));
 }
 
 #[gpui_kit::test]

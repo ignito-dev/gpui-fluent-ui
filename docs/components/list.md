@@ -296,6 +296,10 @@ selection check box at the right edge with right-aligned text), and Left and
 Right swap roles when entering or leaving a composite row. A virtualized
 list places its scrollbar on the left edge.
 
+What `content` draws takes the right alignment over. Left-to-right text that
+is cut there, such as a file name, then shows only its end. Give text that may
+not fit `.truncate()`, which keeps its beginning and ends it with an ellipsis.
+
 A letter finds a row by its label, also where `content` draws something
 else in the row. When the keyboard moves focus from outside a virtualized
 list directly to the list itself, it scrolls to show the cursor row.

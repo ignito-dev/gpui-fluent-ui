@@ -482,6 +482,12 @@ impl Input {
     /// back to the focus treatment: the user is now fixing the value, and the
     /// message beside the field still says what is wrong. That message belongs
     /// to the surrounding field, not to the input.
+    ///
+    /// In High Contrast the red is the colour of the ordinary strokes, so the
+    /// field alone does not look invalid there. Show the message with
+    /// [`Field::with_validation`](crate::Field::with_validation) and
+    /// [`FieldValidationState::Error`](crate::FieldValidationState::Error),
+    /// whose icon shows in every theme.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self

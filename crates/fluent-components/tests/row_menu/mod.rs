@@ -22,10 +22,10 @@ impl RowMenu {
         let Some(value) = value else {
             return MenuList::new();
         };
-        MenuList::new().entry(MenuItem::new(
-            SharedString::from(format!("item-{value}")),
-            value,
-        ))
+        let key = value.chars().next().expect("a row has a value");
+        MenuList::new().entry(
+            MenuItem::new(SharedString::from(format!("item-{value}")), value).access_key(key),
+        )
     }
 
     /// The menu of a list row.
@@ -87,6 +87,8 @@ impl RowMenu {
                 "{row}: {built:?}"
             );
             window.find(SharedString::from(format!("item-{value}")));
+            // The pointer opened it, so its access key is not underlined.
+            assert!(window.painted_underlines().is_empty());
         }
     }
 
@@ -132,5 +134,8 @@ impl RowMenu {
         let surface = window.find(part::SURFACE).bounds();
         assert_eq!(surface.origin, row.bottom_left());
         window.find("item-first");
+        // The keyboard opened it, so its access key is, but for macOS.
+        let shown = usize::from(!cx.platform_info().is_mac());
+        assert_eq!(window.painted_underlines().len(), shown);
     }
 }

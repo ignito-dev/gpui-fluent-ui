@@ -31,14 +31,14 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Element, ElementId, Entity, FocusHandle,
     Focusable, FontFeatures, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _,
     IntoElement, KeyBinding, LayoutId, MouseButton, ParentElement as _, Pixels, RenderOnce, Role,
-    ScrollHandle, ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, Window, accesskit, div, point,
-    prelude::FluentBuilder as _, px, size, svg,
+    ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled,
+    Subscription, Window, accesskit, div, point, prelude::FluentBuilder as _, px, size, svg,
 };
 
 use crate::dropdown::{
-    FIELD_MIN_WIDTH, FieldLook, FieldMetrics, LISTBOX_MIN_WIDTH, List, ListboxOption, Navigation,
-    OptionDescriptor, PickHandler, hang_below, in_foreground, measure, option_status_id,
+    FIELD_MIN_WIDTH, FieldLook, FieldMetrics, LISTBOX_MIN_WIDTH, List, ListScroll, ListboxOption,
+    Navigation, OptionDescriptor, PickHandler, hang_below, in_foreground, measure,
+    option_status_id,
 };
 use crate::input::InputAppearance;
 use crate::list::RowHost;
@@ -882,7 +882,7 @@ impl RenderOnce for FontPicker {
                 active: active.clone(),
                 keyboard,
                 label: None,
-                scroll: ScrollHandle::new(),
+                scroll: ListScroll::default(),
                 width: trigger.size.width,
                 trigger_hitbox,
                 is_open: Rc::new({

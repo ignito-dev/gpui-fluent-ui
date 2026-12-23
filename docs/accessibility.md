@@ -611,6 +611,15 @@ matching interactive state token on hover, press and selection:
 | `neutral_foreground_3` (`#ffffff`) | `#1aebff` | `neutral_foreground_3_{hover,pressed,selected}` or `neutral_foreground_3_brand_{hover,pressed,selected}` | `#000000` |
 | `neutral_foreground_5` (`#ffffff`) | `#1aebff` | `neutral_foreground_5_{hover,pressed,selected}` | `#000000` |
 
+### Invalid fields
+
+A field marked `invalid(true)` has red strokes until it takes focus, as in
+Fluent. In High Contrast that red, `palette_red_border_2`, is the colour of the
+ordinary strokes, so an invalid field at rest looks like a valid one. Put the
+control in a `Field` with
+`with_validation(FieldValidationState::Error, message)`. Its icon and message
+show in every theme, also while the control has focus.
+
 ### Common traps
 
 - **A shared suffix does not make a pair.** `status_danger_foreground_inverted`,

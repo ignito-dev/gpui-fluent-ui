@@ -36,11 +36,11 @@ use gpui_kit::{
     Entity, EntityId, FocusHandle, FontWeight, Global, GlobalElementId, HighlightStyle, Hitbox,
     HitboxBehavior, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, KeyBinding,
     KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId,
-    LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent, TouchPhase, WeakEntity,
-    WeakFocusHandle, Window, WindowId, accesskit, actions, canvas, deferred, div, point,
-    prelude::FluentBuilder as _, px, transparent_black,
+    LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem, ParentElement as _,
+    Pixels, Point, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent,
+    TouchPhase, WeakEntity, WeakFocusHandle, Window, WindowId, accesskit, actions, canvas,
+    deferred, div, point, prelude::FluentBuilder as _, px, transparent_black,
 };
 
 use crate::chrome::is_window_chrome;
@@ -409,9 +409,16 @@ impl MenuItem {
 
     /// The item's access key: with its menu open, pressing the key activates
     /// the item, as Enter would; where several items of one list share it,
-    /// the key moves focus between them instead. A menu opened from a
-    /// `MenuBar` by the keyboard underlines the first
-    /// character of the item's text that is the key, whatever its case.
+    /// the key moves focus between them instead.
+    ///
+    /// A menu that the keyboard opened underlines the keys, its submenus'
+    /// too, and one that the pointer opened does not. On macOS only a
+    /// `MenuBar`'s menus do. In the item's text the key is underlined where
+    /// it stands alone in brackets, as in "開く(O)...", or else at the first
+    /// one: a capital key looks for that capital first, so `A` is the second
+    /// word of "Replace All".
+    /// [`change_always_show_access_keys`](crate::change_always_show_access_keys)
+    /// underlines them in every menu, except on macOS.
     ///
     /// Choose one character of the text, unique within its list: the
     /// character after the `&` in a Windows label (`E&xit` is `x`). An item
@@ -1058,7 +1065,7 @@ pub struct Menu {
     open: Option<bool>,
     default_open: bool,
     on_open_change: Option<OpenChange>,
-    show_access_keys: bool,
+    show_access_keys: Option<bool>,
     open_above: bool,
     sideways: Option<Sideways>,
     before_command: Option<BeforeCommand>,
@@ -1078,7 +1085,7 @@ impl Menu {
             open: None,
             default_open: false,
             on_open_change: None,
-            show_access_keys: false,
+            show_access_keys: None,
             open_above: false,
             sideways: None,
             before_command: None,
@@ -1215,10 +1222,11 @@ impl Menu {
         self.size
     }
 
-    /// Underlines each item's access key, as a menu opened from a menu bar
-    /// by the keyboard does.
+    /// Sets whether each item's access key is underlined, for a menu bar,
+    /// which knows whether the keyboard is in it. Any other menu underlines
+    /// them when the keyboard opened it.
     pub(crate) fn show_access_keys(mut self, show: bool) -> Self {
-        self.show_access_keys = show;
+        self.show_access_keys = Some(show);
         self
     }
 
@@ -1272,6 +1280,9 @@ pub(crate) struct MenuState {
     open: bool,
     /// Whether the last frame drew it open.
     was_open: bool,
+    /// Whether the keyboard opened it, where such a menu shows its access
+    /// keys: not on macOS.
+    opened_by_keyboard: bool,
     /// Monotonic counter incremented on every open transition (and when a
     /// controlled menu re-paints open after refusing a close request).
     opening: u64,
@@ -1383,16 +1394,24 @@ struct MenuScroll {
 
 /// A group can be taller than the viewport, and a split row holds two
 /// keyboard stops. Reveal the item itself, measured inside the scroller.
-fn reveal_item(scroll: &ScrollHandle, row: Bounds<Pixels>, window: &Window) {
+/// The `first` item a key reaches brings the start of the list with it, and
+/// so a header before it, where both fit. The pointer does not: a list that
+/// moved would put another row under it.
+fn reveal_item(scroll: &ScrollHandle, row: Bounds<Pixels>, first: bool, window: &Window) {
     let viewport = scroll.bounds();
-    let delta = if row.top() < viewport.top() || row.size.height > viewport.size.height {
+    let offset = scroll.offset();
+    let delta = if first
+        && window.last_input_was_keyboard()
+        && row.bottom() - offset.y <= viewport.bottom()
+    {
+        -offset.y
+    } else if row.top() < viewport.top() || row.size.height > viewport.size.height {
         viewport.top() - row.top()
     } else if row.bottom() > viewport.bottom() {
         viewport.bottom() - row.bottom()
     } else {
         return;
     };
-    let offset = scroll.offset();
     let y = (offset.y + delta).clamp(-scroll.max_offset().y, Pixels::ZERO);
     if y != offset.y {
         scroll.set_offset(point(offset.x, y));
@@ -1405,6 +1424,7 @@ impl MenuState {
         Self {
             open,
             was_open: false,
+            opened_by_keyboard: false,
             opening: 0,
             dismissed_opening: None,
             owner_view: None,
@@ -2353,15 +2373,14 @@ fn access_key(
     }
 }
 
-/// `label` as an item's text, with the first character that is `key`,
-/// whatever its case, underlined by `thickness` in the text's colour: an
-/// access key while it is shown.
+/// `label` as an item's text, with its access key `key` underlined by
+/// `thickness` in the text's colour, while access keys are shown.
 pub(crate) fn access_key_label(
     label: SharedString,
     key: Option<char>,
     thickness: Pixels,
 ) -> AnyElement {
-    match key.and_then(|key| crate::access_key::first(&label, key)) {
+    match key.and_then(|key| crate::access_key::position(&label, key)) {
         Some(at) => crate::access_key::underlined(label, at, thickness).into_any_element(),
         None => label.into_any_element(),
     }
@@ -5216,29 +5235,41 @@ fn draw_item_row(
         let row = row
             .role(Role::ListBoxOption)
             .aria_selected(option.active)
-            .when(option.active && !disabled, |this| {
-                this.aria_active_descendant()
-            })
+            .when(option.active, |this| this.aria_active_descendant())
             .aria_position_in_set(option.position)
             .aria_size_of_set(option.count)
             .when_some(on_click.filter(|_| interactive), |this, click| {
                 this.on_click(move |event, window, cx| click(event, window, cx))
+            })
+            // A disabled option keeps its resting fill, as its text cannot be
+            // read on the highlight in high contrast. The ring a Dropdown's
+            // option has marks it, inside the row because the list clips.
+            .when(option.active && disabled, |this| {
+                let theme = cx.fluent();
+                this.child(crate::focus::inset_outline(
+                    window,
+                    theme.stroke.thick,
+                    theme.colors.stroke_focus_2,
+                    look.radius,
+                ))
             })
             .a11y_disabled(disabled);
         return hover.track(row).into_any_element();
     }
     let host = host.expect("a Menu row has a host");
     let in_place = host.inline && level == 0;
-    let (level_focus, active, scroll, manual, items) = {
+    let (level_focus, active, first, scroll, manual, items) = {
         let state = host.state.read(cx);
         let lvl = state.levels.get(level);
         let level_focus = lvl.map(|lvl| lvl.focus.clone());
         let active = lvl.is_some_and(|lvl| lvl.active.as_ref() == Some(&id));
+        let first = lvl.is_some_and(|lvl| lvl.items.first() == Some(&id));
         let scroll = state.scrolls.get(level).filter(|_| !in_place);
         let manual = scroll.is_some_and(|scroll| scroll.manual);
         (
             level_focus,
             active,
+            first,
             scroll.map(|scroll| scroll.handle.clone()),
             manual,
             state.items.clone(),
@@ -5375,7 +5406,7 @@ fn draw_item_row(
                     window.request_animation_frame();
                 }
                 if let Some(scroll) = reveal {
-                    reveal_item(&scroll, bounds, window);
+                    reveal_item(&scroll, bounds, first, window);
                 }
             }
         })
@@ -5574,7 +5605,7 @@ impl RenderOnce for Menu {
         let had_focus = window.focused(cx);
         let starting_path = self.list.starting_path();
         let (opened, closed, rearmed, skip_entrance, dismiss_for_block, opening) =
-            state.update(cx, |state, _| {
+            state.update(cx, |state, cx| {
                 state.owner_view = Some(owner_view);
                 state.owner_layer = owner_layer;
                 let opened = open && !state.was_open;
@@ -5602,6 +5633,8 @@ impl RenderOnce for Menu {
                 state.surfaces.borrow_mut().clear();
                 state.activators.clear();
                 if opened {
+                    state.opened_by_keyboard = window.last_input_was_keyboard()
+                        && cx.platform_info().os != OperatingSystem::Mac;
                     if state.pending_entry.is_none() {
                         state.opening = state.opening.wrapping_add(1);
                     }
@@ -5679,7 +5712,9 @@ impl RenderOnce for Menu {
             inline: false,
             opening,
             tab: (0, false),
-            show_access_keys: self.show_access_keys,
+            show_access_keys: self
+                .show_access_keys
+                .unwrap_or_else(|| state.read(cx).opened_by_keyboard),
             open_above: self.open_above,
             sideways: self.sideways,
             before_command: self.before_command,

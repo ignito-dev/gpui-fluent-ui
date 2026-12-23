@@ -99,8 +99,8 @@ impl MenuBarMenu {
 
     /// The menu's access key: Alt and the key open the menu from anywhere in
     /// the window, and the key alone does while the keyboard is in the bar.
-    /// Its first occurrence in the name, whatever its case, is underlined
-    /// while the keyboard is in the bar.
+    /// It is underlined in the name while the keyboard is in the bar, where
+    /// [`MenuItem::access_key`] underlines an item's.
     ///
     /// Choose one character of the name, unique in the bar and following
     /// well-known use: `f` for File, `e` for Edit, `v` for View.

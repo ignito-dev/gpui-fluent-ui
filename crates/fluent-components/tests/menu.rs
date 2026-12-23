@@ -531,6 +531,77 @@ mod scrolling {
     }
 
     #[gpui_kit::test]
+    fn home_shows_the_header_before_the_first_item(cx: &mut TestAppContext) {
+        for in_group in [false, true] {
+            let (window, _) = mount_menu(
+                cx,
+                move |log| {
+                    let header = || MenuGroupHeader::new("Heading").with_id("heading");
+                    let first = || MenuItem::new("first", "First");
+                    let list = MenuList::new();
+                    let list = if in_group {
+                        list.entry(MenuGroup::new("group").entry(header()).entry(first()))
+                    } else {
+                        list.entry(header()).entry(first())
+                    };
+                    list.entries(commands("root"))
+                        .entry(item(log, "last", "Last"))
+                },
+                unchanged,
+            );
+            on(cx, window, |window, cx| {
+                open_by_keyboard(window, cx);
+                visible(window, part::SURFACE, "heading");
+                let start = bounds_of(window, "first");
+                key(window, "end", "last", cx);
+                visible(window, part::SURFACE, "last");
+                assert!(bounds_of(window, "first").top() < start.top());
+                key(window, "home", "first", cx);
+                window.render_frame(cx);
+                visible(window, part::SURFACE, "heading");
+                assert_eq!(bounds_of(window, "first"), start);
+                // Down past the end comes round to the first item again.
+                key(window, "up", "last", cx);
+                key(window, "down", "first", cx);
+                window.render_frame(cx);
+                visible(window, part::SURFACE, "heading");
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_pointer_on_the_first_item_does_not_scroll_to_its_header(cx: &mut TestAppContext) {
+        let (window, _) = mount_menu(
+            cx,
+            |_| {
+                MenuList::new()
+                    .entry(MenuGroupHeader::new("Heading").with_id("heading"))
+                    .entry(MenuItem::new("first", "First"))
+                    .entries(commands("root"))
+            },
+            unchanged,
+        );
+        on(cx, window, |window, cx| {
+            open_by_keyboard(window, cx);
+            // Far enough down that the header is cut and the first item is not.
+            let mut before = bounds_of(window, "first");
+            let top = bounds_of(window, part::SURFACE).top();
+            while bounds_of(window, "heading").top() > top {
+                window.press("down", cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                before = bounds_of(window, "first");
+            }
+            assert!(before.top() > top, "{before:?}");
+            window.hover("first", cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+            assert_menu_active(window, "first");
+            assert_eq!(bounds_of(window, "first"), before);
+        });
+    }
+
+    #[gpui_kit::test]
     fn mixed_rows_reveal_both_split_halves_and_the_access_key_opener(cx: &mut TestAppContext) {
         let (window, _) = mount_menu(
             cx,

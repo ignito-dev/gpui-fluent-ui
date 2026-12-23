@@ -15,7 +15,10 @@ use std::{
     rc::Rc,
 };
 
-use common::{SMALL_WINDOW, announced, mount, on};
+use common::{
+    SMALL_WINDOW, announced, assert_list_at_end, assert_list_at_start, assert_option_ring_is_whole,
+    bounds_of, mount, on,
+};
 use fluent_assets::IconName;
 use fluent_components::menu::part as menu_part;
 use fluent_components::tagpicker::part;
@@ -446,6 +449,92 @@ fn the_list_hangs_below_the_control_and_is_as_wide(cx: &mut TestAppContext) {
 }
 
 // -- The select-only button -------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut TestAppContext) {
+    for select_only in [false, true] {
+        let context = &format!("select only: {select_only}");
+        // After the group of four, "Team", with its label.
+        let mounted = mount_picker(cx, &[], move |picker| {
+            picker.select_only(select_only).options(
+                (0..30).map(|at| TagPickerOption::new(format!("p{at}"), format!("Person {at}"))),
+            )
+        });
+
+        on(cx, mounted.window, |window, cx| {
+            press(window, "tab", cx);
+            press(window, "down", cx);
+            assert_list_at_start(window, part::LISTBOX, part::OPTION_GROUP, context, cx);
+            for (key, last) in [("down", "p29"), ("up", "alex")] {
+                while active(&mounted, cx).as_deref() != Some(last) {
+                    press(window, key, cx);
+                    let on = active(&mounted, cx).expect("an option is active");
+                    assert_option_ring_is_whole(window, part::LISTBOX, &on, context, cx);
+                }
+                if last == "p29" {
+                    assert_list_at_end(window, part::LISTBOX, last, context, cx);
+                } else {
+                    assert_list_at_start(window, part::LISTBOX, part::OPTION_GROUP, context, cx);
+                }
+            }
+            if select_only {
+                press(window, "end", cx);
+                assert_list_at_end(window, part::LISTBOX, "p29", context, cx);
+                press(window, "home", cx);
+                assert_list_at_start(window, part::LISTBOX, part::OPTION_GROUP, context, cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn moving_up_to_a_groups_first_option_shows_the_groups_label(cx: &mut TestAppContext) {
+    // After the group of four, "Team".
+    let mounted = mount_picker(cx, &[], |picker| {
+        picker.group(TagPickerOptionGroup::new("Guests").options(
+            (0..30).map(|at| TagPickerOption::new(format!("g{at}"), format!("Guest {at}"))),
+        ))
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        while active(&mounted, cx).as_deref() != Some("g29") {
+            press(window, "down", cx);
+        }
+        while active(&mounted, cx).as_deref() != Some("g0") {
+            press(window, "up", cx);
+        }
+        let group = bounds_of(window, format!("{}-1", part::OPTION_GROUP));
+        let list = bounds_of(window, part::LISTBOX);
+        assert!(group.top() >= list.top(), "{group:?} in {list:?}");
+        assert_option_ring_is_whole(window, part::LISTBOX, "g0", "", cx);
+    });
+}
+
+#[gpui_kit::test]
+fn typing_after_scrolling_to_the_end_returns_to_the_first_match(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, &[], |picker| {
+        picker.options(
+            (0..30).map(|at| TagPickerOption::new(format!("p{at}"), format!("Person {at}"))),
+        )
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        while active(&mounted, cx).as_deref() != Some("p29") {
+            press(window, "down", cx);
+        }
+        assert_list_at_end(window, part::LISTBOX, "p29", "at the end", cx);
+    });
+    type_text(cx, &mounted, "person");
+    on(cx, mounted.window, |window, cx| {
+        assert_eq!(active(&mounted, cx).as_deref(), Some("p0"));
+        assert_list_at_start(window, part::LISTBOX, "p0", "filtered", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "p0", "filtered", cx);
+    });
+}
 
 #[gpui_kit::test]
 fn a_select_only_picker_is_a_button_that_opens_and_walks_the_list(cx: &mut TestAppContext) {

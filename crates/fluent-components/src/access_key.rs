@@ -36,18 +36,42 @@ pub(crate) fn is_key(key: char, typed: char) -> bool {
 }
 
 /// The first character of `label` that is `key` in any case.
-pub(crate) fn first(label: &str, key: char) -> Option<Range<usize>> {
+fn first(label: &str, key: char) -> Option<Range<usize>> {
     find(label, |c| is_key(key, c))
 }
 
-/// Where a control's `label` shows its access key: at the first character
-/// that is `key` exactly when `key` is a capital, so `A` is the second word
-/// of "Replace All", and otherwise at the [`first`] in any case.
-fn position(label: &str, key: char) -> Option<Range<usize>> {
-    key.is_uppercase()
-        .then(|| find(label, |c| c == key))
-        .flatten()
+/// Where a control's or menu item's `label` shows its access key: at a key
+/// [`in_brackets`], or at the first character that is `key`
+/// exactly when `key` is a capital, so `A` is the second word of
+/// "Replace All", and otherwise at the [`first`] in any case.
+pub(crate) fn position(label: &str, key: char) -> Option<Range<usize>> {
+    in_brackets(label, key)
+        .or_else(|| {
+            key.is_uppercase()
+                .then(|| find(label, |c| c == key))
+                .flatten()
+        })
         .or_else(|| first(label, key))
+}
+
+/// The last `key` that stands alone in brackets in `label`, as a label in a
+/// script without the letter shows it: "開く(O)...". The brackets and the
+/// letter may be full-width.
+fn in_brackets(label: &str, key: char) -> Option<Range<usize>> {
+    label
+        .rmatch_indices(['(', '（'])
+        .find_map(|(open, bracket)| {
+            let at = open + bracket.len();
+            let mut inside = label[at..].chars();
+            let c = inside.next()?;
+            let narrow = match c {
+                // Full-width forms are ASCII's, moved by a constant.
+                '！'..='～' => char::from_u32(c as u32 - 0xFEE0)?,
+                _ => c,
+            };
+            (is_key(key, narrow) && matches!(inside.next(), Some(')' | '）')))
+                .then(|| at..at + c.len_utf8())
+        })
 }
 
 fn find(label: &str, matches: impl Fn(char) -> bool) -> Option<Range<usize>> {
@@ -299,7 +323,7 @@ struct AlwaysShown(bool);
 impl Global for AlwaysShown {}
 
 /// Whether access keys are underlined all the time, rather than while Alt is
-/// held or the keyboard is in a menu bar. They are not until
+/// held, the keyboard is in a menu bar or a menu was opened by the keyboard. They are not until
 /// [`change_always_show_access_keys`] says so.
 pub fn always_show_access_keys(cx: &App) -> bool {
     cx.try_global::<AlwaysShown>()
@@ -922,5 +946,28 @@ mod tests {
         assert_eq!(shown("Größe", 'ß'), Some("ß"));
         assert_eq!(position("Open", 'x'), None);
         assert_eq!(position("", 'x'), None);
+    }
+
+    #[test]
+    fn a_key_alone_in_brackets_comes_first() {
+        // What comes before the underlined letter, and the letter.
+        let split = |label: &'static str, key| {
+            let at = position(label, key).expect("the key is in the label");
+            (&label[..at.start], &label[at])
+        };
+        assert_eq!(split("PDF(F)", 'F'), ("PDF(", "F"));
+        assert_eq!(split("PDF(F)", 'f'), ("PDF(", "F"));
+        assert_eq!(split("PDFファイル（F）", 'f'), ("PDFファイル（", "F"));
+        assert_eq!(split("PDFファイル（Ｆ）", 'F'), ("PDFファイル（", "Ｆ"));
+        // Wherever it stands, and the last of several.
+        assert_eq!(split("OCRで開く(O)...", 'O'), ("OCRで開く(", "O"));
+        assert_eq!(split("F (F) or (F), (A)", 'F'), ("F (F) or (", "F"));
+        // Not the key, not alone or not closed.
+        assert_eq!(split("Far (A)", 'f'), ("", "F"));
+        assert_eq!(split("Fit (PDF)", 'f'), ("", "F"));
+        assert_eq!(split("Fit (F", 'F'), ("", "F"));
+        assert_eq!(split("Fit F)", 'F'), ("", "F"));
+        assert_eq!(position("()", 'f'), None);
+        assert_eq!(position("(", 'f'), None);
     }
 }

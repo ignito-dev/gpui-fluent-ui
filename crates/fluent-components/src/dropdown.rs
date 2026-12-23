@@ -10,7 +10,7 @@
 //! The option list is shared with `Combobox`, which takes
 //! the `pub(crate)` items below.
 
-use std::rc::Rc;
+use std::{cell::Cell, panic::Location, rc::Rc};
 use web_time::{Duration, Instant};
 
 use fluent_assets::IconName;
@@ -21,10 +21,11 @@ use gpui_kit::base::{
     Positioner, Select, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, EntityId, FocusHandle,
-    Focusable, HitboxBehavior, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window, canvas, div,
+    AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, EntityId,
+    FocusHandle, Focusable, GlobalElementId, HitboxBehavior, InspectorElementId,
+    InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, LayoutId, MouseButton,
+    ParentElement as _, Pixels, Point, RenderOnce, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Window, canvas, div, point,
     prelude::FluentBuilder as _, px, svg,
 };
 
@@ -325,7 +326,7 @@ pub(crate) struct Navigation {
     /// Whether the active option was reached by the keyboard, which is when
     /// it draws its ring. A pointer that opens the list leaves it off.
     pub keyboard: bool,
-    pub scroll: ScrollHandle,
+    pub scroll: ListScroll,
     /// The trigger's bounds in the window, from the last frame: where the
     /// list hangs from, and how wide it is.
     pub trigger: Option<Bounds<Pixels>>,
@@ -521,8 +522,206 @@ impl Navigation {
 
     fn scroll_to_active(&self, options: &[&ListboxOption]) {
         if let Some(at) = self.position(options) {
-            self.scroll.scroll_to_item(at);
+            self.scroll.pending.set(Some(if at == 0 {
+                Reveal::Start
+            } else if at == options.len() - 1 {
+                Reveal::End
+            } else {
+                Reveal::Row
+            }));
         }
+    }
+}
+
+/// Where an open list has to scroll to show the active option.
+#[derive(Clone, Copy)]
+enum Reveal {
+    /// The first option: all the way, to the padding and any group label
+    /// before it.
+    Start,
+    /// The last option: all the way, to the padding after it.
+    End,
+    /// An option between them: no further than shows it and its ring.
+    Row,
+}
+
+/// How far an option list is scrolled, and the move to the active option its
+/// next layout owes.
+///
+/// `ScrollHandle::scroll_to_item` is not enough here. It counts a group as one
+/// item, and it stops at the item's own edge, which cuts the ring around an
+/// option and leaves the list's padding out of view.
+#[derive(Clone, Default)]
+pub(crate) struct ListScroll {
+    handle: ScrollHandle,
+    pending: Rc<Cell<Option<Reveal>>>,
+    /// The active option's box in the layout being drawn.
+    active: LayoutSlot,
+    /// The box of its group's label, when it is the group's first option.
+    label: LayoutSlot,
+}
+
+/// Where a part of the list notes its box as it is laid out.
+type LayoutSlot = Rc<Cell<Option<LayoutId>>>;
+
+impl ListScroll {
+    /// Goes back to the start, dropping any move still owed.
+    pub fn reset(&self) {
+        self.pending.set(None);
+        self.handle.set_offset(Point::default());
+    }
+
+    /// `row` as the active option, which the list scrolls to.
+    pub fn active_row(&self, row: AnyElement) -> AnyElement {
+        ListScrollPart {
+            child: row,
+            scroll: self.clone(),
+            noted_in: Some(self.active.clone()),
+        }
+        .into_any_element()
+    }
+
+    /// `label` as the label of the group the active option comes first in,
+    /// which the list shows with the option where there is room for both.
+    pub fn active_label(&self, label: AnyElement) -> AnyElement {
+        ListScrollPart {
+            child: label,
+            scroll: self.clone(),
+            noted_in: Some(self.label.clone()),
+        }
+        .into_any_element()
+    }
+
+    /// The scrolling element, from a `list` that does not track a handle yet.
+    pub fn scroller<E>(&self, list: E) -> AnyElement
+    where
+        E: StatefulInteractiveElement + IntoElement,
+    {
+        ListScrollPart {
+            child: list
+                .overflow_y_scroll()
+                .track_scroll(&self.handle)
+                .into_any_element(),
+            scroll: self.clone(),
+            noted_in: None,
+        }
+        .into_any_element()
+    }
+
+    /// Makes the move owed. `viewport`, `row` and `label` are where this
+    /// frame's layout put the scroller, the active option and the label it
+    /// comes right after, before any scrolling. GPUI limits the offset to the
+    /// list's length afterwards.
+    fn reveal(
+        &self,
+        viewport: Bounds<Pixels>,
+        row: Bounds<Pixels>,
+        label: Option<Bounds<Pixels>>,
+        ring: Pixels,
+        padding: Pixels,
+        to: Reveal,
+    ) {
+        let offset = self.handle.offset();
+        // The offsets that put the option and its ring at either edge, with
+        // its group's label at the top one if both fit.
+        let bottom = row.bottom() + ring;
+        let top = label
+            .map(|label| label.top())
+            .filter(|top| bottom - *top <= viewport.size.height)
+            .unwrap_or(row.top() - ring);
+        let at_top = viewport.top() - top;
+        let at_bottom = viewport.bottom() - bottom;
+        let from = match to {
+            Reveal::Start => Pixels::ZERO,
+            Reveal::End => {
+                if row.size.height + ring + padding <= viewport.size.height {
+                    return self.handle.scroll_to_bottom();
+                }
+                at_bottom
+            }
+            Reveal::Row => offset.y,
+        };
+        let y = from.min(at_bottom).max(at_top);
+        self.handle.set_offset(point(offset.x, y));
+    }
+}
+
+/// The active option of a list, its group's label, or the list's scroller
+/// around them: the first two note their boxes as they are laid out, and the
+/// scroller moves to those boxes before it places its content, so the frame
+/// that opens a list is already right.
+struct ListScrollPart {
+    child: AnyElement,
+    scroll: ListScroll,
+    /// Where the part notes its box; the scroller has none.
+    noted_in: Option<LayoutSlot>,
+}
+
+impl Element for ListScrollPart {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        if self.noted_in.is_none() {
+            self.scroll.active.set(None);
+            self.scroll.label.set(None);
+        }
+        let layout = self.child.request_layout(window, cx);
+        if let Some(slot) = &self.noted_in {
+            slot.set(Some(layout));
+        }
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        if self.noted_in.is_none()
+            && let Some(to) = self.scroll.pending.take()
+            && let Some(row) = self.scroll.active.get()
+        {
+            let row = window.layout_bounds(row);
+            let label = self.scroll.label.get();
+            let label = label.map(|label| window.layout_bounds(label));
+            let theme = cx.fluent();
+            let ring = crate::focus::snapped_stroke(window, theme.stroke.thick);
+            let padding = window.pixel_snap(theme.spacing.horizontal.xs);
+            self.scroll.reveal(bounds, row, label, ring, padding, to);
+        }
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        _: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }
 
@@ -577,7 +776,7 @@ pub(crate) struct List {
     pub active: Option<SharedString>,
     pub keyboard: bool,
     pub label: Option<SharedString>,
-    pub scroll: ScrollHandle,
+    pub scroll: ListScroll,
     pub width: Pixels,
     /// Trigger hitbox for outside-press exemption.
     pub trigger_hitbox: HitboxSlot,
@@ -697,7 +896,14 @@ impl List {
                                 .presentational(true)
                                 .with_role(TextRole::Caption1Strong)
                                 .with_color(c.neutral_foreground_3),
-                        );
+                        )
+                        .into_any_element();
+                    let first = group.options.first().map(|option| &option.value);
+                    let label = if first.is_some() && first == self.active.as_ref() {
+                        self.scroll.active_label(label)
+                    } else {
+                        label
+                    };
                     let options = group.options.iter().map(|option| {
                         position += 1;
                         self.option(option, position, count, theme, window, cx)
@@ -758,19 +964,19 @@ impl List {
                 },
             ))
             .child(
-                div()
-                    .id("listbox-scroll")
-                    .role(Role::ListBox)
-                    .when_some(self.label, |this, label| this.aria_label(label))
-                    .aria_size_of_set(count)
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .max_h(room)
-                    .flex()
-                    .flex_col()
-                    .gap(theme.spacing.vertical.xxs)
-                    .p(theme.spacing.horizontal.xs)
-                    .children(entries),
+                self.scroll.scroller(
+                    div()
+                        .id("listbox-scroll")
+                        .role(Role::ListBox)
+                        .when_some(self.label, |this, label| this.aria_label(label))
+                        .aria_size_of_set(count)
+                        .max_h(room)
+                        .flex()
+                        .flex_col()
+                        .gap(theme.spacing.vertical.xxs)
+                        .p(theme.spacing.horizontal.xs)
+                        .children(entries),
+                ),
             )
             // Fluent outlines the list in the transparent stroke, which only
             // high contrast paints. A CSS outline follows the box's corners
@@ -976,7 +1182,12 @@ impl List {
                 ))
             })
             .a11y_disabled(disabled);
-        pointer.track(row).into_any_element()
+        let row = pointer.track(row).into_any_element();
+        if active {
+            self.scroll.active_row(row)
+        } else {
+            row
+        }
     }
 }
 

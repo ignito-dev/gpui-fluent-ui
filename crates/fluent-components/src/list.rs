@@ -1299,6 +1299,10 @@ impl List {
     /// Draws each row's content in place of its label. The function is given
     /// the row's number and the row, and is called only for the rows that
     /// are laid out.
+    ///
+    /// Under a right-to-left layout direction a row aligns its text to the
+    /// right, so left-to-right text that is cut shows only its end. Give text
+    /// that may not fit `truncate()`.
     pub fn content<E: IntoElement>(
         mut self,
         render: impl Fn(usize, &ListRow, &mut Window, &mut App) -> E + 'static,

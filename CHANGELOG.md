@@ -31,6 +31,23 @@
   exact size. See [Icon](docs/components/icon.md#in-a-compact-application).
 - The close button of a `Dialog` or `Drawer` is 24px in such an application, and
   a small `Switch` is 24px tall instead of 32px.
+- `CommandPalette` can select a disabled result, as a `Menu`, `Dropdown` and
+  `Combobox` can. **Behaviour change:** the first result is selected even when
+  it is disabled, and the arrows and page keys no longer skip disabled ones.
+  Enter and a click on one do nothing and leave the palette open. It has a ring
+  instead of the highlight and is announced as disabled.
+- A menu that the keyboard opened underlines its access keys, submenus
+  included, as `MenuBar` did already: a `ContextMenu`, the row menus of `List`,
+  `Tree` and `DataGrid`, and a menu button. Not on macOS.
+- Access keys are underlined where a label has them alone in brackets, as in
+  "開く(O)...". The items of a menu prefer a capital as controls do, so `'A'` is
+  the second word's in "Replace All".
+- The scrolled list of a `Select`, `Dropdown`, `Combobox`, `TagPicker` or
+  `AutoSuggestBox` keeps its padding at the first and last option, no longer
+  cuts the ring of the option the keyboard is on, and follows the keyboard
+  through groups, showing a group's label with its first option.
+- The first item of a scrolled menu brings the header before it into view when
+  the keyboard reaches it.
 
 ## 0.2.1-alpha (2026-12-22)
 

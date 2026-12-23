@@ -83,7 +83,9 @@ impl PaletteItem {
         self
     }
 
-    /// Keep the result visible and skip it during navigation and activation.
+    /// Keep the result in the list, where the keyboard reaches it and it is
+    /// announced as disabled. Enter and a click on it do nothing and leave the
+    /// palette open.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -150,7 +152,8 @@ enum Row {
 #[derive(Default)]
 struct Results {
     rows: Vec<Row>,
-    enabled: Vec<usize>,
+    /// The row of each item, in order. Headings are left out.
+    items: Vec<usize>,
     count: usize,
     icons: bool,
 }
@@ -233,7 +236,7 @@ impl CommandPaletteState {
                     cx.stop_propagation();
                     state.update(cx, |this, cx| match stroke.key.as_str() {
                         "enter" => {
-                            if let Some(&row) = this.results.enabled.get(this.active) {
+                            if let Some(&row) = this.results.items.get(this.active) {
                                 this.run(row, window, cx);
                             }
                         }
@@ -349,8 +352,8 @@ impl CommandPaletteState {
             .update(cx, |input, cx| input.set_placeholder(text, window, cx));
     }
 
-    /// Replace results in display order and select the first enabled item.
-    /// Item IDs must be unique within the list.
+    /// Replace results in display order and select the first item,
+    /// whether or not it is disabled. Item IDs must be unique within the list.
     pub fn set_results(
         &mut self,
         groups: impl IntoIterator<Item = PaletteGroup>,
@@ -366,9 +369,7 @@ impl CommandPaletteState {
             }
             for item in group.items {
                 results.icons |= item.icon.is_some();
-                if !item.disabled {
-                    results.enabled.push(results.rows.len());
-                }
+                results.items.push(results.rows.len());
                 results.rows.push(Row::Item {
                     position: results.count,
                     item,
@@ -388,18 +389,18 @@ impl CommandPaletteState {
             .base_handle
             .set_offset(point(px(0.), px(0.)));
         self.scroll.scroll_to_item(
-            self.results.enabled.first().copied().unwrap_or(0),
+            self.results.items.first().copied().unwrap_or(0),
             ScrollStrategy::Nearest,
         );
         cx.notify();
     }
 
     fn navigate(&mut self, key: &str, cx: &mut Context<Self>) {
-        let enabled = &self.results.enabled;
-        let Some(&row) = enabled.get(self.active) else {
+        let items = &self.results.items;
+        let Some(&row) = items.get(self.active) else {
             return;
         };
-        let last = enabled.len() - 1;
+        let last = items.len() - 1;
         // The list is a whole number of rows tall, or less than one row, so
         // rounding only absorbs the error of the division.
         let page = (self.scroll.0.borrow().base_handle.bounds().size.height / self.row_height)
@@ -407,18 +408,18 @@ impl CommandPaletteState {
             .max(1.) as usize;
         self.active = match key {
             "up" => self.active.checked_sub(1).unwrap_or(last),
-            "down" => (self.active + 1) % enabled.len(),
-            "pageup" => enabled
+            "down" => (self.active + 1) % items.len(),
+            "pageup" => items
                 .partition_point(|&ix| ix <= row.saturating_sub(page))
                 .saturating_sub(1),
-            _ => enabled
+            _ => items
                 .partition_point(|&ix| ix < row.saturating_add(page))
                 .min(last),
         };
         self.announcement_armed = true;
         self.awaiting_query_results = false;
         self.scroll
-            .scroll_to_item(enabled[self.active], ScrollStrategy::Nearest);
+            .scroll_to_item(items[self.active], ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -512,7 +513,7 @@ impl RenderOnce for CommandPalette {
                 let old_height = std::mem::replace(&mut state.row_height, row_height);
                 scroll.set_offset(point(offset.x, offset.y * (row_height / old_height)));
                 if state.open
-                    && let Some(&row) = state.results.enabled.get(state.active)
+                    && let Some(&row) = state.results.items.get(state.active)
                     && offset.y + old_height * (row + 1) > px(0.)
                     && offset.y + old_height * row < scroll.bounds().size.height
                 {
@@ -571,7 +572,7 @@ impl RenderOnce for CommandPalette {
             );
         let results = state.results.clone();
         let count = results.count;
-        let active = results.enabled.get(state.active).copied();
+        let active = results.items.get(state.active).copied();
         let focus_handle = state.input.read(cx).focus_handle(cx);
         let focused = focus_handle.is_focused(window);
         let composing = state.input.read(cx).is_composing();
@@ -579,13 +580,18 @@ impl RenderOnce for CommandPalette {
             !state.window_deactivated && in_foreground_at_layer(owner_layer, window, cx);
         let status_message = if state.announcement_armed && focused && foreground && !composing {
             let active_item = active.and_then(|row_index| match results.rows.get(row_index) {
-                Some(Row::Item { position, item }) => Some((*position, item.label.as_ref())),
+                Some(Row::Item { position, item }) => Some((*position, item)),
                 _ => None,
             });
             Some(match active_item {
-                Some((position, label)) => {
-                    format_option_announcement(&text, label, position + 1, count, false, false)
-                }
+                Some((position, item)) => format_option_announcement(
+                    &text,
+                    &item.label,
+                    position + 1,
+                    count,
+                    false,
+                    item.disabled,
+                ),
                 None => text.get(Msg::ResultCount(count), || {
                     if count == 1 {
                         "1 result".into()
