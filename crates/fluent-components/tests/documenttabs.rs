@@ -4614,3 +4614,421 @@ fn picking_a_new_selection_flush_with_the_edge_does_not_shift_it(cx: &mut TestAp
         }
     }
 }
+
+#[gpui_kit::test]
+fn reveal_handles_two_calls_resize_wide_tab_stale_view_and_callbacks(cx: &mut TestAppContext) {
+    use fluent_components::Menu;
+
+    // Two calls in one frame (last wins) and a resize in the same frame.
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", |s| s);
+        let state = strips.owners[0].read_with(cx, |owner, _| owner.state.clone());
+        state.update(cx, |state, cx| {
+            state.reveal("t0", cx);
+            state.reveal("t11", cx);
+        });
+        strips.settle(cx);
+        assert!(
+            strips.shows(cx, 0, "t11"),
+            "rtl {rtl}: two calls in one frame"
+        );
+
+        strips.width.set(220.);
+        on(cx, strips.window, |window, _| window.refresh());
+        state.update(cx, |state, cx| state.reveal("t0", cx));
+        strips.settle(cx);
+        assert!(strips.shows(cx, 0, "t0"), "rtl {rtl}: resize in same frame");
+        strips.close(cx);
+    }
+
+    // A tab wider than the strip aligns its leading edge and does not shift when
+    // revealed again.
+    let long_docs: Vec<Doc> = twelve_docs()
+        .into_iter()
+        .map(|doc| Doc {
+            title: LONG.into(),
+            ..doc
+        })
+        .collect();
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 120., &long_docs, "t0", |s| s);
+        scale_text(cx, 2.);
+        strips.settle(cx);
+        strips.reveal(cx, 0, "t5");
+        let (tab, list) = strips.boxes(cx, 0, "t5");
+        assert!(
+            tab.size.width > list.size.width,
+            "rtl {rtl}: expected tab wider than list ({tab:?} vs {list:?})"
+        );
+        if rtl {
+            assert!(
+                (tab.right() - list.right()).abs() <= px(0.5),
+                "rtl: leading edge {tab:?} in {list:?}"
+            );
+        } else {
+            assert!(
+                (tab.left() - list.left()).abs() <= px(0.5),
+                "ltr: leading edge {tab:?} in {list:?}"
+            );
+        }
+        let settled = strips.handle(cx, 0).offset().x;
+        strips.reveal(cx, 0, "t5");
+        assert_eq!(strips.handle(cx, 0).offset().x, settled, "rtl {rtl}");
+        scale_text(cx, 1.);
+        strips.close(cx);
+    }
+    set_rtl(cx, false);
+
+    // Calling reveal after the view that last drew the strip is dropped (stale
+    // view id) does not panic and takes effect when a new view mounts the state.
+    {
+        struct StripView {
+            state: Entity<DocumentTabsState>,
+            docs: Vec<Doc>,
+        }
+        impl Render for StripView {
+            fn render(
+                &mut self,
+                _: &mut Window,
+                _: &mut Context<Self>,
+            ) -> impl gpui_kit::IntoElement {
+                DocumentTabs::new("reused", &self.state)
+                    .tabs(self.docs.iter().map(Doc::to_tab))
+                    .selected_value("t0")
+            }
+        }
+
+        let state = cx.new(DocumentTabsState::new);
+        let docs = twelve_docs();
+        let first = cx.new(|_| StripView {
+            state: state.clone(),
+            docs: docs.clone(),
+        });
+        let slot: Rc<RefCell<Option<Entity<StripView>>>> = Rc::new(RefCell::new(Some(first)));
+        let window = mount(cx, size(px(800.), px(400.)), {
+            let slot = slot.clone();
+            move |_, _| {
+                let style = StyleRefinement::default().w(px(470.)).h(px(80.));
+                slot.borrow()
+                    .as_ref()
+                    .map(|view| view.clone().cached(style).into_any_element())
+                    .into_iter()
+                    .collect()
+            }
+        });
+        settle(cx, window);
+
+        // Unmount and drop the first view, then reveal while no strip is mounted.
+        slot.borrow_mut().take();
+        on(cx, window, |window, cx| window.render_frame(cx));
+        cx.run_until_parked();
+        state.update(cx, |s, cx| s.reveal("t11", cx));
+        cx.run_until_parked();
+
+        // Mount a new view with the same state: the pending reveal must land.
+        let second = cx.new(|_| StripView {
+            state: state.clone(),
+            docs,
+        });
+        *slot.borrow_mut() = Some(second);
+        on(cx, window, |window, cx| window.render_frame(cx));
+        settle(cx, window);
+        on(cx, window, |window, _| {
+            let tab = window.find(part::tab("t11")).bounds();
+            let list = window.find(part::LIST).bounds();
+            assert!(tab.left() >= list.left() - px(0.5) && tab.right() <= list.right() + px(0.5));
+        });
+        on(cx, window, |window, _| window.remove_window());
+    }
+
+    // Calling reveal inside on_select and inside a MenuItem::on_click callback
+    // must not panic on re-entrant borrows.
+    {
+        struct AppWithMenu {
+            state: Entity<DocumentTabsState>,
+            docs: Vec<Doc>,
+            active: SharedString,
+        }
+        impl Render for AppWithMenu {
+            fn render(
+                &mut self,
+                _: &mut Window,
+                cx: &mut Context<Self>,
+            ) -> impl gpui_kit::IntoElement {
+                let mut list = MenuList::new();
+                for doc in &self.docs {
+                    let id = doc.id.clone();
+                    list = list.entry(
+                        MenuItem::new(
+                            SharedString::from(format!("app-open-{id}")),
+                            doc.title.clone(),
+                        )
+                        .persist_on_click(false)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.active = id.clone();
+                            this.state.update(cx, |s, cx| s.reveal(&id, cx));
+                            cx.notify();
+                        })),
+                    );
+                }
+                div()
+                    .flex()
+                    .w(px(560.))
+                    .child(
+                        DocumentTabs::new("cb-strip", &self.state)
+                            .flex_1()
+                            .tabs(self.docs.iter().map(Doc::to_tab))
+                            .selected_value(self.active.clone())
+                            .on_select(cx.listener(|this, id: &SharedString, _, cx| {
+                                this.active = id.clone();
+                                this.state.update(cx, |s, cx| s.reveal("t11", cx));
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Menu::new("app-open-menu")
+                            .trigger(Button::new("app-open-trigger").label("Open"))
+                            .list(list),
+                    )
+            }
+        }
+
+        let view = cx.new(|cx| AppWithMenu {
+            state: cx.new(DocumentTabsState::new),
+            docs: twelve_docs(),
+            active: "t0".into(),
+        });
+        let window = mount(cx, size(px(800.), px(600.)), {
+            let view = view.clone();
+            move |_, _| vec![view.clone().into_any_element()]
+        });
+        on(cx, window, |window, _| window.activate_window());
+        settle(cx, window);
+
+        // Trigger on_select via click -> calls reveal("t11") inside on_select.
+        on(cx, window, |window, cx| window.click(part::tab("t1"), cx));
+        settle(cx, window);
+        on(cx, window, |window, _| {
+            let tab = window.find(part::tab("t11")).bounds();
+            let list = window.find(part::LIST).bounds();
+            assert!(tab.left() >= list.left() - px(0.5) && tab.right() <= list.right() + px(0.5));
+        });
+
+        // Open the app's own menu and pick "t0" -> calls reveal("t0") inside menu callback.
+        on(cx, window, |window, cx| {
+            window.click("app-open-trigger", cx)
+        });
+        settle(cx, window);
+        on(cx, window, |window, cx| window.click("app-open-t0", cx));
+        settle(cx, window);
+        on(cx, window, |window, _| {
+            let tab = window.find(part::tab("t0")).bounds();
+            let list = window.find(part::LIST).bounds();
+            assert!(tab.left() >= list.left() - px(0.5) && tab.right() <= list.right() + px(0.5));
+        });
+        on(cx, window, |window, _| window.remove_window());
+    }
+}
+
+#[gpui_kit::test]
+fn keyboard_activation_edge_cases_match_other_controls(cx: &mut TestAppContext) {
+    use fluent_components::Dialog;
+    use gpui_kit::InteractiveElement as _;
+    use gpui_kit::base::DialogHandle;
+
+    // 1. Key pressed on a tab, then focus moves before release -> no select.
+    for key in ["enter", "space"] {
+        let strips = Owned::new(cx, &["one"], 1100., &twelve_docs(), "t5", |s| s);
+        let state = strips.owners[0].read_with(cx, |owner, _| owner.state.clone());
+        on(cx, strips.window, |window, cx| {
+            state.focus_handle(cx).focus(window, cx);
+        });
+        strips.settle(cx);
+        let keystroke = Keystroke::parse(key).unwrap();
+        strips.send(
+            cx,
+            KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            },
+        );
+        on(cx, strips.window, |window, cx| window.blur(cx));
+        strips.settle(cx);
+        strips.send(cx, KeyUpEvent { keystroke });
+        let chosen = strips.owners[0].read_with(cx, |owner, _| owner.chosen.clone());
+        assert!(chosen.is_empty(), "{key} after blur selected {chosen:?}");
+        strips.close(cx);
+    }
+
+    // 2. Key pressed on a tab, then the tab closes before release -> no select.
+    {
+        let strips = Owned::new(cx, &["one"], 1100., &twelve_docs(), "t5", |s| s);
+        let state = strips.owners[0].read_with(cx, |owner, _| owner.state.clone());
+        on(cx, strips.window, |window, cx| {
+            state.focus_handle(cx).focus(window, cx);
+        });
+        strips.settle(cx);
+        let keystroke = Keystroke::parse("enter").unwrap();
+        strips.send(
+            cx,
+            KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            },
+        );
+        strips.owners[0].update(cx, |owner, cx| {
+            owner.docs.retain(|doc| doc.id != "t5");
+            cx.notify();
+        });
+        strips.settle(cx);
+        strips.send(cx, KeyUpEvent { keystroke });
+        let chosen = strips.owners[0].read_with(cx, |owner, _| owner.chosen.clone());
+        assert!(
+            chosen.is_empty(),
+            "enter after tab closed selected {chosen:?}"
+        );
+        strips.close(cx);
+    }
+
+    // 3. Key pressed elsewhere (which focuses the tab) and released on the tab,
+    // plus modified Enter/Space propagating without selecting.
+    {
+        let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+        let other = cx.update(|cx| cx.focus_handle());
+        let selected: Rc<RefCell<Vec<SharedString>>> = Rc::default();
+        let parent_keys: Rc<RefCell<Vec<String>>> = Rc::default();
+        let window = mount(cx, SMALL_WINDOW, {
+            let (state, other, selected, parent_keys) = (
+                state.clone(),
+                other.clone(),
+                selected.clone(),
+                parent_keys.clone(),
+            );
+            move |_, _| {
+                let state_for_btn = state.clone();
+                let selected = selected.clone();
+                let parent_keys = parent_keys.clone();
+                vec![
+                    div()
+                        .w(px(400.))
+                        .on_key_down(move |event: &KeyDownEvent, _, _| {
+                            parent_keys.borrow_mut().push(event.keystroke.key.clone());
+                        })
+                        .child(
+                            div()
+                                .id("other")
+                                .track_focus(&other)
+                                .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                                    if event.keystroke.key == "enter" {
+                                        state_for_btn.focus_handle(cx).focus(window, cx);
+                                        cx.stop_propagation();
+                                    }
+                                })
+                                .child("Other"),
+                        )
+                        .child(
+                            DocumentTabs::new("strip", &state)
+                                .tabs(default_docs().iter().map(Doc::to_tab))
+                                .selected_value("budget")
+                                .on_select(move |id, _, _| selected.borrow_mut().push(id.clone())),
+                        )
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, _| window.activate_window());
+        settle(cx, window);
+
+        // Press Enter on `other` (which moves focus to the tab), then release.
+        on(cx, window, |window, cx| {
+            other.focus(window, cx);
+            window.render_frame(cx);
+            let keystroke = Keystroke::parse("enter").unwrap();
+            window.dispatch_event(
+                KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+            window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+            window.render_frame(cx);
+        });
+        assert!(selected.borrow().is_empty());
+
+        // Modified Enter and Space do not select and still reach the parent.
+        on(cx, window, |window, cx| {
+            for stroke in ["ctrl-enter", "shift-enter", "alt-space"] {
+                let keystroke = Keystroke::parse(stroke).unwrap();
+                window.dispatch_event(
+                    KeyDownEvent {
+                        keystroke: keystroke.clone(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+            }
+        });
+        assert!(selected.borrow().is_empty());
+        assert_eq!(*parent_keys.borrow(), ["enter", "enter", "space"]);
+        on(cx, window, |window, _| window.remove_window());
+    }
+
+    // 4. Inside a Dialog with a default button, Enter on a focused tab chooses
+    // the tab once and does not fire the dialog's default button.
+    {
+        let dialog = DialogHandle::new(true);
+        let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+        let selected: Rc<RefCell<Vec<SharedString>>> = Rc::default();
+        let default_clicks = Rc::new(Cell::new(0usize));
+        let window = mount(cx, SMALL_WINDOW, {
+            let (dialog, state, selected, default_clicks) = (
+                dialog.clone(),
+                state.clone(),
+                selected.clone(),
+                default_clicks.clone(),
+            );
+            move |_, _| {
+                let selected = selected.clone();
+                let default_clicks = default_clicks.clone();
+                vec![
+                    Dialog::new("dlg", &dialog)
+                        .title("Documents")
+                        .child(
+                            DocumentTabs::new("dlg-strip", &state)
+                                .tabs(default_docs().iter().map(Doc::to_tab))
+                                .selected_value("budget")
+                                .on_select(move |id, _, _| selected.borrow_mut().push(id.clone())),
+                        )
+                        .default_action(Button::new("dlg-save").primary().label("Save").on_click(
+                            move |_, _, _| {
+                                default_clicks.set(default_clicks.get() + 1);
+                            },
+                        ))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, _| window.activate_window());
+        on(cx, window, |window, cx| dialog.open(window, cx));
+        settle(cx, window);
+        on(cx, window, |window, cx| {
+            state.focus_handle(cx).focus(window, cx);
+            window.render_frame(cx);
+            press(window, "enter", cx);
+        });
+        assert_eq!(*selected.borrow(), ["budget"]);
+        assert_eq!(default_clicks.get(), 0);
+        on(cx, window, |window, _| window.remove_window());
+    }
+}
