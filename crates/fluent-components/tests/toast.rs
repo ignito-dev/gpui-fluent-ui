@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use common::{
-    MARGIN, SMALL_WINDOW, announced_during, announcements, assert_announcement, bounds_of, mount,
-    nodes_with, on,
+    MARGIN, SMALL_WINDOW, announced, announced_during, announcements, assert_announcement,
+    bounds_of, mount, nodes_with, on,
 };
 use fluent_components::toast::part;
 use fluent_components::{
@@ -403,15 +403,20 @@ fn a_toast_in_a_toaster_is_announced_by_its_intent(cx: &mut TestAppContext) {
     );
     pass(cx, window, ENTERED);
 
+    let lists = announced(cx, window)
+        .iter()
+        .filter(|(_, aria)| aria["role"] == "List")
+        .count();
+    assert_eq!(lists, 1, "the toasts at one placement are one list");
     let (info, error) = on(cx, window, |window, _| {
         (
             window.find(part::container(&info)),
             window.find(part::container(&error)),
         )
     });
-    assert_eq!(info.role(), Some(Role::Group));
+    assert_eq!(info.role(), Some(Role::ListItem));
     assert_eq!(info.label(), Some("Info"));
-    assert_eq!(error.role(), Some(Role::Group));
+    assert_eq!(error.role(), Some(Role::ListItem));
     assert_eq!(error.label(), Some("Error"));
     assert_eq!(error.description(), Some("It did not save."));
 }
@@ -431,7 +436,7 @@ fn a_toast_dispatched_with_no_intent_is_an_info_toast(cx: &mut TestAppContext) {
         )
     });
     assert!(glyph);
-    assert_eq!(container.role(), Some(Role::Group));
+    assert_eq!(container.role(), Some(Role::ListItem));
 
     // So does a toast it is replaced with.
     toaster.update(cx, |toaster, cx| {

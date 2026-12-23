@@ -66,6 +66,9 @@ actions!(
 /// The key context of a toast in a toaster.
 const KEY_CONTEXT: &str = "FluentToast";
 
+/// The toasts at one placement, a list to a screen reader as in Fluent.
+const STACK: &str = "toasts";
+
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("delete", DismissToast, Some(KEY_CONTEXT)),
@@ -1445,6 +1448,8 @@ impl RenderOnce for Toaster {
                 .collect();
             Some(
                 div()
+                    .id((STACK, position as usize))
+                    .role(Role::List)
                     .absolute()
                     .left_0()
                     .right_0()
@@ -1535,9 +1540,7 @@ impl Toaster {
             .test_support()
             .track_focus(&placed.focus)
             .key_context(KEY_CONTEXT)
-            // Fluent's is a `listitem` of the toaster's `list`. The toaster
-            // has no node here, and an item needs its list.
-            .role(Role::Group)
+            .role(Role::ListItem)
             .aria_label(label)
             .when_some(description, |this, body| this.aria_description(body))
             .relative()

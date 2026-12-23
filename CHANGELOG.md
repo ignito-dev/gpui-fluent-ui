@@ -10,9 +10,10 @@
 - Screen readers announce a `MessageBar` and a `Toast` when they appear and when
   their text changes: the title and then the body, politely for a status and at
   once for an alert.
-- A `MessageBar` and a `Toast` are a `Role::Group` to screen readers, as in
-  Fluent, no longer a `Role::Status` or `Role::Alert`. Only the announcement is
-  one, and it is gone after a second.
+- A `MessageBar` is a `Role::Group` to screen readers, and the toasts of a
+  toaster are a `Role::List` of `Role::ListItem`s, as in Fluent. A `Toast` on
+  its own is a group. They are no longer a `Role::Status` or `Role::Alert`: only
+  the announcement is one, and it is gone after a second.
 - An access key scrolls the control it focuses into view, as Tab does, and works
   for a control that is scrolled out of view: it scrolls there first and then
   acts. What is in view and the menu bar come before. Controls that share a
