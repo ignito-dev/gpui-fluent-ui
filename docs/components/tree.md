@@ -173,6 +173,12 @@ builders:
 | `actions(impl IntoElement)` | Buttons at the end of the row, shown while the pointer is over it or the keyboard is on it, on a branch's row as on an item's. A primary press on a button moves the cursor to the row. The click acts on the button without activating the row. Give the buttons `FluentSize::Small`, and several as one row of them (`div().flex()`) |
 | `aside(impl IntoElement)` | Something at the end of the row, such as a count. It gives way to the actions while they are shown. Several things are one row with 4px between them (`div().flex().items_center().gap(spacing.horizontal.xs)`) |
 
+An `icon` keeps its size in every row. An `icon_element` wider than its row
+shrinks to the row, as far as its own content can: give a text in it
+`min_w_0()` and an ellipsis. It does not give way to a label. To draw a whole
+row yourself, pass it with an empty `label`; it then also leaves room for the
+actions and the aside.
+
 The state also has `rows()`, which returns the visible rows as `TreeRow`s,
 `index_of(&str)`, `selection_mode()`, `check(&str)`, `checked_values()`, `is_type_ahead()`,
 `is_open(&str)`, `cursor(&App)` (the row the keyboard is on), `set_cursor`

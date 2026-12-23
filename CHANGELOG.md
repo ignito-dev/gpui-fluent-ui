@@ -5,6 +5,8 @@
 - A long text with a `Tooltip` shrinks in a row as it does without one, when it
   has a `min_w` of its own or hides what does not fit. A lone document tab with
   a tooltip shrinks with its strip.
+- An element given to `TreeItemLayout::icon_element` shrinks to the row when it
+  is wider than the row. Icons and small elements keep their size.
 
 ## 0.2.1-alpha (2026-12-22)
 

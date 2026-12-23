@@ -1384,6 +1384,11 @@ impl TreeItemLayout {
 
     /// Puts an element where the icon before the label goes: a glyph that is
     /// not among the bundled icons. It is drawn as it is given.
+    ///
+    /// It keeps its width beside a label that is too long. An element wider
+    /// than the row itself shrinks to the row, for as far as its own content
+    /// can: give a text in it `min_w_0` and an ellipsis. With an empty
+    /// [`label`](Self::label) it also leaves room for what follows it.
     pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
         self.icon_before = Some(Glyph::Element(icon.into_any_element()));
         self
@@ -2048,15 +2053,24 @@ fn row(
     } else {
         spacing.horizontal.xs
     };
+    // An icon keeps its size in every row. An element of the application's
+    // may be wider than the row, and shrinks to it.
+    let custom_before = !persona && matches!(layout.icon_before, Some(Glyph::Element(_)));
     let icon_before = layout.icon_before.filter(|_| !persona).map(|icon| {
+        let icon = glyph(icon, "glyph");
         div()
             .id(part::ICON)
             .test_support()
             .flex()
-            .flex_none()
             .items_center()
             .pe(icon_gap, cx)
-            .child(glyph(icon, "glyph"))
+            .map(|this| match custom_before {
+                true => this
+                    .flex_initial()
+                    .min_w_0()
+                    .child(div().min_w_0().child(icon)),
+                false => this.flex_none().child(icon),
+            })
     });
     let icon_after = layout.icon_after.filter(|_| !persona).map(|icon| {
         div()
@@ -2080,6 +2094,7 @@ fn row(
                 && shown.is_char_boundary(range.end)
         })
         .collect();
+    let unlabelled = shown.is_empty();
     let fixed_height = height.is_some();
     let (shown, highlights) = if fixed_height {
         single_line(shown, highlights)
@@ -2333,9 +2348,27 @@ fn row(
                 .cursor_default()
                 .text_color(c.neutral_foreground_disabled),
         })
-        .children(expand_icon)
-        .children(selector)
-        .children(icon_before)
+        .map(|this| match custom_before {
+            // Held to the row's width as one, so that the element shrinks
+            // only where the row has no room for it, and not for a label.
+            true => this.child(
+                div()
+                    .flex_row_dir(cx)
+                    .items_center()
+                    .max_w_full()
+                    .map(|lead| match unlabelled {
+                        true => lead.flex_initial().min_w_0(),
+                        false => lead.flex_none(),
+                    })
+                    .children(expand_icon)
+                    .children(selector)
+                    .children(icon_before),
+            ),
+            false => this
+                .children(expand_icon)
+                .children(selector)
+                .children(icon_before),
+        })
         .child(main)
         .children(icon_after)
         .children(actions)

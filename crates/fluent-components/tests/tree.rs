@@ -23,13 +23,14 @@ use fluent_components::{
     menu::part as menu_part, tree::part,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
-use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::{ClickOptions, TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Entity, Hsla, InputEvent as _,
     InteractiveElement as _, IntoElement as _, Modifiers, MouseButton, MouseDownEvent,
     MouseUpEvent, ParentElement as _, Pixels, Rgba, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestAppContext, Window, div, point, px, size,
+    StatefulInteractiveElement as _, Styled as _, TestAppContext, Window, div, point,
+    prelude::FluentBuilder as _, px, size,
 };
 
 /// How a test's tree is built and drawn.
@@ -2477,6 +2478,184 @@ fn triple_click_on_a_branch_toggles_on_the_first_and_third_click(cx: &mut TestAp
         .filter(|event| matches!(event, Seen::Opened(..)))
         .collect();
     assert_eq!(opens, [opened("files", false), opened("files", true)]);
+}
+
+/// Whether `inner` is within the left and right edges of `outer`.
+fn within_the_sides(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    inner.left() >= outer.left() - px(0.5) && inner.right() <= outer.right() + px(0.5)
+}
+
+/// Every direction, size, text scale and kind of row an element before the
+/// label is drawn in.
+fn icon_cases() -> impl Iterator<Item = (LayoutDirection, FluentSize, f32, bool)> {
+    [LayoutDirection::Ltr, LayoutDirection::Rtl]
+        .into_iter()
+        .flat_map(|direction| {
+            [FluentSize::Small, FluentSize::Medium]
+                .into_iter()
+                .flat_map(move |size| {
+                    [1., 2.].into_iter().flat_map(move |scale| {
+                        [false, true].map(move |fixed| (direction, size, scale, fixed))
+                    })
+                })
+        })
+}
+
+/// A tree with a check box in each row, `width` wide, in `icon_cases`' shape.
+fn mount_icon_tree(
+    cx: &mut TestAppContext,
+    (direction, control, scale, fixed): (LayoutDirection, FluentSize, f32, bool),
+    width: Pixels,
+    items: Vec<TreeItem>,
+    layout: impl Fn(&str) -> TreeItemLayout + Clone + 'static,
+) -> AnyWindowHandle {
+    let state = cx.new(|cx| {
+        TreeState::new(cx)
+            .with_selection_mode(TreeSelectionMode::Multiselect)
+            .with_items(items, cx)
+    });
+    let window = mount(cx, size(px(320.), px(480.)), move |_, _| {
+        let layout = layout.clone();
+        vec![
+            Tree::new("icon-tree", &state)
+                .with_size(control)
+                .item(move |row, _, _| layout(row.value().as_ref()))
+                .map(|tree| {
+                    if fixed {
+                        tree.virtualized(px(48.))
+                    } else {
+                        tree
+                    }
+                })
+                .w(width)
+                .h(px(300.))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| {
+        direction.set_global(cx);
+        FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    });
+    window
+}
+
+#[gpui_kit::test]
+fn a_long_element_before_the_label_shrinks_inside_the_row(cx: &mut TestAppContext) {
+    const LONG: &str = "Quarterly household budget and travel expense summary for every region";
+    for case in icon_cases() {
+        let (direction, ..) = case;
+        let items = vec![
+            TreeItem::new("alone", LONG),
+            TreeItem::new("beside", LONG),
+            TreeItem::new("labelled", "Note"),
+        ];
+        let window = mount_icon_tree(cx, case, px(280.), items, |value| {
+            let name = div()
+                .id("name")
+                .test_support()
+                .min_w_0()
+                .child(Text::new(LONG).truncate());
+            let layout = TreeItemLayout::new().icon_element(
+                div()
+                    .id("custom")
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .child(name)
+                    .child(div().flex_none().size(px(16.))),
+            );
+            match value {
+                "alone" => layout.label(""),
+                "beside" => layout
+                    .label("")
+                    .aside(div().id("count").test_support().size(px(24.))),
+                _ => layout,
+            }
+        });
+        on(cx, window, |window, _| {
+            for id in ["alone", "beside", "labelled"] {
+                let row = bounds_of(window, id);
+                let selector = window.within(id).find(part::SELECTOR).bounds();
+                for inner in ["custom", "name"] {
+                    let element = window.within(id).find(inner).bounds();
+                    assert!(
+                        element.size.width > px(40.) && within_the_sides(element, row),
+                        "{case:?} {id}: {inner} {element:?} in {row:?}"
+                    );
+                    assert!(!element.intersects(&selector), "{case:?} {id}");
+                }
+            }
+            // It starts beside the check box and leaves room for the count.
+            let element = window.within("beside").find("custom").bounds();
+            let selector = window.within("beside").find(part::SELECTOR).bounds();
+            let count = window.within("beside").find("count").bounds();
+            assert!(within_the_sides(count, bounds_of(window, "beside")));
+            match direction {
+                LayoutDirection::Ltr => {
+                    assert_eq!(element.left(), selector.right(), "{case:?}");
+                    assert!(element.right() <= count.left(), "{case:?}");
+                }
+                LayoutDirection::Rtl => {
+                    assert_eq!(element.right(), selector.left(), "{case:?}");
+                    assert!(element.left() >= count.right(), "{case:?}");
+                }
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn an_icon_before_the_label_keeps_its_size_in_every_row(cx: &mut TestAppContext) {
+    const LONG: &str = "Quarterly household budget and travel expense summary for every region";
+    for case in icon_cases() {
+        for width in [40., 90., 140., 280.] {
+            let items = ["icon", "element", "tile", "short"]
+                .map(|id| TreeItem::new(id, if id == "short" { "Note" } else { LONG }))
+                .into();
+            let window = mount_icon_tree(cx, case, px(width), items, |value| {
+                let layout = TreeItemLayout::new();
+                match value {
+                    "icon" | "short" => layout.icon(IconName::Save),
+                    "element" => {
+                        layout.icon_element(div().id("custom").test_support().size(px(20.)))
+                    }
+                    _ => layout.icon_element(
+                        div()
+                            .id("custom")
+                            .test_support()
+                            .flex()
+                            .size(px(16.))
+                            .child(Text::new("A")),
+                    ),
+                }
+            });
+            on(cx, window, |window, cx| {
+                let gap = match case.1 {
+                    FluentSize::Small => cx.fluent().spacing.horizontal.xxs,
+                    _ => cx.fluent().spacing.horizontal.xs,
+                };
+                for id in ["icon", "short"] {
+                    // A bundled icon grows with the text.
+                    let icon = window.within(id).find(part::ICON).bounds();
+                    let edge = px(20.) * case.2;
+                    assert_eq!(icon.size, size(edge + gap, edge), "{case:?} {width}");
+                }
+                // A small element does not give way to a long label.
+                if width >= 90. {
+                    for (id, side) in [("element", 20.), ("tile", 16.)] {
+                        let element = window.within(id).find("custom").bounds();
+                        assert_eq!(element.size, size(px(side), px(side)), "{case:?} {width}");
+                        let slot = window.within(id).find(part::ICON).bounds();
+                        assert_eq!(slot.size.width, px(side) + gap, "{case:?} {width}");
+                    }
+                }
+            });
+        }
+    }
 }
 
 // Fixed-height rows keep labels and persona descriptions on one line with
