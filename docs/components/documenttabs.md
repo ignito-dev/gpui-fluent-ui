@@ -56,8 +56,8 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | hover indicator | Underline, hover / pressed | `strokeWidthThick`, `borderRadiusCircular`, inset `spacingHorizontalSNudge`, `colorNeutralStroke1Hover` / `Pressed` | 2 tall, 6 inset |
 | separator | Connected, between two unselected non-hovered tabs | `strokeWidthThin`, `colorNeutralStroke2` | 1 × 16 |
 | close button | both | `FluentSize::Small.control_height()` square, `borderRadiusMedium`, `Dismiss16` at 16px in tab text colour (`colorNeutralForeground1Hover`/`Pressed` or `…2Hover`/`Pressed` when hovered/pressed); shown on selected, hovered or focused tabs by default (`OnPointerOver`), or on every closable unmodified tab under `Always`; selected Connected hover `colorSubtleBackgroundHover`, pressed `colorSubtleBackgroundPressed`; hovered tab fill steps to `colorSubtleBackgroundPressed` / `colorNeutralBackground3Pressed` | 24 × 24; 4; 16 |
-| unsaved mark | unpinned and modified, at rest | `Circle12Filled` at 8px in the tab's text colour (`colorNeutralForeground1` selected, `colorNeutralForeground2` unselected), centred in the 24×24 trailing square; becomes the close button on hover | 8 |
-| unsaved mark | with `brand_unsaved_marks(true)` | `colorCompoundBrandForeground1` / `Hover` / `Pressed`, on every tab; in high contrast the tab's text colour where the tab is filled with the highlight colour | 8 |
+| unsaved mark | unpinned and modified, at rest | `Circle12Filled` at 8px in `colorCompoundBrandForeground1` / `Hover` / `Pressed`, on every tab (in high contrast the tab's text colour where the tab is filled with the highlight colour), centred in the 24×24 trailing square; becomes the close button on hover | 8 |
+| unsaved mark | with `brand_unsaved_marks(false)` | the tab's text colour (`colorNeutralForeground1` selected, `colorNeutralForeground2` unselected) | 8 |
 | status icon | with `status_icon`, not on a compact pinned tab | 16×16 in the tab icon's colour, after the title and before the trailing square, with the tab's internal gap on both sides | 16 |
 | pin mark | pinned, normal | `Pin12` at 12px in tab text colour, centred in the 24×24 trailing square (takes precedence over the unsaved dot when a tab is both pinned and modified; modified status is still surfaced in the accessible description and All-tabs menu) | 12 |
 | pin icon | pinned, compact with no icon | `Pin16` at 16px in the tab's icon colour | 16 |
@@ -271,7 +271,7 @@ impl Render for Documents {
 | Title-bar layout | `in_title_bar()` | Fills its parent `TitleBar` (`TitleBar::tall()` for Medium, or either `TitleBar::new()` 32px or `TitleBar::tall()` 48px for Small), aligns tabs to the bottom, leaves the strip background transparent so it inherits the bar's fill or translucent backdrop, occludes tabs and buttons from `WindowControlArea::Drag`, and leaves a trailing drag area |
 | Compact pinned tabs | `compact_pinned(bool)` | Draws pinned tabs as icon-only squares matching the tab height |
 | All-tabs menu | `all_tabs_menu(bool)` | Adds a 24×24 chevron-down button opening a `Menu` of every tab |
-| Unsaved marks in the brand colour | `brand_unsaved_marks(bool)` | `false` by default: each mark has its tab's text colour |
+| Unsaved marks in the brand colour | `brand_unsaved_marks(bool)` | `true` by default. With `false` each mark has its tab's text colour |
 | New-tab button | `on_new_tab(Fn(&(), &mut Window, &mut App))` | Shows a subtle `+` button matching the tab height after the tabs; tooltip includes the shortcut bound to `NewTab` when one exists |
 | New-tab tooltip | `new_tab_tooltip(impl Into<SharedString>)` | Overrides the default `"New tab"` (or `"New tab (<shortcut>)"`) |
 | Tab context menu | `context_menu(Fn(&DocumentTab, &mut Window, &mut App) -> MenuList)` | Wraps each tab in `ContextMenu` (right-click, Control+click on macOS, Shift+F10, Menu key) |
@@ -351,7 +351,6 @@ use gpui_fluent_ui::{
 
 fn marked_tabs(state: &Entity<DocumentTabsState>) -> DocumentTabs {
     DocumentTabs::new("documents", state)
-        .brand_unsaved_marks(true)
         .tab(
             DocumentTab::new("budget", "Q3 budget")
                 .modified(true)
@@ -369,6 +368,8 @@ then nothing but the glyph says what is meant.
   state. In high contrast it has the colour of the tab's icon instead.
 - The square of a compact pinned tab has no room for the status icon, whose
   label is still announced and listed.
+- The unsaved mark has the brand colour. `DocumentTabs::brand_unsaved_marks(false)`
+  gives it the text colour of its tab.
 
 ### Actions
 
@@ -534,9 +535,10 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
 - **`selected_value` and `selection()` follow the library's naming rule.**
   Every controlled selector in `gpui-fluent-ui` uses `selected_value` and
   `selection()`, reserving `selected(bool)` for `Selectable`.
-- **Status icons and brand unsaved marks are options beyond WinUI's `TabView`.**
-  They are off unless set, and a strip without them is drawn as before. The icon
-  follows the title, so that titles stay in line.
+- **Status icons are an option beyond WinUI's `TabView`.** The icon follows the
+  title, so that titles stay in line.
+- **Unsaved marks have the brand colour**, so that they stand out from the
+  titles. `brand_unsaved_marks(false)` gives them the text colour.
 - **Reordering stays within one strip.** Per the desktop tier's scope, moving
   tabs between panes, docks or windows is left to the application and to the
   later Dock integration batch.

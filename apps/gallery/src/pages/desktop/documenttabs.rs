@@ -11,7 +11,7 @@ use gpui_fluent_ui::component::{
 use gpui_fluent_ui::theme::ActiveFluentTheme as _;
 use gpui_fluent_ui::{
     AnyElement, AnyView, App, AppContext as _, Context, IntoElement, ParentElement as _, Render,
-    ScrollHandle, Styled as _, Window, div,
+    ScrollHandle, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::case::{Case, State, Support};
@@ -40,6 +40,7 @@ const DRIVEN_BY_SESSION: &str = "this state is driven by pointer or keyboard inp
 pub enum Scene {
     ConnectedStrip,
     ConnectedUnsaved,
+    ConnectedUnsavedText,
     ConnectedPinnedCompact,
     ConnectedDrag,
     UnderlineStrip,
@@ -168,6 +169,14 @@ const SPECS: &[Spec] = &[
         State::Hover,
         Scene::ConnectedUnsaved,
         true,
+    ),
+    med(
+        "connected",
+        "unsaved-text",
+        "rest",
+        State::Rest,
+        Scene::ConnectedUnsavedText,
+        false,
     ),
     med(
         "connected",
@@ -446,7 +455,7 @@ fn render_scene(
             )
             .into_any_element(),
 
-        Scene::ConnectedUnsaved => div()
+        Scene::ConnectedUnsaved | Scene::ConnectedUnsavedText => div()
             .w(DOCUMENT_TABS_WIDTH)
             .max_w_full()
             .child(
@@ -466,7 +475,10 @@ fn render_scene(
                     .selected_value("budget")
                     .on_select(|_, _, _| {})
                     .on_close(|_, _, _| {})
-                    .on_new_tab(|_, _, _| {}),
+                    .on_new_tab(|_, _, _| {})
+                    .when(scene == Scene::ConnectedUnsavedText, |tabs| {
+                        tabs.brand_unsaved_marks(false)
+                    }),
             )
             .into_any_element(),
 
@@ -758,7 +770,7 @@ impl Render for DocumentTabsPage {
             ),
             example!("Small", documenttabs::small(window, cx)),
             example!(
-                "Status icons and brand unsaved marks",
+                "Status icons and unsaved marks in the text colour",
                 documenttabs::marks(window, cx)
             ),
         ]);

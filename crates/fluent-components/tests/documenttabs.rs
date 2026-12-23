@@ -5428,7 +5428,7 @@ fn labels_of_status_icons_are_announced_and_listed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn marks_are_off_by_default_and_can_be_read_back(cx: &mut TestAppContext) {
+fn marks_have_their_defaults_and_can_be_read_back(cx: &mut TestAppContext) {
     let tab = DocumentTab::new("a", "A");
     assert_eq!(tab.status_icon_label(), None);
     let tab = tab.status_icon(IconName::LockClosed, "Read-only");
@@ -5438,6 +5438,8 @@ fn marks_are_off_by_default_and_can_be_read_back(cx: &mut TestAppContext) {
     );
     let state = cx.update(|cx| cx.new(DocumentTabsState::new));
     let strip = DocumentTabs::new("strip", &state);
+    assert!(strip.has_brand_unsaved_marks());
+    let strip = strip.brand_unsaved_marks(false);
     assert!(!strip.has_brand_unsaved_marks());
     assert!(strip.brand_unsaved_marks(true).has_brand_unsaved_marks());
 }

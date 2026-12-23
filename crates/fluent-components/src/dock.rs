@@ -135,7 +135,7 @@ pub trait DockPanel: Panel {
         None
     }
 
-    /// Whether the tab shows an unsaved mark.
+    /// Whether the tab shows an unsaved mark, in the brand colour.
     fn modified(&self, _cx: &App) -> bool {
         false
     }

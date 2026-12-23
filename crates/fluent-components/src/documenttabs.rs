@@ -1235,7 +1235,7 @@ impl DocumentTabs {
             in_title_bar: false,
             compact_pinned: false,
             all_tabs_menu: false,
-            brand_unsaved_marks: false,
+            brand_unsaved_marks: true,
             new_tab_tooltip: None,
             accessibility_label: None,
             on_select: None,
@@ -1341,8 +1341,8 @@ impl DocumentTabs {
         self.all_tabs_menu
     }
 
-    /// Draws the unsaved marks of every tab in the brand colour. By default
-    /// each has its tab's text colour.
+    /// Whether the unsaved marks are drawn in the brand colour, as they are by
+    /// default. With `false` each has its tab's text colour.
     pub fn brand_unsaved_marks(mut self, brand: bool) -> Self {
         self.brand_unsaved_marks = brand;
         self

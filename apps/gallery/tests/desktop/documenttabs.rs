@@ -42,6 +42,7 @@ pub fn case(
         (
             Scene::ConnectedStrip
             | Scene::ConnectedUnsaved
+            | Scene::ConnectedUnsavedText
             | Scene::ConnectedPinnedCompact
             | Scene::UnderlineStrip
             | Scene::UnderlineUnsaved
