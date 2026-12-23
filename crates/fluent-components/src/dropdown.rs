@@ -802,34 +802,43 @@ impl OptionMetrics {
         self.role.token(theme).line_height.max(OPTION_MARK) + self.padding_y * 2.
     }
 
+    /// The keyboard's ring for a row of these metrics.
+    pub fn ring(&self, window: &Window, theme: &FluentTheme) -> AnyElement {
+        let ring = option_ring(window, theme);
+        if self.gap > Pixels::ZERO {
+            ring
+        } else {
+            RingOverRows(Some(ring)).into_any_element()
+        }
+    }
+
     /// From the top of one such option to the top of the next.
     pub fn pitch(&self, theme: &FluentTheme) -> Pixels {
         self.height(theme) + self.gap
     }
 }
 
-/// The ring around the active option, painted over the options it touches.
-///
-/// It lies outside its row. Where rows touch, the fill of the next one would
-/// cover its lower edge, so it is painted once the list is: deferred in the
-/// layer the list is in. Unlike GPUI's `deferred` it keeps the list's mask, so
-/// that it scrolls out of view with its row.
-pub(crate) struct OptionRing(Option<AnyElement>);
-
-impl OptionRing {
-    pub fn new(window: &Window, theme: &FluentTheme) -> Self {
-        let ring = crate::focus::outline(
-            window,
-            px(0.),
-            theme.stroke.thick,
-            theme.colors.stroke_focus_2,
-            theme.radius.medium,
-        );
-        Self(Some(ring.into_any_element()))
-    }
+/// The ring just outside the active option, as a child of its row.
+pub(crate) fn option_ring(window: &Window, theme: &FluentTheme) -> AnyElement {
+    crate::focus::outline(
+        window,
+        px(0.),
+        theme.stroke.thick,
+        theme.colors.stroke_focus_2,
+        theme.radius.medium,
+    )
+    .into_any_element()
 }
 
-impl Element for OptionRing {
+/// [`option_ring`] where rows touch and the fill of the next one would cover
+/// its lower edge.
+///
+/// It is painted once the list is: deferred in the layer the list is in.
+/// Unlike GPUI's `deferred` it keeps the list's mask, so that it scrolls out of
+/// view with its row.
+struct RingOverRows(Option<AnyElement>);
+
+impl Element for RingOverRows {
     type RequestLayoutState = ();
     type PrepaintState = ();
 
@@ -1294,7 +1303,7 @@ impl List {
             // The ring is the option's own, not focus: the keyboard is on
             // this option while focus stays on the trigger.
             .when(active && self.keyboard, |this| {
-                this.child(OptionRing::new(window, theme))
+                this.child(self.metrics.ring(window, theme))
             })
             .a11y_disabled(disabled);
         let row = pointer.track(row).into_any_element();

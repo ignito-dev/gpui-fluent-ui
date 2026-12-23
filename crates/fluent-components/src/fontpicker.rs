@@ -1196,7 +1196,12 @@ impl Surface {
                 host,
             } => {
                 let count = families.len();
-                let rows = Rc::new(self.rows);
+                // Where rows touch, the ring is drawn with the last one, over
+                // the row after its own and under the scrollbar.
+                let mut rows = self.rows;
+                let has_ring_on_top = rows.keyboard && metrics.gap == Pixels::ZERO;
+                let ring_on = rows.active.clone().filter(|_| has_ring_on_top);
+                rows.keyboard &= !has_ring_on_top;
                 // Split the 4px list padding equally: 2px inside the virtual
                 // list gives the 2px keyboard focus ring room on all four sides
                 // without clipping, while 2px on the wrapper keeps scrolled
@@ -1209,6 +1214,21 @@ impl Surface {
                 let list = VirtualList::vertical(part::ROWS, host, sizes, &scroll, {
                     move |_, range, window, cx| {
                         let theme = cx.fluent();
+                        let last = range.end.min(count).saturating_sub(1);
+                        let mut ring = ring_on.as_ref().and_then(|active| {
+                            let at = range.clone().find(|at| families.get(*at) == Some(active))?;
+                            let up = metrics.row * (last - at) as f32;
+                            let ring = crate::dropdown::option_ring(window, theme);
+                            Some(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top(-up)
+                                    .w_full()
+                                    .h(metrics.row)
+                                    .child(ring),
+                            )
+                        });
                         range
                             .filter_map(|at| {
                                 let family = families.get(at)?;
@@ -1225,7 +1245,8 @@ impl Surface {
                                             this.font_family(family.clone())
                                                 .font_features(FontFeatures::default())
                                         })
-                                        .child(row),
+                                        .child(row)
+                                        .children(ring.take_if(|_| at == last)),
                                 )
                             })
                             .collect::<Vec<_>>()

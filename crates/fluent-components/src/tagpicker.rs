@@ -41,7 +41,7 @@ use gpui_kit::{
 
 use crate::dropdown::{
     ChangeHandler, DismissHandler, FIELD_MIN_WIDTH, FieldLook, FirstOption, LIST_CONTEXT,
-    LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics, OptionRing,
+    LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics,
     PickHandler, in_foreground, measure, option_status_id, typed_text,
 };
 use crate::input::InputAppearance;
@@ -2104,7 +2104,7 @@ impl List {
             // this option while focus stays in the field. Fluent draws it
             // just outside the option.
             .when(active && self.keyboard, |this| {
-                this.child(OptionRing::new(window, theme))
+                this.child(self.metrics.ring(window, theme))
             })
             .a11y_disabled(disabled);
         let row = pointer.track(row).into_any_element();

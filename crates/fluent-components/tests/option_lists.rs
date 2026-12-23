@@ -11,7 +11,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use common::{
     SMALL_WINDOW, assert_list_at_end, assert_list_at_start, assert_option_ring_is_whole, bounds_of,
-    mount, on, painted_boxes,
+    mount, on, painted_boxes, scrollbar_thumb,
 };
 use fluent_components::dropdown::part;
 use fluent_components::{
@@ -208,6 +208,16 @@ fn assert_ring(window: &Window, at: usize, context: &str, cx: &App) {
     assert_option_ring_is_whole(window, part::LISTBOX, &id(at), context, cx);
 }
 
+/// Where the last piece of the ring of option `at` is in the order of painting.
+fn last_ring(window: &Window, at: usize, cx: &App) -> usize {
+    let color = cx.fluent().colors.stroke_focus_2;
+    let ring = bounds_of(window, id(at)).dilate(cx.fluent().stroke.thick);
+    painted_boxes(window)
+        .iter()
+        .rposition(|b| b.border_color == color && b.bounds == ring)
+        .expect("the option has a ring")
+}
+
 fn set_density(cx: &mut TestAppContext, density: Option<FluentSize>) {
     if let Some(density) = density {
         cx.update(|cx| change_control_size(density, cx));
@@ -399,6 +409,68 @@ fn the_ring_lies_over_the_rows_it_touches(cx: &mut TestAppContext) {
         }
     }
     cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+}
+
+/// Where a gap keeps the rows apart, the ring is drawn with its row, before what
+/// the list draws after it.
+#[gpui_kit::test]
+fn a_ring_that_touches_no_row_is_drawn_with_its_own(cx: &mut TestAppContext) {
+    for (density, size) in [
+        (FluentSize::Medium, None),
+        (FluentSize::Medium, Some(FluentSize::Small)),
+        (FluentSize::Small, Some(FluentSize::Medium)),
+    ] {
+        set_density(cx, Some(density));
+        for control in ALL {
+            let (window, _) = control.open(cx, Content::plain(5), size);
+            on(cx, window, |window, cx| {
+                let case = format!("{control:?} {size:?} at {density:?}");
+                press(window, "down", cx);
+                let row = bounds_of(window, id(2));
+                window.pointer_move(row.center(), None, cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                assert_ring(window, 1, &case, cx);
+                let hover = cx.fluent().colors.neutral_background_1_hover;
+                let next = painted_boxes(window)
+                    .iter()
+                    .position(|b| b.bounds == row && b.has_background(hover))
+                    .unwrap_or_else(|| panic!("{case}: the next row has no highlight"));
+                assert!(
+                    last_ring(window, 1, cx) < next,
+                    "{case}: it is drawn after the next row"
+                );
+            });
+        }
+    }
+}
+
+/// The scrollbar of a font picker is drawn over the ring, whose right edge it
+/// covers a part of.
+#[gpui_kit::test]
+fn the_scrollbar_lies_over_the_ring(cx: &mut TestAppContext) {
+    for density in [FluentSize::Small, FluentSize::Medium] {
+        set_density(cx, Some(density));
+        let (window, _) = FontPicker.open(cx, Content::plain(20), None);
+        on(cx, window, |window, cx| {
+            // The list scrolls, which shows its scrollbar.
+            for _ in 0..10 {
+                press(window, "down", cx);
+            }
+            assert_ring(window, 10, &format!("{density:?}"), cx);
+            let list = bounds_of(window, part::LISTBOX);
+            let thumb = scrollbar_thumb(window, list, cx).expect("a scrollbar thumb");
+            let color = cx.fluent().colors.scrollbar_overlay;
+            let thumb = painted_boxes(window)
+                .iter()
+                .position(|b| b.bounds == thumb && b.has_background(color))
+                .expect("the thumb was painted");
+            assert!(
+                last_ring(window, 10, cx) < thumb,
+                "{density:?}: the ring crosses the scrollbar"
+            );
+        });
+    }
 }
 
 /// The ring goes out of view with its row, not over what is around the list.
