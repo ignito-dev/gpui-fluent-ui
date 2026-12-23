@@ -35,8 +35,10 @@ use crate::access_key;
 use crate::button::ClickHandler;
 use crate::focus::{in_layer, layer_priority};
 use crate::focus_validation::{SurfaceGuard, SurfaceKind};
+use crate::icon::dismiss_icon;
 use crate::root::{window_content_insets, window_corner_radii};
-use crate::{Button, ButtonAppearance, Icon, InputState, Sizable as _, Text, TextRole};
+use crate::size::is_compact;
+use crate::{Button, ButtonAppearance, FluentSize, InputState, Sizable as _, Text, TextRole};
 
 /// Base deferred priority matching `gpui_kit::base::Dialog` (`10 + layer`).
 const DIALOG_BASE_PRIORITY: usize = 10;
@@ -2365,6 +2367,19 @@ impl RenderOnce for Dialog {
                 ));
         }
 
+        // A dialog has no size of its own: its close button is a small one in
+        // a compact application and a medium one in any other.
+        let close_size = if is_compact(FluentSize::Small, cx) {
+            FluentSize::Small
+        } else {
+            FluentSize::Medium
+        };
+        let close_icon = dismiss_icon(IconName::Dismiss24, close_size, cx);
+        // A small button is shorter than a line of the title and is centred on
+        // the first one. A medium one is taller, and starts where the row does.
+        let title_line = TextRole::Subtitle1.token(cx.fluent()).line_height;
+        let close_drop = (close_size == FluentSize::Small)
+            .then(|| (title_line - close_size.control_height()) / 2.);
         let close_button = {
             let text = crate::TextOverrides::current(cx);
             let handle = self.handle.clone();
@@ -2374,11 +2389,11 @@ impl RenderOnce for Dialog {
                     // closes on every activation, and keeps the click from
                     // reaching the wrapper and closing twice.
                     Button::new(part::CLOSE)
-                        .medium()
+                        .with_size(close_size)
                         .with_appearance(ButtonAppearance::Subtle)
                         // The glyph of Fluent's "Title custom action" story:
                         // the 24px drawing, at the 20px of a button's glyph.
-                        .icon(Icon::new(IconName::Dismiss24))
+                        .icon(close_icon)
                         .accessibility_label(
                             self.close_label
                                 .clone()
@@ -2450,7 +2465,12 @@ impl RenderOnce for Dialog {
                                                     .flex_grow_1(),
                                             ),
                                     )
-                                    .when(closable, |this| this.child(close_button())),
+                                    .when(closable, |this| match close_drop {
+                                        Some(drop) => this.child(
+                                            div().flex_none().mt(drop).child(close_button()),
+                                        ),
+                                        None => this.child(close_button()),
+                                    }),
                             ),
                             // A closable non-modal dialog always shows its
                             // close button even without a title so it stays
