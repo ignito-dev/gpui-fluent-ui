@@ -12,10 +12,15 @@
 - **Behaviour change:** Enter and Space on a focused document tab call
   `on_select` once, when the key is let go. They called it when the key went
   down, again when it was let go, and for each repeat of a held key.
-- **Behaviour change:** the unsaved dots of document tabs, and of the tabs of a
-  dock, have the brand colour. They had the text colour of their tab.
-  `DocumentTabs::brand_unsaved_marks(false)` gives the dots of a strip of document
-  tabs that colour again; a dock has no such setting.
+- **Behaviour change:** the unsaved dots of document tabs in the Connected
+  appearance have the brand colour. They had the text colour of their tab, which
+  `DocumentTabs::brand_unsaved_marks(false)` gives them again.
+- **Behaviour change:** document tabs in the Underline appearance, and with them
+  the tabs of a dock, no longer show a dot for unsaved changes. They look as they
+  do without changes, and keep their close button. Screen readers and the all-tabs
+  menu still say "Modified". `DocumentTab::status_icon` can show the changes on a
+  tab. See [Unsaved changes on Underline
+  tabs](docs/components/documenttabs.md#unsaved-changes-on-underline-tabs).
 - Add `DocumentTab::status_icon`, which shows an icon after the title of a
   document tab, with a label for screen readers and the all-tabs menu. See
   [Marking tabs](docs/components/documenttabs.md#marking-tabs).

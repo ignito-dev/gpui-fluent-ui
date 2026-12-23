@@ -433,18 +433,22 @@ fn reordering_back_to_the_start_in_rtl_keeps_the_tab_visible(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn a_modified_panel_supplies_its_unsaved_mark_and_context_menu(cx: &mut TestAppContext) {
+fn a_modified_panel_is_announced_and_supplies_its_context_menu(cx: &mut TestAppContext) {
     let stage = Stage::open(cx);
     let [budget, photos] = stage.pages(cx, ["Q3 budget", "Holiday photos"]);
     one_group(&stage, cx, &[&budget, &photos]);
 
     on(cx, stage.window, |window, _| {
-        assert!(
-            window
-                .try_find(documenttabs::part::unsaved(&key(&budget).to_string()))
-                .is_some()
-        );
-        assert!(window.try_find((part::CLOSE, key(&budget))).is_none());
+        // Its tab shows no dot, and keeps its close button.
+        assert!(window.try_find(documenttabs::part::UNSAVED).is_none());
+        for page in [&budget, &photos] {
+            let id = documenttabs::part::unsaved(&key(page).to_string());
+            assert!(window.try_find(id).is_none());
+            assert!(window.try_find((part::CLOSE, key(page))).is_some());
+        }
+        for (page, expected) in [(&budget, Some("Modified")), (&photos, None)] {
+            assert_eq!(window.find(tab(page)).description(), expected);
+        }
     });
     stage.press(cx, "tab");
     stage.press(cx, "shift-f10");

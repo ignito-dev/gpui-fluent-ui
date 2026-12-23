@@ -1,5 +1,5 @@
 //! DocumentTabs: a horizontal strip of open documents, with Connected
-//! (title-bar) and Underline (pane) appearances, close buttons, unsaved marks,
+//! (title-bar) and Underline (pane) appearances, close buttons, unsaved dots,
 //! pinned tabs, scrolling overflow, an all-tabs menu, a new-tab button,
 //! per-tab context menus and drag-to-reorder within the strip.
 //!
@@ -54,7 +54,7 @@ pub mod part {
     pub const STATUS_ICON: &str = "status-icon";
     /// Prefix for a tab's close button id (see [`close`]).
     pub const CLOSE: &str = "close";
-    /// Prefix for a modified tab's unsaved dot id (see [`unsaved`]).
+    /// Prefix for a modified Connected tab's unsaved dot id (see [`unsaved`]).
     pub const UNSAVED: &str = "unsaved";
     /// Prefix for a pinned tab's pin glyph id (see [`pin`]).
     pub const PIN: &str = "pin";
@@ -191,7 +191,8 @@ pub enum DocumentTabsAppearance {
     Connected,
     /// Inside a pane, matching Fluent's `TabList` horizontal subtle small:
     /// transparent strip, subtle fills, semibold selected label with width held
-    /// and a 2px `colorCompoundBrandStroke` bottom indicator.
+    /// and a 2px `colorCompoundBrandStroke` bottom indicator. Its tabs have no
+    /// unsaved dot: see [`DocumentTab::modified`].
     Underline,
 }
 
@@ -207,8 +208,8 @@ pub enum DocumentTabsCloseButtonOverlayMode {
     #[default]
     OnPointerOver,
     /// Every closable tab shows its close button even when unselected and
-    /// unhovered. Modified tabs still show the unsaved dot at rest and swap it
-    /// for the close button on hover.
+    /// unhovered. Modified Connected tabs still show the unsaved dot at rest
+    /// and swap it for the close button on hover.
     Always,
 }
 
@@ -303,9 +304,14 @@ impl DocumentTab {
         self
     }
 
-    /// Marks the document as having unsaved changes: shows the 8px filled
-    /// circle in the close square at rest, swapping to the close button on
-    /// hover.
+    /// Marks the document as having unsaved changes, in the tab's accessible
+    /// description and its entry in the all-tabs menu.
+    ///
+    /// A [`Connected`](DocumentTabsAppearance::Connected) tab also shows it: an
+    /// 8px filled circle in the close square at rest, which the close button
+    /// replaces on hover. An [`Underline`](DocumentTabsAppearance::Underline)
+    /// tab looks as it does without changes. To show them there, give it a
+    /// [`status_icon`](Self::status_icon).
     pub fn modified(mut self, modified: bool) -> Self {
         self.modified = modified;
         self
@@ -1341,14 +1347,15 @@ impl DocumentTabs {
         self.all_tabs_menu
     }
 
-    /// Whether the unsaved marks are drawn in the brand colour, as they are by
-    /// default. With `false` each has its tab's text colour.
+    /// Whether the unsaved dots of [`Connected`](DocumentTabsAppearance::Connected)
+    /// tabs are drawn in the brand colour, as they are by default. With `false`
+    /// each has its tab's text colour. Underline tabs have no dot.
     pub fn brand_unsaved_marks(mut self, brand: bool) -> Self {
         self.brand_unsaved_marks = brand;
         self
     }
 
-    /// Whether the unsaved marks are drawn in the brand colour.
+    /// Whether the unsaved dots are drawn in the brand colour.
     pub fn has_brand_unsaved_marks(&self) -> bool {
         self.brand_unsaved_marks
     }
@@ -1767,7 +1774,9 @@ impl RenderOnce for DocumentTabs {
                 let is_pinned = tab.pinned;
                 let is_compact = is_pinned && (self.compact_pinned || tab.compact);
                 let is_closable = tab.is_closable();
-                let is_modified = tab.modified;
+                // An Underline tab has no dot: it looks as it does without
+                // unsaved changes.
+                let has_dot = tab.modified && is_connected;
                 let (handle, parts) = &handles[ix];
                 let handle = handle.clone();
                 let focus_visible = is_focus_visible(&handle, window);
@@ -1969,9 +1978,9 @@ impl RenderOnce for DocumentTabs {
                 };
 
                 // Trailing slot (24×24 at Medium, 20×20 at Small): pin glyph
-                // (pinned), unsaved dot -> close button on hover (modified),
-                // or close button (closable).
-                let has_trailing = !is_compact && (is_pinned || is_closable || is_modified);
+                // (pinned), unsaved dot -> close button on hover (modified, on a
+                // Connected strip), or close button (closable).
+                let has_trailing = !is_compact && (is_pinned || is_closable || has_dot);
                 let trailing_el = has_trailing.then(|| {
                     if is_pinned {
                         let fg_pressed = palette.fg_pressed;
@@ -1992,7 +2001,7 @@ impl RenderOnce for DocumentTabs {
                                     }),
                             )
                             .into_any_element()
-                    } else if is_modified && !is_hovered {
+                    } else if has_dot && !is_hovered {
                         // Unsaved dot at rest (whether selected or unselected);
                         // hovering the tab replaces it with the close button.
                         div()

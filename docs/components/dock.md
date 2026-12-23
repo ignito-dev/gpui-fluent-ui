@@ -152,9 +152,11 @@ scale. The Maximize button is always 24px. Panels keep their own sizes.
   back with `DockArea::toggle_dock`.
 - When tabs overflow, the strip shows scroll buttons. **All tabs** lists
   every visible tab in the group and scrolls the selected tab into view.
-- Implement `DockPanel::modified` to show the unsaved mark, a dot in the brand
-  colour as [DocumentTabs](documenttabs.md) draws it. The panel supplies that
-  state, and the usual close rules still apply.
+- Implement `DockPanel::modified` to say that a panel has unsaved changes. Its
+  tab is described as "Modified" to a screen reader and in the **All tabs** menu,
+  but shows no dot, as no
+  [Underline tab](documenttabs.md#unsaved-changes-on-underline-tabs) does. The
+  usual close rules still apply.
 - Implement `DockPanel::tab_context_menu` to supply a `MenuList` for that
   panel. The default list is empty.
 

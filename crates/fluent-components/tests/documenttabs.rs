@@ -2357,7 +2357,11 @@ fn selected_tab_aligns_with_its_neighbor_at_every_scale(cx: &mut TestAppContext)
     use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 
     fn origins(window: &mut Window, cx: &mut App, id: &str) -> [Pixels; 4] {
-        let mark = bounds_of(window, part::unsaved(id));
+        // An Underline tab has its close button there from the start.
+        let mark = match window.try_find(part::unsaved(id)) {
+            Some(dot) => dot.bounds(),
+            None => bounds_of(window, part::close(id)),
+        };
         window.pointer_move(mark.center(), None, cx);
         window.render_frame(cx);
         // Hover swaps the mark for the close button. Measure the painted
@@ -3077,16 +3081,24 @@ fn tabs_grow_with_the_text_and_keep_their_glyphs(cx: &mut TestAppContext) {
 
                         // Glyphs and buttons keep their size, centred.
                         let icon = window.within(part::tab("budget")).find(part::ICON);
+                        let dot = window.try_find(part::unsaved("photos"));
+                        assert_eq!(
+                            dot.is_some(),
+                            appearance == DocumentTabsAppearance::Connected,
+                            "{case}"
+                        );
                         for (bounds, edge) in [
                             (icon.bounds(), 16.),
                             (bounds_of(window, part::close("budget")), trailing),
-                            (bounds_of(window, part::unsaved("photos")), trailing),
                             (bounds_of(window, part::ALL_TABS), 24.),
                             (
                                 bounds_of(window, part::NEW_TAB),
                                 if tier == FluentSize::Small { 24. } else { 32. },
                             ),
-                        ] {
+                        ]
+                        .into_iter()
+                        .chain(dot.map(|dot| (dot.bounds(), trailing)))
+                        {
                             assert_eq!(bounds.size, size(px(edge), px(edge)), "{case}");
                             assert!(
                                 (bounds.center().y - tab.center().y).abs() <= px(1.),
@@ -5038,12 +5050,13 @@ fn keyboard_activation_edge_cases_match_other_controls(cx: &mut TestAppContext) 
     }
 }
 
-// --- Status icons and the colour of unsaved marks ----------------------------
+// --- Status icons and unsaved dots -------------------------------------------
 
 const SCALES: [f32; 5] = [1., 1.25, 1.5, 1.75, 2.];
 
 /// Four tabs of one title, each with another trailing part: a close button,
-/// an unsaved dot, none and a pin, which comes first.
+/// an unsaved dot (a close button too on an Underline strip), none and a pin,
+/// which comes first.
 fn four_kinds() -> Vec<Doc> {
     let doc = |id| Doc::new(id, "Q3 budget");
     vec![
@@ -5179,7 +5192,10 @@ fn a_status_icon_sits_between_the_title_and_the_trailing_part(cx: &mut TestAppCo
                                 );
                                 let trailing = match id {
                                     "close" => Some(part::close(id)),
-                                    "dot" => Some(part::unsaved(id)),
+                                    "dot" if appearance == DocumentTabsAppearance::Connected => {
+                                        Some(part::unsaved(id))
+                                    }
+                                    "dot" => Some(part::close(id)),
                                     "pin" => Some(part::pin(id)),
                                     _ => None,
                                 };
@@ -5352,6 +5368,146 @@ fn a_compact_tab_announces_its_status_without_drawing_it(cx: &mut TestAppContext
             });
         }
     }
+}
+
+/// A tab of an Underline strip has the same parts in the same places with and
+/// without unsaved changes, and says it has them. On a Connected strip the dot
+/// takes the place of the close button, or makes room for itself without one.
+#[gpui_kit::test]
+fn only_connected_tabs_show_unsaved_changes(cx: &mut TestAppContext) {
+    use fluent_components::DocumentTabsCloseButtonOverlayMode::{Always, OnPointerOver};
+
+    let doc = |id: &str| Doc::new(id, "Q3 budget");
+    let docs = vec![
+        doc("close"),
+        doc("other"),
+        Doc {
+            closable: false,
+            ..doc("fixed")
+        },
+        Doc {
+            pinned: true,
+            ..doc("pin")
+        },
+        Doc {
+            pinned: true,
+            compact: true,
+            ..doc("small")
+        },
+    ];
+    let modified: Vec<Doc> = docs
+        .iter()
+        .cloned()
+        .map(|doc| Doc {
+            modified: true,
+            ..doc
+        })
+        .collect();
+    let ids = ["close", "other", "fixed", "pin", "small"];
+    for appearance in BOTH {
+        let is_connected = appearance == DocumentTabsAppearance::Connected;
+        for tier in [FluentSize::Medium, FluentSize::Small] {
+            for (mode, brand) in [(OnPointerOver, true), (Always, true), (Always, false)] {
+                for rtl in [false, true] {
+                    set_rtl(cx, rtl);
+                    let pair =
+                        Pair::mount(cx, docs.clone(), modified.clone(), "close", move |strip| {
+                            strip
+                                .with_appearance(appearance)
+                                .with_size(tier)
+                                .with_close_button_overlay_mode(mode)
+                                .brand_unsaved_marks(brand)
+                        });
+                    on(cx, pair.window, |window, cx| {
+                        for selected in ["close", "fixed"] {
+                            pair.select(window, selected, cx);
+                            let [plain, marked] = ["plain", "marked"].map(|strip| {
+                                let origin = bounds_of(window, strip).origin;
+                                ids.map(|id| {
+                                    let mut strip = window.within(strip);
+                                    let tab = strip.find(part::tab(id)).bounds();
+                                    let tab_parts = strip.within(part::tab(id));
+                                    let parts = [
+                                        Some(part::TITLE.into()),
+                                        Some(part::ICON.into()),
+                                        Some(part::close(id)),
+                                        Some(part::pin(id)),
+                                        Some(part::unsaved(id)),
+                                    ]
+                                    .map(
+                                        |part: Option<SharedString>| {
+                                            let part = tab_parts.try_find(part?)?;
+                                            Some(part.bounds() - origin)
+                                        },
+                                    );
+                                    (id, tab - origin, parts)
+                                })
+                            });
+                            let case = format!(
+                                "{appearance:?} {tier:?} {mode:?} rtl {rtl}, {selected} selected"
+                            );
+                            for (id, _, [.., dot]) in &marked {
+                                let has_dot =
+                                    is_connected && ["close", "other", "fixed"].contains(id);
+                                assert_eq!(dot.is_some(), has_dot, "{case}: {id}");
+                            }
+                            if !is_connected {
+                                assert_eq!(marked, plain, "{case}");
+                            }
+                            for (id, expected) in [
+                                ("close", "Modified"),
+                                ("fixed", "Modified"),
+                                ("pin", "Pinned, Modified"),
+                            ] {
+                                let strip = window.within("marked");
+                                let tab = strip.find(part::tab(id));
+                                assert_eq!(tab.description(), Some(expected), "{case}: {id}");
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Underline tabs keep their widths, and with them the scroll position, when
+/// one gets unsaved changes. The all-tabs menu names those.
+#[gpui_kit::test]
+fn an_underline_tab_keeps_its_width_when_it_is_modified(cx: &mut TestAppContext) {
+    let docs: Vec<Doc> = (0..8)
+        .map(|ix| Doc {
+            closable: ix % 2 == 0,
+            ..Doc::new(&format!("doc-{ix}"), "Holiday photos")
+        })
+        .collect();
+    let h = mount_strip(cx, SMALL_WINDOW, docs, "doc-3", |strip| {
+        strip.with_appearance(DocumentTabsAppearance::Underline)
+    });
+    let tabs = |cx: &mut TestAppContext| {
+        on(cx, h.window, |window: &mut Window, cx: &mut App| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            (0..8)
+                .map(|ix| bounds_of(window, part::tab(&format!("doc-{ix}"))))
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = tabs(cx);
+    for ix in [2, 3, 4] {
+        h.docs.borrow_mut()[ix].modified = true;
+        assert_eq!(tabs(cx), before, "doc-{ix} modified");
+    }
+    on(cx, h.window, |window, cx| {
+        window.click(part::ALL_TABS, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        for (id, is_listed) in [("doc-1", false), ("doc-2", true), ("doc-3", true)] {
+            let entry = window.within(part::all_tabs_item(id));
+            let note = entry.try_find(menu_part::SUB_TEXT);
+            assert_eq!(note.is_some(), is_listed, "{id}");
+        }
+    });
 }
 
 /// Screen readers get the label of a status icon, after Pinned and Modified and

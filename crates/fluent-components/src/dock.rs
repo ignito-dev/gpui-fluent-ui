@@ -135,7 +135,8 @@ pub trait DockPanel: Panel {
         None
     }
 
-    /// Whether the tab shows an unsaved mark, in the brand colour.
+    /// Whether the panel has unsaved changes. The tab says so in its accessible
+    /// description and in the all-tabs menu, and shows no dot.
     fn modified(&self, _cx: &App) -> bool {
         false
     }

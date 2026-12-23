@@ -86,7 +86,8 @@ pub fn case(
             })
         }
 
-        // Modified tab hovered: unsaved dot swaps to the close button.
+        // Modified tab hovered: the unsaved dot of a Connected tab swaps to the
+        // close button, and an Underline tab keeps the one it has.
         (Scene::ConnectedUnsaved | Scene::UnderlineUnsaved, n) if n.ends_with("/unsaved/hover") => {
             worker.session(base, page, case, |session| {
                 hover_element(session, &part::tab("budget"))?;

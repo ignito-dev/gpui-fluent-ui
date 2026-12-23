@@ -1,7 +1,7 @@
 # DocumentTabs
 
 Document tabs: a horizontal strip of open documents, each with a title, an
-optional icon, a close button, an unsaved mark, a pinned state and a context
+optional icon, a close button, an unsaved dot, a pinned state and a context
 menu, with scrolling overflow, an all-tabs menu, a new-tab button and
 drag-to-reorder within the strip.
 
@@ -55,9 +55,9 @@ and the new-tab tooltip is [Tooltip](tooltip.md) with the shortcut from
 | selection indicator | Underline, selected | `strokeWidthThick`, `borderRadiusCircular`, inset `spacingHorizontalSNudge`, `colorCompoundBrandStroke` / `Hover` / `Pressed` | 2 tall, 6 inset |
 | hover indicator | Underline, hover / pressed | `strokeWidthThick`, `borderRadiusCircular`, inset `spacingHorizontalSNudge`, `colorNeutralStroke1Hover` / `Pressed` | 2 tall, 6 inset |
 | separator | Connected, between two unselected non-hovered tabs | `strokeWidthThin`, `colorNeutralStroke2` | 1 × 16 |
-| close button | both | `FluentSize::Small.control_height()` square, `borderRadiusMedium`, `Dismiss16` at 16px in tab text colour (`colorNeutralForeground1Hover`/`Pressed` or `…2Hover`/`Pressed` when hovered/pressed); shown on selected, hovered or focused tabs by default (`OnPointerOver`), or on every closable unmodified tab under `Always`; selected Connected hover `colorSubtleBackgroundHover`, pressed `colorSubtleBackgroundPressed`; hovered tab fill steps to `colorSubtleBackgroundPressed` / `colorNeutralBackground3Pressed` | 24 × 24; 4; 16 |
-| unsaved mark | unpinned and modified, at rest | `Circle12Filled` at 8px in `colorCompoundBrandForeground1` / `Hover` / `Pressed`, on every tab (in high contrast the tab's text colour where the tab is filled with the highlight colour), centred in the 24×24 trailing square; becomes the close button on hover | 8 |
-| unsaved mark | with `brand_unsaved_marks(false)` | the tab's text colour (`colorNeutralForeground1` selected, `colorNeutralForeground2` unselected) | 8 |
+| close button | both | `FluentSize::Small.control_height()` square, `borderRadiusMedium`, `Dismiss16` at 16px in tab text colour (`colorNeutralForeground1Hover`/`Pressed` or `…2Hover`/`Pressed` when hovered/pressed); shown on selected, hovered or focused tabs by default (`OnPointerOver`), or on every closable tab under `Always`, except where a Connected tab has its unsaved dot; selected Connected hover `colorSubtleBackgroundHover`, pressed `colorSubtleBackgroundPressed`; hovered tab fill steps to `colorSubtleBackgroundPressed` / `colorNeutralBackground3Pressed` | 24 × 24; 4; 16 |
+| unsaved dot | Connected, unpinned and modified, at rest (Underline tabs have none) | `Circle12Filled` at 8px in `colorCompoundBrandForeground1` / `Hover` / `Pressed`, on every tab (in high contrast the tab's text colour where the tab is filled with the highlight colour), centred in the 24×24 trailing square; becomes the close button on hover | 8 |
+| unsaved dot | Connected, with `brand_unsaved_marks(false)` | the tab's text colour (`colorNeutralForeground1` selected, `colorNeutralForeground2` unselected) | 8 |
 | status icon | with `status_icon`, not on a compact pinned tab | 16×16 in the tab icon's colour, after the title and before the trailing square, with the tab's internal gap on both sides | 16 |
 | pin mark | pinned, normal | `Pin12` at 12px in tab text colour, centred in the 24×24 trailing square (takes precedence over the unsaved dot when a tab is both pinned and modified; modified status is still surfaced in the accessible description and All-tabs menu) | 12 |
 | pin icon | pinned, compact with no icon | `Pin16` at 16px in the tab's icon colour | 16 |
@@ -264,14 +264,14 @@ impl Render for Documents {
 | What | Builder | Values |
 | --- | --- | --- |
 | Appearance | `with_appearance(DocumentTabsAppearance)` | `Connected` (default), `Underline` |
-| Close-button visibility | `with_close_button_overlay_mode(DocumentTabsCloseButtonOverlayMode)` | `OnPointerOver` (default: selected, hovered or focused tab), `Always` (every closable unmodified tab) |
+| Close-button visibility | `with_close_button_overlay_mode(DocumentTabsCloseButtonOverlayMode)` | `OnPointerOver` (default: selected, hovered or focused tab), `Always` (every closable tab, except where a Connected tab has its unsaved dot) |
 | Tabs | `tab(DocumentTab)`, `tabs(impl IntoIterator<Item = DocumentTab>)` | Pinned tabs are always laid out first, before unpinned tabs |
 | Selection | `selected_value(impl Into<SharedString>)` | Controlled; matches a tab's id |
 | Size | `Sizable` (`small()`, `medium()`, `large()`, `with_size(FluentSize)`) | Unset by default (follows `control_size`); Small uses 24px tabs (28px standalone Connected / 24px Underline) and opens small menus; Large maps to Medium |
 | Title-bar layout | `in_title_bar()` | Fills its parent `TitleBar` (`TitleBar::tall()` for Medium, or either `TitleBar::new()` 32px or `TitleBar::tall()` 48px for Small), aligns tabs to the bottom, leaves the strip background transparent so it inherits the bar's fill or translucent backdrop, occludes tabs and buttons from `WindowControlArea::Drag`, and leaves a trailing drag area |
 | Compact pinned tabs | `compact_pinned(bool)` | Draws pinned tabs as icon-only squares matching the tab height |
 | All-tabs menu | `all_tabs_menu(bool)` | Adds a 24×24 chevron-down button opening a `Menu` of every tab |
-| Unsaved marks in the brand colour | `brand_unsaved_marks(bool)` | `true` by default. With `false` each mark has its tab's text colour |
+| Unsaved dots in the brand colour | `brand_unsaved_marks(bool)` | `true` by default. With `false` each dot has its tab's text colour. Underline tabs have no dot |
 | New-tab button | `on_new_tab(Fn(&(), &mut Window, &mut App))` | Shows a subtle `+` button matching the tab height after the tabs; tooltip includes the shortcut bound to `NewTab` when one exists |
 | New-tab tooltip | `new_tab_tooltip(impl Into<SharedString>)` | Overrides the default `"New tab"` (or `"New tab (<shortcut>)"`) |
 | Tab context menu | `context_menu(Fn(&DocumentTab, &mut Window, &mut App) -> MenuList)` | Wraps each tab in `ContextMenu` (right-click, Control+click on macOS, Shift+F10, Menu key) |
@@ -327,7 +327,7 @@ strip grows with it.
 | --- | --- | --- |
 | Identity and title | `DocumentTab::new(id, title)` | `id` is reported by events; `title` is shown and announced |
 | Icon | `icon(impl Into<Icon>)`, `selected_icon(impl Into<Icon>)` | 16×16 leading glyph |
-| Unsaved state | `modified(bool)` | Shows the 8px filled circle at rest; becomes the close button on hover; adds `"Modified"` to the accessible description |
+| Unsaved state | `modified(bool)` | Adds `"Modified"` to the accessible description and the all-tabs menu. A Connected tab shows an 8px filled circle at rest, which becomes the close button on hover; an Underline tab [shows nothing](#unsaved-changes-on-underline-tabs) |
 | Pinned state | `pinned(bool)` | Sorted before unpinned tabs; shows the 12px pin glyph; cannot be closed until unpinned; adds `"Pinned"` to the accessible description |
 | Compact pinned | `compact(bool)` | Draws this pinned tab as an icon-only square of the tab height |
 | Closable | `closable(bool)` | `true` by default; `false` hides the close button and ignores middle-click and Delete |
@@ -368,8 +368,33 @@ then nothing but the glyph says what is meant.
   state. In high contrast it has the colour of the tab's icon instead.
 - The square of a compact pinned tab has no room for the status icon, whose
   label is still announced and listed.
-- The unsaved mark has the brand colour. `DocumentTabs::brand_unsaved_marks(false)`
-  gives it the text colour of its tab.
+- The unsaved dot of a Connected tab has the brand colour.
+  `DocumentTabs::brand_unsaved_marks(false)` gives it the text colour of its tab.
+
+### Unsaved changes on Underline tabs
+
+An Underline tab with unsaved changes looks like one without: it has no dot, and
+its close button stays where it is. A screen reader still describes it as
+"Modified", and so does the all-tabs menu. To show the changes on the tab, give
+it a status icon in place of `modified`:
+
+```rust
+use gpui_fluent_ui::{
+    assets::IconName,
+    component::{DocumentTab, Icon},
+    *,
+};
+
+fn budget_tab(has_changes: bool) -> DocumentTab {
+    let tab = DocumentTab::new("budget", "Q3 budget");
+    if has_changes {
+        let dot = Icon::new(IconName::Circle12Filled).with_edge(px(8.));
+        tab.status_icon(dot, "Modified")
+    } else {
+        tab
+    }
+}
+```
 
 ### Actions
 
@@ -407,8 +432,8 @@ never selects the tab or starts a drag. By default
 (`DocumentTabsCloseButtonOverlayMode::OnPointerOver`), the close button is
 shown on the selected tab and revealed on hover, keyboard focus or press on
 unselected tabs; `DocumentTabsCloseButtonOverlayMode::Always` keeps it visible
-on every closable unmodified tab without changing tab widths, truncation or
-overflow. Modified tabs always show the unsaved dot at rest and swap it for the
+on every closable tab without changing tab widths, truncation or overflow.
+Modified Connected tabs always show the unsaved dot at rest and swap it for the
 close button on hover.
 
 **Pinned tabs.** Pinned tabs are always laid out before unpinned tabs while
@@ -537,8 +562,9 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
   `selection()`, reserving `selected(bool)` for `Selectable`.
 - **Status icons are an option beyond WinUI's `TabView`.** The icon follows the
   title, so that titles stay in line.
-- **Unsaved marks have the brand colour**, so that they stand out from the
-  titles. `brand_unsaved_marks(false)` gives them the text colour.
+- **Unsaved dots have the brand colour**, so that they stand out from the
+  titles. `brand_unsaved_marks(false)` gives them the text colour. Underline
+  tabs, which sit inside a pane, have none.
 - **Reordering stays within one strip.** Per the desktop tier's scope, moving
   tabs between panes, docks or windows is left to the application and to the
   later Dock integration batch.

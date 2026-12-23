@@ -35,12 +35,34 @@ fn own() -> Hsla {
     rgb(0x12_9A_57).into()
 }
 
-/// Two unsaved tabs that keep their dot under the pointer, the first selected.
-/// `brand` is what the strip is told of its dots, if anything.
+/// What the tabs of a [`strip`] are given.
+#[derive(Clone, Copy, Debug)]
+struct Marks {
+    is_modified: bool,
+    is_closable: bool,
+    /// What the strip is told of its dots, if anything.
+    brand: Option<bool>,
+    /// The status icon's own colour.
+    color: Option<Hsla>,
+}
+
+/// Unsaved tabs that keep their dot under the pointer, having no close button.
+const UNSAVED: Marks = Marks {
+    is_modified: true,
+    is_closable: false,
+    brand: None,
+    color: None,
+};
+
+const BOTH: [DocumentTabsAppearance; 2] = [
+    DocumentTabsAppearance::Connected,
+    DocumentTabsAppearance::Underline,
+];
+
+/// Two tabs, the first selected.
 fn strip(
     appearance: DocumentTabsAppearance,
-    brand: Option<bool>,
-    color: Option<Hsla>,
+    marks: Marks,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -53,10 +75,10 @@ fn strip(
     let tabs = TABS.map(|id| {
         let icon = Icon::new(IconName::Circle12Filled);
         DocumentTab::new(id, "Q3 budget")
-            .modified(true)
-            .closable(false)
+            .modified(marks.is_modified)
+            .closable(marks.is_closable)
             .status_icon(
-                match color {
+                match marks.color {
                     Some(color) => icon.with_color(color),
                     None => icon,
                 },
@@ -68,50 +90,52 @@ fn strip(
         .tabs(tabs)
         .selected_value("on")
         .on_select(|_, _, _| {});
-    div().w(px(400.)).child(match brand {
+    div().w(px(400.)).child(match marks.brand {
         Some(brand) => strip.brand_unsaved_marks(brand),
         None => strip,
     })
+}
+
+/// The strip with the pointer in `state` on `tab`.
+fn draw(harness: &mut Harness, marks: Marks, case: Case) -> Result<Capture> {
+    harness.session(
+        Spec::new().theme(case.theme).viewport(480., 120.),
+        move |window, cx| strip(case.appearance, marks, window, cx),
+        |session: &mut Session<'_>| {
+            let target = Target::element(part::tab(case.tab));
+            match case.state {
+                State::Rest => {}
+                State::Hover => session.hover(&target)?,
+                State::Pressed => session.press(&target)?,
+            }
+            session.capture()
+        },
+    )
 }
 
 /// Draws the strip and calls `check` with each tab in each state. Panics at the
 /// first that fails: the runner does not look at what a test returns.
 fn in_every_state(
     harness: &mut Harness,
-    brand: Option<bool>,
-    color: Option<Hsla>,
-    mut check: impl FnMut(&Capture, &FluentTheme, Case) -> Result<()>,
+    appearances: &[DocumentTabsAppearance],
+    marks: Marks,
+    mut check: impl FnMut(&mut Harness, &Capture, &FluentTheme, Case) -> Result<()>,
 ) {
     for &(theme, ..) in APPEARANCES.iter() {
         let tokens = harness.with_theme(theme, |theme, _| theme.clone());
-        for appearance in [
-            DocumentTabsAppearance::Connected,
-            DocumentTabsAppearance::Underline,
-        ] {
+        for &appearance in appearances {
             for tab in TABS {
                 for state in [State::Rest, State::Hover, State::Pressed] {
-                    let spec = Spec::new().theme(theme).viewport(480., 120.);
-                    let capture = harness.session(
-                        spec,
-                        move |window, cx| strip(appearance, brand, color, window, cx),
-                        |session: &mut Session<'_>| {
-                            let target = Target::element(part::tab(tab));
-                            match state {
-                                State::Rest => {}
-                                State::Hover => session.hover(&target)?,
-                                State::Pressed => session.press(&target)?,
-                            }
-                            session.capture()
-                        },
-                    );
                     let case = Case {
                         theme,
                         appearance,
                         tab,
                         state,
                     };
-                    if let Err(error) = capture.and_then(|capture| check(&capture, &tokens, case)) {
-                        panic!("{case:?}, brand {brand:?}: {error:#}");
+                    let checked = draw(harness, marks, case)
+                        .and_then(|capture| check(harness, &capture, &tokens, case));
+                    if let Err(error) = checked {
+                        panic!("{case:?}, {marks:?}: {error:#}");
                     }
                 }
             }
@@ -195,7 +219,9 @@ fn ensure_near(name: &str, painted: Rgba<u8>, expected: Hsla) -> Result<()> {
 fn unsaved_dots_have_the_brand_color_unless_told_to_have_the_texts() {
     let harness = &mut Harness::new().expect("the harness starts");
     for brand in [None, Some(true), Some(false)] {
-        in_every_state(harness, brand, None, |capture, theme, case| {
+        let marks = Marks { brand, ..UNSAVED };
+        let connected = &[DocumentTabsAppearance::Connected];
+        in_every_state(harness, connected, marks, |_, capture, theme, case| {
             let dot = center(capture, capture.element(part::unsaved(case.tab)))?;
             let expected = if brand == Some(false) {
                 case.text(theme)
@@ -216,9 +242,36 @@ fn unsaved_dots_have_the_brand_color_unless_told_to_have_the_texts() {
     }
 }
 
+/// With and without a close button, to the pixel.
+fn an_underline_tab_looks_the_same_with_unsaved_changes() {
+    let harness = &mut Harness::new().expect("the harness starts");
+    let underline = &[DocumentTabsAppearance::Underline];
+    for is_closable in [false, true] {
+        for brand in [None, Some(false)] {
+            let modified = Marks {
+                is_closable,
+                brand,
+                ..UNSAVED
+            };
+            let saved = Marks {
+                is_modified: false,
+                ..modified
+            };
+            in_every_state(harness, underline, modified, |harness, capture, _, case| {
+                let saved = draw(harness, saved, case)?;
+                ensure!(
+                    capture.image == saved.image,
+                    "unsaved changes show in the picture"
+                );
+                Ok(())
+            });
+        }
+    }
+}
+
 fn a_status_icon_has_the_color_of_the_tabs_icon() {
     let harness = &mut Harness::new().expect("the harness starts");
-    in_every_state(harness, None, None, |capture, theme, case| {
+    in_every_state(harness, &BOTH, UNSAVED, |_, capture, theme, case| {
         let icon = center(
             capture,
             capture.element_within(part::tab(case.tab), part::STATUS_ICON),
@@ -229,7 +282,11 @@ fn a_status_icon_has_the_color_of_the_tabs_icon() {
 
 fn a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast() {
     let harness = &mut Harness::new().expect("the harness starts");
-    in_every_state(harness, None, Some(own()), |capture, theme, case| {
+    let marks = Marks {
+        color: Some(own()),
+        ..UNSAVED
+    };
+    in_every_state(harness, &BOTH, marks, |_, capture, theme, case| {
         let icon = center(
             capture,
             capture.element_within(part::tab(case.tab), part::STATUS_ICON),
@@ -246,6 +303,7 @@ fn a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast() {
 fn main() -> std::process::ExitCode {
     fluent_snapshot::runner::main(fluent_snapshot::capture_tests![
         unsaved_dots_have_the_brand_color_unless_told_to_have_the_texts,
+        an_underline_tab_looks_the_same_with_unsaved_changes,
         a_status_icon_has_the_color_of_the_tabs_icon,
         a_status_icon_keeps_a_color_of_its_own_except_in_high_contrast,
     ])
