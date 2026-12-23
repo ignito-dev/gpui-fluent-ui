@@ -128,7 +128,8 @@ impl Global for ControlSize {}
 /// something 12px. See [`Icon`](crate::Icon#in-a-compact-application) for the
 /// rule and for how an icon of your own follows it. The rows of its small menus
 /// touch, where Fluent leaves 2px between them; `MenuList::with_row_gap` sets
-/// another gap.
+/// another gap. So do the rows in the small lists of `Dropdown`, `Combobox`,
+/// `Select`, `AutoSuggestBox`, `TagPicker` and `FontPicker`.
 ///
 /// `Avatar`, `AvatarGroup`, `Persona`, `Badge`, `CounterBadge`, `PresenceBadge`,
 /// `Spinner`, `ProgressBar`, `Rating`, `RatingDisplay`, `SwatchPicker`, [`Icon`](crate::Icon),

@@ -43,7 +43,9 @@ popup surface and rows.
 
 Use `with_appearance` for the input surface and `invalid(true)` for a failed
 validation. An explicit size overrides the application density. Small fields open
-24px suggestion rows with caption text. Other sizes use 32px rows.
+24px suggestion rows with caption text. Other sizes use 32px rows. The rows are
+2px apart, except that 24px rows touch in a [compact
+application](README.md#compact-controls).
 
 ## Events
 

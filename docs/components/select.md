@@ -73,7 +73,7 @@ and names it.
 | Options | `option(ListboxOption)`, `options(..)`, `group(ListboxGroup)` | As a `Dropdown`'s: `ListboxOption::new(value, text)`, with `disabled(bool)`; `ListboxGroup::new(label)`, which ends in a line across the list unless it is the list's last entry |
 | Value | `selected_value(impl Into<SharedString>)` | The value of the chosen option |
 | Change | `on_change(impl Fn(&SharedString, &mut Window, &mut App) + 'static)` | The value of the option chosen, when it is not the one shown |
-| Size | `small()`, `medium()`, `large()` (`Sizable`) | 24px, 32px (default) and 40px tall. Single-line options are 24px in a small field and 32px otherwise |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | 24px, 32px (default) and 40px tall. Single-line options are 24px in a small field and 32px otherwise, 2px apart. The 24px ones touch in a [compact application](README.md#compact-controls) |
 | Appearance | `with_appearance(InputAppearance)` | `Outline` (default), `Underline`, `FilledDarker`, `FilledLighter`: the frame, as an `Input`'s. `FilledLighter` has Background 1's fill (`neutral_background_1`) and is for a surface that is not: Fluent shows it on Background 3 (`neutral_background_3`), and `FilledDarker` on Background 1 |
 | Invalid | `invalid(bool)` | Marks the value as failing validation: a red stroke until the select has focus. A disabled select is not drawn invalid |
 | Disabled | `disabled(bool)` | Shows the select without letting it be opened or focused |

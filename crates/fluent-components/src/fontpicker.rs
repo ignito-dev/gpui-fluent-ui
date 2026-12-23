@@ -132,6 +132,8 @@ pub struct FontPickerState {
     /// The rows' sizes for the virtual list, kept while the count and the
     /// row height stay the same.
     sizes: Rc<Vec<Size<Pixels>>>,
+    /// From the top of one row to the top of the next in the last frame.
+    pitch: Option<Pixels>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -172,6 +174,7 @@ impl FontPickerState {
             scroll: VirtualListScrollHandle::new(),
             pending: None,
             sizes: Rc::new(Vec::new()),
+            pitch: None,
             _subscriptions: vec![events],
         }
     }
@@ -594,10 +597,10 @@ impl RenderOnce for FontPicker {
         let mut selection_color = theme.colors.brand_background;
         selection_color.a = 0.4;
         let surface = theme.colors.neutral_background_1;
-        let option_metrics = crate::dropdown::OptionMetrics::new(size, theme);
+        let option_metrics = crate::dropdown::OptionMetrics::new(size, cx);
         let list_metrics = ListMetrics {
             row: option_metrics.height(theme),
-            gap: theme.spacing.vertical.xxs,
+            gap: option_metrics.gap,
             padding: theme.spacing.horizontal.xs,
         };
 
@@ -625,13 +628,14 @@ impl RenderOnce for FontPicker {
             let visible = state.visible();
             state.reconcile_active(&visible);
             // The scroll handle retains a pixel offset across frames. Once
-            // the rows change height that offset can hide the active family.
-            if state.navigation.open
-                && state
-                    .sizes
-                    .first()
-                    .is_some_and(|row| row.height != list_metrics.row)
-            {
+            // the rows change height, or the gap between them does, that
+            // offset can hide the active family.
+            let pitch = list_metrics.row + list_metrics.gap;
+            let has_changed = state
+                .pitch
+                .replace(pitch)
+                .is_some_and(|before| before != pitch);
+            if state.navigation.open && has_changed {
                 state.align_active(&visible);
             }
             let sizes = state.sizes(visible.len(), list_metrics.row);
@@ -1196,9 +1200,10 @@ impl Surface {
                 // Split the 4px list padding equally: 2px inside the virtual
                 // list gives the 2px keyboard focus ring room on all four sides
                 // without clipping, while 2px on the wrapper keeps scrolled
-                // rows clear of the popup border. Because the inter-row gap is
+                // rows clear of the popup border. Where the inter-row gap is
                 // also 2px, adjacent off-screen rows sit cleanly outside the
-                // clip when aligned to whole rows.
+                // clip when aligned to whole rows. The rows of a compact
+                // application touch, and show the 2px of padding next to them.
                 let ring_room = theme.stroke.thick;
                 let outer_pad = metrics.padding - ring_room;
                 let list = VirtualList::vertical(part::ROWS, host, sizes, &scroll, {

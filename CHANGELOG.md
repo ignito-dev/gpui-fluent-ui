@@ -31,6 +31,14 @@
 - Add `MenuList::with_row_gap`, which sets the gap between the rows of a menu and
   its submenus. `with_row_gap(px(2.))` gives a compact application the gap it
   had. See [Menu](docs/components/menu.md#sizes).
+- **Behaviour change:** the small lists of `Dropdown`, `Combobox`, `Select`,
+  `AutoSuggestBox`, `TagPicker` and `FontPicker` have no gap between their rows in
+  a compact application either. Lists with 32px rows, and small ones in any other
+  application, keep the 2px. `with_listbox_size(FluentSize::Medium)` keeps 32px
+  rows, with their gap, in the list of a compact `Dropdown` or `Combobox`.
+- Fix the open lists of `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox` and
+  `TagPicker` losing sight of the option the keyboard is on when the application
+  changes its density or text size.
 
 ## 0.2.3-alpha (2026-12-23)
 

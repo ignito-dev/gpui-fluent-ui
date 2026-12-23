@@ -40,6 +40,11 @@ crosses that close or clear something. [Icon](icon.md#in-a-compact-application)
 has the rule, which also holds for the icons you give a `Button`. A `.small()`
 control in an application that is not compact keeps Fluent's 20px.
 
+The rows of small [menus](menu.md#sizes) touch in a compact application, and so do
+the 24px rows in the lists of [Dropdown](dropdown.md), [Combobox](combobox.md),
+[Select](select.md), [AutoSuggestBox](autosuggestbox.md), [TagPicker](tagpicker.md)
+and [FontPicker](fontpicker.md). Elsewhere they are 2px apart, as Fluent has them.
+
 ## Access keys
 
 An access key is a letter that works a control with Alt from anywhere in the

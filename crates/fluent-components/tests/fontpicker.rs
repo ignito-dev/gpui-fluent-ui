@@ -1707,14 +1707,15 @@ fn changing_density_keeps_virtual_rows_aligned_and_selection_visible(cx: &mut Te
     open_with_pointer(cx, &mounted);
     on(cx, mounted.window, |window, cx| {
         window.render_frame(cx);
-        for tier in [FluentSize::Small, FluentSize::Medium] {
+        // The rows of a compact application touch.
+        for (tier, gap) in [(FluentSize::Small, 0.), (FluentSize::Medium, 2.)] {
             fluent_components::change_control_size(tier, cx);
             window.render_frame(cx);
             window.render_frame(cx);
             let list = window.find(part::LISTBOX).bounds();
             let row = window.find("Family 30").bounds();
             let height = tier.control_height();
-            assert_eq!(list.size.height, height * 8. + px(22.));
+            assert_eq!(list.size.height, height * 8. + px(gap * 7. + 8.));
             assert_eq!(row.size.height, height);
             assert!(row.top() >= list.top() && row.bottom() <= list.bottom());
             assert_eq!(active(&mounted, cx).as_deref(), Some("Family 30"));

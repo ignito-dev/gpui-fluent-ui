@@ -41,7 +41,7 @@ use gpui_kit::{
 
 use crate::dropdown::{
     ChangeHandler, DismissHandler, FIELD_MIN_WIDTH, FieldLook, FirstOption, LIST_CONTEXT,
-    LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics,
+    LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics, OptionRing,
     PickHandler, in_foreground, measure, option_status_id, typed_text,
 };
 use crate::input::InputAppearance;
@@ -959,7 +959,7 @@ impl RenderOnce for TagPicker {
             _ => (FluentSize::Medium, look.side_stroke(), look.stroke_thin),
         };
         let text = text_size.text(theme);
-        let option_metrics = OptionMetrics::new(text_size, theme);
+        let option_metrics = OptionMetrics::new(text_size, cx);
         let button_text = metrics.button_text.token(theme);
         let font_family = theme.font_family.clone();
         let font_features = theme.font_features.clone();
@@ -1830,7 +1830,12 @@ impl List {
     fn render(self, window: &mut Window, cx: &App) -> impl IntoElement + use<> {
         let theme = cx.fluent();
         let c = &theme.colors;
-        let count = flat(&self.entries).len();
+        let options = flat(&self.entries);
+        let count = options.len();
+        let active = self.active.as_ref();
+        let active = active.and_then(|active| options.iter().position(|o| o.value == *active));
+        self.scroll
+            .follow_pitch(self.metrics.pitch(theme), active, count);
         let mut position = 0;
         let mut groups = 0;
         let mut entries = Vec::with_capacity(self.entries.len());
@@ -1882,13 +1887,13 @@ impl List {
                             .aria_label(group.label.clone())
                             .flex()
                             .flex_col()
-                            .gap(theme.spacing.vertical.xxs)
+                            .gap(self.metrics.gap)
                             .child(label)
                             .children(options)
                             // The line Fluent draws after a group that is
                             // not the list's last entry.
                             .when(at != last, |this| {
-                                crate::dropdown::end_with_divider(this, theme)
+                                crate::dropdown::end_with_divider(this, self.metrics.gap, theme)
                             })
                             .into_any_element(),
                     );
@@ -1939,7 +1944,7 @@ impl List {
                         .max_h(room)
                         .flex()
                         .flex_col()
-                        .gap(theme.spacing.vertical.xxs)
+                        .gap(self.metrics.gap)
                         .p(theme.spacing.horizontal.xs)
                         .children(entries),
                 ),
@@ -2099,13 +2104,7 @@ impl List {
             // this option while focus stays in the field. Fluent draws it
             // just outside the option.
             .when(active && self.keyboard, |this| {
-                this.child(crate::focus::outline(
-                    window,
-                    px(0.),
-                    theme.stroke.thick,
-                    c.stroke_focus_2,
-                    theme.radius.medium,
-                ))
+                this.child(OptionRing::new(window, theme))
             })
             .a11y_disabled(disabled);
         let row = pointer.track(row).into_any_element();
