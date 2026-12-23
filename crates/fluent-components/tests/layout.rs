@@ -1293,6 +1293,106 @@ fn tab_release_after_a_click_does_not_reveal(cx: &mut TestAppContext) {
     });
 }
 
+/// Scrolls `region` so that the top of `id` is `at` below the region's.
+fn scroll_to(
+    window: &mut Window,
+    cx: &mut App,
+    region: &'static str,
+    id: (&'static str, usize),
+    at: Pixels,
+) {
+    let shift = window.find(region).bounds().top() + at - window.find(id).bounds().top();
+    window.scroll(region, ScrollDelta::Pixels(point(px(0.), shift)), cx);
+    window.render_frame(cx);
+}
+
+/// Presses `key` and lets go of it, with the frames in between that a person's
+/// press has.
+fn press_and_release(cx: &mut TestAppContext, window: AnyWindowHandle, key: &'static str) {
+    on(cx, window, |w, cx| key_down(w, cx, key));
+    on(cx, window, |w, cx| w.render_frame(cx));
+    on(cx, window, |w, cx| release_key(w, cx, key));
+}
+
+#[gpui_kit::test]
+fn tab_keeps_a_control_of_a_tall_part_in_view(cx: &mut TestAppContext) {
+    fn rows() -> AnyElement {
+        let rows = (0..40usize).map(|i| match i % 2 {
+            0 => Checkbox::new(("option", i))
+                .label(format!("Option {i}"))
+                .into_any_element(),
+            _ => Button::new(("option", i))
+                .label(format!("Option {i}"))
+                .into_any_element(),
+        });
+        stack(Space::S).children(rows).into_any_element()
+    }
+    fn options(scroll: &ScrollHandle) -> AnyElement {
+        let options = div()
+            .id("options")
+            .test_support()
+            .h(px(200.))
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .child(KeptInView::new(rows()));
+        reveal_tab_focus(options, scroll).into_any_element()
+    }
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for region in ["page", dialog::part::CONTENT, drawer::part::BODY, "options"] {
+        let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+        let window = mount(cx, size(px(640.), px(480.)), move |_, _| match region {
+            "page" => Page::new("page")
+                .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            dialog::part::CONTENT => Dialog::new("settings", &dialog)
+                .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            drawer::part::BODY => Drawer::new("settings")
+                .open(true)
+                .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            _ => options(&scroll),
+        });
+        let is_in_view = |w: &Window, id: (&'static str, usize)| {
+            let (outer, inner) = (w.find(region).bounds(), w.find(id).bounds());
+            inner.top() >= outer.top() && inner.bottom() <= outer.bottom()
+        };
+        let [from, to] = [("option", 20usize), ("option", 21usize)];
+        on(cx, window, |w, cx| {
+            scroll_to(w, cx, region, from, px(40.));
+            w.click(from, cx);
+        });
+        let before = on(cx, window, |w, _| {
+            assert!(is_in_view(w, to), "{region}");
+            w.find(to).bounds()
+        });
+        press_and_release(cx, window, "tab");
+        on(cx, window, |w, _| {
+            assert_eq!(w.find(to).focused(), Some(true), "{region}");
+            assert_eq!(w.find(to).bounds(), before, "{region}");
+        });
+
+        // Cut off at the top, it comes into view itself.
+        on(cx, window, |w, cx| scroll_to(w, cx, region, from, px(-8.)));
+        press_and_release(cx, window, "shift-tab");
+        on(cx, window, |w, cx| {
+            assert_eq!(w.find(from).focused(), Some(true), "{region}");
+            assert!(is_in_view(w, from), "{region}");
+            // As it does from under the bottom edge.
+            let height = w.find(region).bounds().size.height;
+            scroll_to(w, cx, region, to, height + px(8.));
+        });
+        press_and_release(cx, window, "tab");
+        on(cx, window, |w, _| {
+            assert_eq!(w.find(to).focused(), Some(true), "{region}");
+            assert!(is_in_view(w, to), "{region}");
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn ctrl_tab_does_not_reveal(cx: &mut TestAppContext) {
     with_clipped_first_option(cx, |window, cx| {

@@ -13,6 +13,9 @@
 - An access key scrolls the control it focuses into view, as Tab does. This
   works in a `Page`, a `Dialog`, a `Drawer` and a region with
   `reveal_tab_focus`.
+- Tab no longer scrolls a control out of view when it is in a part taller than
+  its page, dialog or drawer, such as a dialog with one long form. The control
+  itself comes into view.
 
 ## 0.2.1-alpha (2026-12-22)
 

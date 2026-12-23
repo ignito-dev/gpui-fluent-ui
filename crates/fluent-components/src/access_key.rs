@@ -12,8 +12,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 
+use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::{
-    App, ClickEvent, DispatchPhase, FocusHandle, Global, HighlightStyle, InputPreference,
+    App, Bounds, ClickEvent, DispatchPhase, FocusHandle, Global, HighlightStyle, InputPreference,
     IntoElement, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, Keystroke,
     Modifiers, ModifiersChangedEvent, MouseUpEvent, OperatingSystem, Pixels, SharedString,
     Styled as _, StyledText, Subscription, UnderlineStyle, Window, WindowId, canvas,
@@ -120,6 +121,8 @@ struct Target {
     /// What the key does beyond focusing the control.
     activate: Option<Activate>,
     click: ClickEvent,
+    /// The control with its border and the focus ring around it.
+    bounds: Bounds<Pixels>,
 }
 
 /// What a surface over the page does to the search for an access key.
@@ -350,6 +353,7 @@ fn paint_target(
                     button: KeyboardButton::Enter,
                     bounds,
                 }),
+                bounds: bounds.dilate(cx.fluent().stroke.thick),
             });
             add(&keys.targets, &target);
             hold(target, window);
@@ -510,6 +514,13 @@ impl AccessKeys {
                 keys.answered.set(None);
             }
         });
+    }
+
+    /// Where the control that `focus` belongs to is, if it has an access key.
+    pub(crate) fn bounds_of(&self, focus: &FocusHandle) -> Option<Bounds<Pixels>> {
+        let targets = self.targets.borrow();
+        let mut targets = targets.iter().filter_map(Weak::upgrade);
+        Some(targets.find(|target| target.focus == *focus)?.bounds)
     }
 
     fn has_targets(&self) -> bool {

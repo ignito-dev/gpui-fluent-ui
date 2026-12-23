@@ -251,9 +251,11 @@ stands alone, such as a document, may draw its title larger with
 A scrolling `Page`, a `Dialog` body and a `Drawer` body scroll vertically
 when you release Tab or Shift+Tab. They show the direct child that contains
 focus, moving only as far as needed. Each `Grid` cell also counts as a part
-to show. If a part is taller than the viewport, its top comes into view.
-For a tall group, wrap each row in `KeptInView` so the innermost marked
-row determines where to scroll.
+to show. In a part taller than the viewport, the control itself comes into
+view. For a tall group, wrap each row in `KeptInView` so that the whole row is
+shown, its label and hint too. Do so for a `List`, a `Tree`, a grid or an
+element of your own that takes focus in a tall part: Tab shows the part's top
+for those.
 
 ```rust
 use gpui_fluent_ui::component::layout::{KeptInView, Page, Section, Space, stack};

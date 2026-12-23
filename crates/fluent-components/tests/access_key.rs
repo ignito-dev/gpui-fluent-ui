@@ -1287,6 +1287,8 @@ enum Region {
     Drawer,
     /// A region of the application's own, inside a dialog.
     Nested,
+    /// A dialog that has all the rows in one child, taller than its body.
+    Tall,
 }
 
 impl Region {
@@ -1294,7 +1296,7 @@ impl Region {
     fn id(self) -> &'static str {
         match self {
             Self::Page => "page",
-            Self::Dialog => fluent_components::dialog::part::CONTENT,
+            Self::Dialog | Self::Tall => fluent_components::dialog::part::CONTENT,
             Self::Drawer => fluent_components::drawer::part::BODY,
             Self::Nested => "options",
         }
@@ -1328,6 +1330,10 @@ fn mount_rows(
             Region::Dialog => Dialog::new("settings", &dialog)
                 .title("Settings")
                 .children(rows)
+                .into_any_element(),
+            Region::Tall => Dialog::new("settings", &dialog)
+                .title("Settings")
+                .child(div().flex().flex_col().children(rows))
                 .into_any_element(),
             Region::Drawer => Drawer::new("settings")
                 .open(true)
@@ -1435,6 +1441,29 @@ fn the_key_scrolls_to_the_control_it_focuses(cx: &mut TestAppContext) {
             });
         }
     }
+}
+
+#[gpui_kit::test]
+fn the_key_keeps_a_control_of_a_tall_part_in_view(cx: &mut TestAppContext) {
+    let (window, log) = mount_rows(cx, Region::Tall, save_row);
+    on(cx, window, |window, cx| {
+        // Well inside the body, it stays where it is.
+        scroll_to_edge(window, cx, Region::Tall, "save", px(100.));
+        assert!(is_in_view(window, Region::Tall, "save"));
+        let before = bounds_of(window, "save");
+        key(window, "alt-s", cx);
+        assert!(is_focused(window, "save"));
+        assert_eq!(bounds_of(window, "save"), before);
+
+        // Cut off at either edge, it comes into view itself.
+        scroll_to_edge(window, cx, Region::Tall, "save", px(8.));
+        key(window, "alt-s", cx);
+        assert!(is_in_view(window, Region::Tall, "save"), "at the bottom");
+        cut_off_the_top(window, cx, Region::Tall, "save");
+        key(window, "alt-s", cx);
+        assert!(is_in_view(window, Region::Tall, "save"), "at the top");
+        assert_eq!(taken(&log), ["save"; 3]);
+    });
 }
 
 #[gpui_kit::test]

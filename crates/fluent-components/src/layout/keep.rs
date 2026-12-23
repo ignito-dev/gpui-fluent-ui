@@ -5,18 +5,23 @@
 //! element's bounds private, so if focus is still there on release, the
 //! innermost marked part around the control records its bounds as the event
 //! bubbles out. The nearest participating scroll region takes those bounds.
+//!
+//! A part taller than its region does not say where the control in it is. The
+//! window's access keys know that of the controls they focus. For Tab, Base's
+//! controls tell the regions around them as the key goes down.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::panic::Location;
 use std::rc::Rc;
 
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{Scrollbar, ScrollbarAxis, ScrollbarHandle, StyledExt as _};
 use gpui_kit::{
     AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, FocusHandle, Global,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyUpEvent, LayoutId,
-    Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _, Pixels, RenderOnce,
-    ScrollHandle, StyleRefinement, Styled, Subscription, WeakFocusHandle, Window, WindowId, div,
-    point, px,
+    Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _, Pixels, Point,
+    RenderOnce, ScrollHandle, Size, StyleRefinement, Styled, Subscription, WeakFocusHandle, Window,
+    WindowId, div, point, px,
 };
 
 use crate::access_key::{AccessKeys, is_key, single_char};
@@ -109,6 +114,9 @@ impl TabFocus {
                     pending,
                     Some(Traversal::Moved { target, .. }) if origin.as_ref() == Some(&target)
                 );
+                if !already_moved {
+                    SIGHTINGS.take();
+                }
                 Traversal::Pressed {
                     origin,
                     already_moved,
@@ -123,8 +131,13 @@ impl TabFocus {
                     already_moved,
                 }) = resolved.take()
                 && let Some(target) = window.focused(cx)
-                && (already_moved || origin.is_none_or(|handle| handle != target))
+                && let has_moved = origin.is_none_or(|handle| handle != target)
+                && (already_moved || has_moved)
             {
+                // Base tells where the new control is after this dispatch.
+                if has_moved {
+                    SIGHTINGS.take();
+                }
                 resolved.set(Some(Traversal::Moved {
                     target: target.downgrade(),
                     shifted: event.keystroke.modifiers.shift,
@@ -227,15 +240,20 @@ impl Element for TabFocusScope {
             }
         });
         let key_traversal = self.traversal.clone();
+        let access_keys = self.access_keys.clone();
         window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
             match phase {
                 DispatchPhase::Capture => {
                     let pending = key_traversal.take();
                     let modifiers = event.keystroke.modifiers;
+                    let mut control = None;
                     let moved = match pending {
-                        Some(Traversal::Reached { target, .. }) => target
-                            .upgrade()
-                            .is_some_and(|target| target.contains_focused(window, cx)),
+                        Some(Traversal::Reached { target, .. }) => {
+                            target.upgrade().is_some_and(|target| {
+                                control = access_keys.bounds_of(&target);
+                                target.contains_focused(window, cx)
+                            })
+                        }
                         Some(Traversal::Moved { target, shifted }) if is_tab(event) => {
                             (!modifiers.modified() || (shifted && modifiers == Modifiers::shift()))
                                 && window.focused(cx).is_some_and(|h| h == target)
@@ -252,6 +270,8 @@ impl Element for TabFocusScope {
                         *cx.default_global::<Arrival>() = Arrival {
                             window: Some(window.window_handle().window_id()),
                             part: None,
+                            control,
+                            sightings: SIGHTINGS.take(),
                         };
                     } else {
                         clear_arrival(window, cx);
@@ -271,9 +291,93 @@ impl Element for TabFocusScope {
 struct Arrival {
     window: Option<WindowId>,
     part: Option<Bounds<Pixels>>,
+    /// The control that got focus, where an access key focused it.
+    control: Option<Bounds<Pixels>>,
+    /// Where it is for the regions around it, where Tab did.
+    sightings: VecDeque<Sighting>,
 }
 
 impl Global for Arrival {}
+
+impl Arrival {
+    /// The offset at which `scroll` shows the innermost part heard so far, or
+    /// the control itself where that part is taller than the region.
+    fn offset_in(&mut self, scroll: &ScrollHandle) -> Option<Point<Pixels>> {
+        let sighting = self.sightings.pop_front();
+        let part = self.part.take()?;
+        let (region, from) = (scroll.bounds(), scroll.offset());
+        let to = if part.size.height <= region.size.height {
+            offset_to(scroll, part)
+        } else if let Some(control) = self.control {
+            offset_to(scroll, control)
+        } else {
+            match sighting {
+                Some(Sighting::InView) => from,
+                Some(Sighting::At(offset)) => point(from.x, offset.y),
+                Some(Sighting::Elsewhere) | None => offset_to(scroll, part),
+            }
+        };
+        if let Some(control) = &mut self.control {
+            // What a region around this one can see of it.
+            control.origin += to - from;
+            *control = control.intersect(&region);
+        }
+        Some(to)
+    }
+}
+
+/// Where a scroll region has the control that Tab focused.
+#[derive(Clone, Copy)]
+enum Sighting {
+    /// Not in the region: in a popup over it.
+    Elsewhere,
+    InView,
+    /// In view once the region is scrolled to this offset.
+    At(Point<Pixels>),
+}
+
+thread_local! {
+    /// What the regions around the control that Tab focused last were told,
+    /// the innermost first. Base tells them before the next frame, whose
+    /// elements hear the release.
+    static SIGHTINGS: RefCell<VecDeque<Sighting>> = const { RefCell::new(VecDeque::new()) };
+}
+
+/// Stands in for a region's [`ScrollHandle`] when Base has it show the control
+/// that Tab focused. It only notes the offset: the region scrolls on release,
+/// and to the whole part where that fits.
+struct Lookout(ScrollHandle);
+
+impl Lookout {
+    fn note(&self, sighting: Sighting) {
+        SIGHTINGS.with_borrow_mut(|sightings| {
+            if let Some(last) = sightings.back_mut() {
+                *last = sighting;
+            }
+        });
+    }
+}
+
+impl ScrollbarHandle for Lookout {
+    // Base asks for this first, and goes on only if the control is in it.
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        SIGHTINGS.with_borrow_mut(|sightings| sightings.push_back(Sighting::Elsewhere));
+        self.0.viewport_bounds()
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.note(Sighting::InView);
+        self.0.offset()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.note(Sighting::At(offset));
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.0.content_size()
+    }
+}
 
 fn clear_arrival(window: &Window, cx: &mut App) {
     if let Some(arrival) = arrival(window, cx) {
@@ -369,8 +473,9 @@ pub(crate) fn track(div: Div) -> Div {
 
 /// Scrolls `region` vertically on release of Tab, Shift+Tab or a control's
 /// access key to show the innermost marked part that contains focus. A part
-/// already in view stays put. A part taller than the viewport scrolls to its
-/// top.
+/// already in view stays put. In a part taller than the viewport, the control
+/// itself comes into view, or the part's top where Tab focuses an element that
+/// is not one of Base's controls.
 ///
 /// Give the region a bounded height and pass the same retained [`ScrollHandle`]
 /// to `track_scroll` and this function. Mark each row with [`KeptInView`].
@@ -402,18 +507,24 @@ pub(crate) fn track(div: Div) -> Div {
 /// # }
 /// ```
 pub fn reveal_tab_focus<E: InteractiveElement>(region: E, scroll: &ScrollHandle) -> E {
+    let lookout = Rc::new(Lookout(scroll.clone()));
     let scroll = scroll.clone();
-    region.on_key_up(move |_, window, cx| {
-        if let Some(part) = arrival(window, cx).and_then(|arrival| arrival.part.take()) {
-            reveal(&scroll, part, window);
-        }
-    })
+    Scrollbar::bind_scroll_parent(region, lookout, ScrollbarAxis::Vertical).on_key_up(
+        move |_, window, cx| {
+            if let Some(to) = arrival(window, cx).and_then(|arrival| arrival.offset_in(&scroll))
+                && to != scroll.offset()
+            {
+                scroll.set_offset(to);
+                window.refresh();
+            }
+        },
+    )
 }
 
-/// Scrolls `scroll` so that `part` is in view: all of it, or its top where
-/// it is taller than the region. A part in view already moves nothing.
-fn reveal(scroll: &ScrollHandle, part: Bounds<Pixels>, window: &mut Window) {
-    let region = scroll.bounds();
+/// The offset at which `scroll` shows all of `part`, or its top where it is
+/// taller than the region. The present offset if it is in view already.
+fn offset_to(scroll: &ScrollHandle, part: Bounds<Pixels>) -> Point<Pixels> {
+    let (region, offset) = (scroll.bounds(), scroll.offset());
     let below = part.bottom() - region.bottom();
     let above = region.top() - part.top();
     let shift = if above > px(0.) || part.size.height > region.size.height {
@@ -421,18 +532,16 @@ fn reveal(scroll: &ScrollHandle, part: Bounds<Pixels>, window: &mut Window) {
     } else if below > px(0.) {
         -below
     } else {
-        return;
+        return offset;
     };
-    let offset = scroll.offset();
     let end = -scroll.max_offset().y;
-    scroll.set_offset(point(offset.x, (offset.y + shift).clamp(end, px(0.))));
-    window.refresh();
+    point(offset.x, (offset.y + shift).clamp(end, px(0.)))
 }
 
 /// Marks a part of a scroll region for [`reveal_tab_focus`].
 ///
 /// When a group is taller than the viewport, mark each row so the region
-/// can show the row containing focus. Each [`Grid`](super::Grid) cell is
+/// can show the whole row containing focus. Each [`Grid`](super::Grid) cell is
 /// already marked.
 ///
 /// ```
