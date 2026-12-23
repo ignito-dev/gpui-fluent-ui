@@ -488,6 +488,30 @@ fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn typing_after_scrolling_to_the_end_returns_to_the_first_match(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, &[], |picker| {
+        picker.options(
+            (0..30).map(|at| TagPickerOption::new(format!("p{at}"), format!("Person {at}"))),
+        )
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        while active(&mounted, cx).as_deref() != Some("p29") {
+            press(window, "down", cx);
+        }
+        assert_list_at_end(window, part::LISTBOX, "p29", "at the end", cx);
+    });
+    type_text(cx, &mounted, "person");
+    on(cx, mounted.window, |window, cx| {
+        assert_eq!(active(&mounted, cx).as_deref(), Some("p0"));
+        assert_list_at_start(window, part::LISTBOX, "p0", "filtered", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "p0", "filtered", cx);
+    });
+}
+
+#[gpui_kit::test]
 fn a_select_only_picker_is_a_button_that_opens_and_walks_the_list(cx: &mut TestAppContext) {
     let mounted = mount_picker(cx, &[], |picker| picker.select_only(true));
 

@@ -280,6 +280,29 @@ fn a_scrolled_list_keeps_its_padding_at_the_ends_and_the_ring_whole(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn typing_after_scrolling_to_the_end_returns_to_the_first_match(cx: &mut TestAppContext) {
+    let mounted = mount_combobox(cx, &[], |combobox| {
+        combobox
+            .options((0..30).map(|at| ListboxOption::new(format!("f{at}"), format!("Fruit {at}"))))
+    });
+
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        while active(&mounted, cx).as_deref() != Some("f29") {
+            press(window, "down", cx);
+        }
+        assert_list_at_end(window, part::LISTBOX, "f29", "at the end", cx);
+    });
+    type_text(cx, &mounted, "fruit");
+    on(cx, mounted.window, |window, cx| {
+        assert_eq!(active(&mounted, cx).as_deref(), Some("f0"));
+        assert_list_at_start(window, part::LISTBOX, "f0", "filtered", cx);
+        assert_option_ring_is_whole(window, part::LISTBOX, "f0", "filtered", cx);
+    });
+}
+
+#[gpui_kit::test]
 fn arrows_move_the_active_option_and_stop_at_either_end(cx: &mut TestAppContext) {
     let mounted = mount_combobox(cx, &[], |combobox| combobox);
 

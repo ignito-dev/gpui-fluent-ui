@@ -90,6 +90,7 @@ impl ComboboxState {
                 this.query = Some(text);
                 this.navigation.mark_open();
                 this.navigation.keyboard = true;
+                this.navigation.scroll.reset();
                 this.navigation.active = this
                     .visible_options()
                     .first()
