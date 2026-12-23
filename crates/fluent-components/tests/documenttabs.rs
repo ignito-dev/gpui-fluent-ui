@@ -18,7 +18,7 @@ use fluent_components::documenttabs::part;
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
     ActivateTab, Button, CloseTab, DocumentTab, DocumentTabs, DocumentTabsAppearance,
-    DocumentTabsCloseButtonOverlayMode, DocumentTabsState, FluentSize, MenuItem, MenuList,
+    DocumentTabsCloseButtonOverlayMode, DocumentTabsState, FluentSize, Icon, MenuItem, MenuList,
     MoveTabLeft, MoveTabRight, NewTab, NextTab, PreviousTab, Sizable as _, TITLE_BAR_HEIGHT,
     TITLE_BAR_TALL_HEIGHT, TabMove, TitleBar, change_control_size,
 };
@@ -5828,4 +5828,57 @@ fn marks_are_off_by_default_and_can_be_read_back(cx: &mut TestAppContext) {
     let strip = DocumentTabs::new("strip", &state);
     assert!(!strip.has_brand_unsaved_marks());
     assert!(strip.brand_unsaved_marks(true).has_brand_unsaved_marks());
+}
+
+/// A status icon given a larger edge of its own stays inside its 16×16 slot
+/// without overlapping the title or trailing button, while a smaller edge
+/// stays centred in the slot.
+#[gpui_kit::test]
+fn a_status_icon_stays_within_its_slot_when_given_its_own_edge(cx: &mut TestAppContext) {
+    for tier in [FluentSize::Medium, FluentSize::Small] {
+        let state = cx.update(|cx| cx.new(DocumentTabsState::new));
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            vec![
+                DocumentTabs::new("strip", &state)
+                    .with_size(tier)
+                    .tab(
+                        DocumentTab::new("big", "Q3 budget")
+                            .status_icon(Icon::new(IconName::LockClosed).with_edge(px(28.)), "Big"),
+                    )
+                    .tab(
+                        DocumentTab::new("small", "Invoice").status_icon(
+                            Icon::new(IconName::LockClosed).with_edge(px(12.)),
+                            "Small",
+                        ),
+                    )
+                    .selected_value("big")
+                    .on_select(|_, _, _| {})
+                    .on_close(|_, _, _| {})
+                    .into_any_element(),
+            ]
+        });
+        settle(cx, window);
+        on(cx, window, |window, _| {
+            for (id, expected) in [("big", px(16.)), ("small", px(12.))] {
+                let within = window.within(part::tab(id));
+                let slot = within.find(part::STATUS_ICON).bounds();
+                let glyph = within.find("status-glyph").bounds();
+                let title = within.find(part::TITLE).bounds();
+                let close = within.find(part::close(id)).bounds();
+                assert_eq!(slot.size, size(px(16.), px(16.)), "{tier:?} {id}");
+                assert_eq!(glyph.size, size(expected, expected), "{tier:?} {id}");
+                assert!(
+                    slot.left() <= glyph.left()
+                        && glyph.right() <= slot.right()
+                        && slot.top() <= glyph.top()
+                        && glyph.bottom() <= slot.bottom(),
+                    "{tier:?} {id}: {glyph:?} leaves {slot:?}"
+                );
+                assert!(
+                    title.right() <= glyph.left() && glyph.right() <= close.left(),
+                    "{tier:?} {id}: {glyph:?} overlaps {title:?} or {close:?}"
+                );
+            }
+        });
+    }
 }

@@ -1893,6 +1893,7 @@ impl RenderOnce for DocumentTabs {
                                 .size(TAB_ICON_EDGE)
                                 .child(
                                     icon.clone()
+                                        .cap_edge(TAB_ICON_EDGE)
                                         .into_svg(icon_slot, tab_icon_color)
                                         .id("status-glyph")
                                         .test_support()
