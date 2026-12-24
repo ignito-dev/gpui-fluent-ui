@@ -151,7 +151,10 @@ scale. The Maximize button is always 24px. Panels keep their own sizes.
 - A closed dock leaves nothing on screen. The application offers the way
   back with `DockArea::toggle_dock`.
 - When tabs overflow, the strip shows scroll buttons. **All tabs** lists
-  every visible tab in the group and scrolls the selected tab into view.
+  every visible tab in the group and scrolls the selected tab into view. A tab
+  whose title starts past the edge of the strip has no close button until it is
+  scrolled into view; see
+  [tabs cut by the edge](documenttabs.md#behaviour).
 - Implement `DockPanel::modified` to say that a panel has unsaved changes. Its
   tab is described as "Modified" to a screen reader and in the **All tabs** menu,
   but shows no dot, as no

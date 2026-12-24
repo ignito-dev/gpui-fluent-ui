@@ -22,6 +22,14 @@
   included. The page keys and `DataGridState::scroll_to_row` go by it.
 - **Behaviour change:** a row of a `DataGrid` is always tall enough for one line
   of its text. At a large text scale an extra-small or small grid cut it off.
+- **Behaviour change:** when the edge of a scrolled `DocumentTabs` strip, or of
+  a `Dock`'s tabs, hides the start of a tab's title, the tab's close button or
+  pin is no longer drawn and cannot be pressed. Its room stays, so nothing
+  moves. A press there selects the tab, and a middle-click scrolls it into view
+  instead of closing it, so a press never closes a document whose name is out of
+  view. The keyboard and screen readers close such a tab as before.
+- A screen reader can press the close button of a tab that is scrolled out of
+  view.
 
 ## 0.3.0-alpha (2026-12-24)
 

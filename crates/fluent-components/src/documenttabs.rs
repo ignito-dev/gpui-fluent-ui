@@ -9,7 +9,7 @@
 //! `Delete` to close and `Ctrl+Shift+PageUp`/`PageDown` to reorder within the
 //! strip's pinned or unpinned group.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -18,10 +18,11 @@ use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::HoverListenerMode;
 use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _, TestSupportExt as _};
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, ElementId, Entity,
-    EntityId, FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
-    KeyDownEvent, MouseButton, MouseUpEvent, OperatingSystem, ParentElement as _, Pixels, Render,
-    RenderOnce, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
+    Action, AnyElement, App, AppContext as _, Bounds, ClickEvent, ContentMask, Context, Div,
+    Element, ElementId, Entity, EntityId, FocusHandle, Focusable, GlobalElementId, Hsla,
+    InspectorElementId, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, LayoutId,
+    MouseButton, MouseUpEvent, OperatingSystem, ParentElement as _, Pixels, Render, RenderOnce,
+    Role, ScrollHandle, SharedString, Size, Stateful, StatefulInteractiveElement as _,
     StyleRefinement, Styled, Window, accesskit, actions, div, point, prelude::FluentBuilder as _,
     px, transparent_black,
 };
@@ -197,6 +198,9 @@ pub enum DocumentTabsAppearance {
 }
 
 /// When a closable, unmodified [`DocumentTab`]'s close button is visible.
+///
+/// In every mode, a tab whose title starts out of view, past the edge of a
+/// scrolled strip, has its button's room but no button.
 ///
 /// Modelled on WinUI `TabView`'s `TabViewCloseButtonOverlayMode`, offering the
 /// two concrete modes that apply to [`DocumentTabs`].
@@ -440,6 +444,11 @@ pub struct DocumentTabsState {
     last_selected: Option<SharedString>,
     hovered_tab: Option<SharedString>,
     last_clicked_tab: Option<SharedString>,
+    /// Whether the latest left press started on a close button. Keeps rapid
+    /// clicks in one place closing successive tabs while stopping a
+    /// multi-click that began on a tab from closing one whose button just
+    /// slid under the pointer.
+    last_press_on_close: bool,
     middle_pressed: Option<SharedString>,
     overflowing: bool,
     can_scroll_start: bool,
@@ -567,6 +576,7 @@ impl DocumentTabsState {
             last_selected: None,
             hovered_tab: None,
             last_clicked_tab: None,
+            last_press_on_close: false,
             middle_pressed: None,
             overflowing: false,
             can_scroll_start: false,
@@ -972,6 +982,7 @@ impl DocumentTabsState {
     fn scroll_by(&mut self, delta_x: Pixels, view: EntityId, cx: &mut App) {
         self.pending_scroll = None;
         self.revealing = None;
+        self.last_press_on_close = false;
         let max_x = self.scroll.max_offset().x;
         if max_x <= px(0.5) {
             return;
@@ -1403,6 +1414,10 @@ impl DocumentTabs {
 
     /// Called when the user closes a closable unpinned tab by close button,
     /// middle-click, `Delete` or [`CloseTab`].
+    ///
+    /// While the strip's edge hides the start of a tab's title, the tab shows
+    /// no close button, and a middle-click scrolls it into view instead of
+    /// closing it.
     pub fn on_close(
         mut self,
         handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
@@ -1639,6 +1654,137 @@ fn group_bounds(pinned_count: usize, total: usize, is_pinned: bool) -> (usize, u
         (0, pinned_count)
     } else {
         (pinned_count, total)
+    }
+}
+
+/// Whether a person can tell from a tab which document it is, in the frame
+/// being drawn.
+#[derive(Default)]
+struct TitleView {
+    /// The box of the title's text, once this frame has placed it.
+    text: Cell<Option<Bounds<Pixels>>>,
+    /// Whether the start of the title is out of view.
+    cut: Cell<bool>,
+}
+
+impl TitleView {
+    /// Looks where the title starts, on the side the strip reads from: an icon
+    /// before it, or the rest of it, does not tell which document the tab is.
+    ///
+    /// `narrowest` is how wide the tab is when its title has no room at all.
+    /// With less room than that, no place the strip scrolls to shows a title,
+    /// so none counts as cut: such a tab could not be closed by pointer.
+    fn look(&self, narrowest: Pixels, rtl: bool, window: &Window) -> bool {
+        let tolerance = px(0.5);
+        let view = window.content_mask().bounds;
+        let cut = narrowest <= view.size.width + tolerance
+            && self.text.get().is_some_and(|text| {
+                if rtl {
+                    text.right() > view.right() + tolerance || text.right() <= view.left()
+                } else {
+                    text.left() < view.left() - tolerance || text.left() >= view.right()
+                }
+            });
+        self.cut.set(cut);
+        cut
+    }
+}
+
+/// The square at the end of a tab. While the start of the title is out of
+/// view, its close button or pin keeps its room but is neither drawn nor
+/// under the pointer.
+///
+/// It is decided in prepaint, where this frame's scroll offset has placed the
+/// title before it, so no frame shows a button that is about to go.
+struct TrailingSquare {
+    part: AnyElement,
+    /// Whether `part` stays when the title is cut, as the unsaved dot does.
+    stays: bool,
+    /// What to draw in place of a `part` that does not stay.
+    instead: Option<AnyElement>,
+    title: Rc<TitleView>,
+    narrowest: Pixels,
+    rtl: bool,
+}
+
+impl TrailingSquare {
+    /// Runs `draw` where nothing is drawn or under the pointer. The part still
+    /// goes through the frame, so that assistive technology keeps its button
+    /// and a press that began on it ends.
+    fn out_of_view<R>(
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        draw: impl FnOnce(&mut Window) -> R,
+    ) -> R {
+        let nowhere = ContentMask {
+            bounds: Bounds::new(bounds.origin, Size::default()),
+        };
+        window.with_content_mask(Some(nowhere), draw)
+    }
+}
+
+impl Element for TrailingSquare {
+    type RequestLayoutState = ();
+    /// Whether the part is withheld.
+    type PrepaintState = bool;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.part.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let withheld = self.title.look(self.narrowest, self.rtl, window) && !self.stays;
+        if withheld {
+            Self::out_of_view(bounds, window, |window| self.part.prepaint(window, cx));
+            if let Some(instead) = &mut self.instead {
+                instead.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+            }
+        } else {
+            self.part.prepaint(window, cx);
+        }
+        withheld
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        withheld: &mut bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if *withheld {
+            Self::out_of_view(bounds, window, |window| self.part.paint(window, cx));
+            if let Some(instead) = &mut self.instead {
+                instead.paint(window, cx);
+            }
+        } else {
+            self.part.paint(window, cx);
+        }
     }
 }
 
@@ -1899,9 +2045,14 @@ impl RenderOnce for DocumentTabs {
                 // Title: body1 (Medium) or caption1 (Small) with ellipsis.
                 // Underline holds semibold width so selecting never shifts
                 // neighbours, matching TabList.
+                let title_view = Rc::<TitleView>::default();
                 let title_el = (!is_compact).then(|| {
+                    let title_view = Rc::clone(&title_view);
+                    let title_box = div().on_children_prepainted(move |children, _, _| {
+                        title_view.text.set(children.first().copied());
+                    });
                     if is_connected {
-                        div()
+                        title_box
                             .id(part::TITLE)
                             .test_support()
                             .flex_1()
@@ -1922,7 +2073,7 @@ impl RenderOnce for DocumentTabs {
                         } else {
                             theme.font_weight.regular
                         };
-                        div()
+                        title_box
                             .id(part::TITLE)
                             .test_support()
                             .relative()
@@ -1981,6 +2132,25 @@ impl RenderOnce for DocumentTabs {
                 // (pinned), unsaved dot -> close button on hover (modified, on a
                 // Connected strip), or close button (closable).
                 let has_trailing = !is_compact && (is_pinned || is_closable || has_dot);
+                let dot = || {
+                    div()
+                        .id(parts.unsaved.clone())
+                        .test_support()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(metrics.trailing_size)
+                        .child(
+                            Icon::new(IconName::Circle12Filled)
+                                .into_svg(UNSAVED_EDGE, unsaved_fg)
+                                .id("unsaved-glyph")
+                                .group_pressed(TAB_GROUP, move |style| {
+                                    style.text_color(unsaved_pressed)
+                                }),
+                        )
+                        .into_any_element()
+                };
                 let trailing_el = has_trailing.then(|| {
                     if is_pinned {
                         let fg_pressed = palette.fg_pressed;
@@ -2001,27 +2171,12 @@ impl RenderOnce for DocumentTabs {
                                     }),
                             )
                             .into_any_element()
-                    } else if has_dot && !is_hovered {
+                    } else if has_dot && !(is_hovered && is_closable) {
                         // Unsaved dot at rest (whether selected or unselected);
-                        // hovering the tab replaces it with the close button.
-                        div()
-                            .id(parts.unsaved.clone())
-                            .test_support()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(metrics.trailing_size)
-                            .child(
-                                Icon::new(IconName::Circle12Filled)
-                                    .into_svg(UNSAVED_EDGE, unsaved_fg)
-                                    .id("unsaved-glyph")
-                                    .group_pressed(TAB_GROUP, move |style| {
-                                        style.text_color(unsaved_pressed)
-                                    }),
-                            )
-                            .into_any_element()
-                    } else if is_closable {
+                        // hovering a closable tab replaces it with the close
+                        // button.
+                        dot()
+                    } else {
                         let close_visible =
                             close_button_always || selected || is_hovered || focus_visible;
                         // A selected Connected tab keeps `neutral_background_1`
@@ -2066,6 +2221,14 @@ impl RenderOnce for DocumentTabs {
                         let close_id = tab_id.clone();
                         let close_state = state_entity.clone();
                         let close_ids = Rc::clone(&ids);
+                        let close_tab = Rc::new(move |window: &mut Window, cx: &mut App| {
+                            if let Some(handler) = &on_close {
+                                close_state.update(cx, |s, cx| {
+                                    s.focus_successor_for_close(&close_ids, ix, window, cx);
+                                });
+                                handler(&close_id, window, cx);
+                            }
+                        });
                         // The button's fill and glyph take the pointer's
                         // colours from one answer.
                         let close_hover =
@@ -2113,44 +2276,52 @@ impl RenderOnce for DocumentTabs {
                                     }),
                             )
                             // Stop mouse-down so pressing close never selects
-                            // the tab, starts a drag or moves the title bar.
+                            // the tab, starts a drag or moves the title bar. A
+                            // later click of a multi-click that began elsewhere
+                            // (such as a double-click on a slightly cut tab
+                            // whose button just slid under the pointer) passes
+                            // through to the tab instead.
                             .on_mouse_down(MouseButton::Left, {
                                 let close_state = state_entity.clone();
-                                move |_, window, cx| {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                    close_state.update(cx, |s, _| s.last_clicked_tab = None);
+                                move |event, window, cx| {
+                                    let allow = close_state.update(cx, |s, _| {
+                                        if event.click_count <= 1 {
+                                            s.last_press_on_close = true;
+                                            s.last_clicked_tab = None;
+                                            true
+                                        } else if s.last_press_on_close {
+                                            s.last_clicked_tab = None;
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    });
+                                    if allow {
+                                        window.prevent_default();
+                                        cx.stop_propagation();
+                                    }
                                 }
                             })
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                if let Some(handler) = &on_close {
-                                    close_state.update(cx, |s, cx| {
-                                        s.focus_successor_for_close(&close_ids, ix, window, cx);
-                                    });
-                                    handler(&close_id, window, cx);
+                            // Without a handler of its own GPUI presses the
+                            // middle of the button, which is not under the
+                            // pointer in a cut tab.
+                            .on_a11y_action(accesskit::Action::Click, {
+                                let close_tab = Rc::clone(&close_tab);
+                                move |_, window, cx| close_tab(window, cx)
+                            })
+                            .on_click({
+                                let close_state = state_entity.clone();
+                                move |event: &ClickEvent, window, cx| {
+                                    if event.click_count() > 1
+                                        && !close_state.read(cx).last_press_on_close
+                                    {
+                                        return;
+                                    }
+                                    cx.stop_propagation();
+                                    close_tab(window, cx);
                                 }
                             });
                         close_hover.track(close).into_any_element()
-                    } else {
-                        // Modified but non-closable and hovered: keep the dot.
-                        div()
-                            .id(parts.unsaved.clone())
-                            .test_support()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(metrics.trailing_size)
-                            .child(
-                                Icon::new(IconName::Circle12Filled)
-                                    .into_svg(UNSAVED_EDGE, unsaved_fg)
-                                    .id("unsaved-glyph")
-                                    .group_pressed(TAB_GROUP, move |style| {
-                                        style.text_color(unsaved_pressed)
-                                    }),
-                            )
-                            .into_any_element()
                     }
                 });
 
@@ -2338,6 +2509,18 @@ impl RenderOnce for DocumentTabs {
                         .clamp(snap(TAB_MIN_WIDTH), snap(TAB_MAX_WIDTH));
                     minimum = width + (snap(metrics.tab_height) + separator_width) * compact as f32;
                 }
+                let trailing_el = trailing_el.map(|part| {
+                    let is_dot = has_dot && !is_pinned;
+                    let stays = is_dot && !(is_hovered && is_closable);
+                    TrailingSquare {
+                        part,
+                        stays,
+                        instead: (is_dot && !stays).then(dot),
+                        title: Rc::clone(&title_view),
+                        narrowest,
+                        rtl,
+                    }
+                });
                 let max_width = widest.max(narrowest);
                 let min_width = if single_tab {
                     narrowest
@@ -2443,7 +2626,9 @@ impl RenderOnce for DocumentTabs {
                     })
                     .on_mouse_down(MouseButton::Left, {
                         let handle = handle.clone();
+                        let state = state_entity.clone();
                         move |_, window, cx| {
+                            state.update(cx, |s, _| s.last_press_on_close = false);
                             handle.focus(window, cx);
                             // Prevent TitleBar from treating a tab press as a
                             // window move while still allowing GPUI's on_drag.
@@ -2464,6 +2649,7 @@ impl RenderOnce for DocumentTabs {
                         let on_close = on_close.clone();
                         let tab_id = tab_id.clone();
                         let ids = Rc::clone(&ids);
+                        let title_view = Rc::clone(&title_view);
                         move |_, window, cx| {
                             let matched = state.update(cx, |s, _| {
                                 s.middle_pressed.take().as_ref() == Some(&tab_id)
@@ -2471,6 +2657,11 @@ impl RenderOnce for DocumentTabs {
                             if matched && is_closable {
                                 cx.stop_propagation();
                                 if let Some(handler) = &on_close {
+                                    if title_view.cut.get() {
+                                        // Shows which document it is first.
+                                        state.update(cx, |s, cx| s.reveal_chosen(ix, &tab_id, cx));
+                                        return;
+                                    }
                                     state.update(cx, |s, cx| {
                                         s.focus_successor_for_close(&ids, ix, window, cx);
                                     });
@@ -3156,10 +3347,21 @@ impl RenderOnce for DocumentTabs {
         }
 
         // Clear middle-press state if the button was released outside any tab
-        // or outside the strip (capture phase via `on_mouse_up_out`).
+        // or outside the strip (capture phase via `on_mouse_up_out`), and end
+        // any close-button multi-click run on a left press anywhere else.
+        let state_down = state_entity.clone();
+        let state_down_out = state_entity.clone();
         let state_up = state_entity.clone();
         let state_up_out = state_entity;
         root = root
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                state_down.update(cx, |s, _| s.last_press_on_close = false);
+            })
+            .on_mouse_down_out(move |event, _, cx| {
+                if event.button == MouseButton::Left {
+                    state_down_out.update(cx, |s, _| s.last_press_on_close = false);
+                }
+            })
             .on_mouse_up(MouseButton::Middle, move |_: &MouseUpEvent, _, cx| {
                 state_up.update(cx, |s, _| s.middle_pressed = None);
             })

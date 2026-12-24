@@ -28,9 +28,9 @@ use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EventEmitter,
     FocusHandle, Focusable, InputEvent as _, InteractiveElement as _, IntoElement, Keystroke,
-    MouseButton, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, Role, SharedString,
-    Size, StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window,
-    div, hsla, point, px, size,
+    MouseButton, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, hsla, point, px, size,
 };
 
 /// The box the dock area is given.
@@ -739,6 +739,66 @@ fn the_all_tabs_menu_selects_a_panel_outside_the_viewport(cx: &mut TestAppContex
     );
     assert!(stage.selected(cx, activity));
     assert!(stage.shows(cx, "Activity"));
+}
+
+#[gpui_kit::test]
+fn a_cut_tab_is_chosen_where_its_close_button_was(cx: &mut TestAppContext) {
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        cx.update(|cx| LayoutDirection::set_global(direction, cx));
+        let stage = Stage::open(cx);
+        let pages = stage.pages(
+            cx,
+            [
+                "Holiday photos",
+                "Upcoming trips",
+                "Shared collections",
+                "Household spending",
+                "Reservations",
+                "Downloads",
+                "Activity",
+                "Recipes",
+            ],
+        );
+        one_group(&stage, cx, &pages.iter().collect::<Vec<_>>());
+        let page = &pages[1];
+        let close = (part::CLOSE, key(page));
+
+        // Scrolls until the title starts a little outside the strip.
+        on(cx, stage.window, |window, cx| {
+            let list = bounds_of(window, documenttabs::part::LIST);
+            let title = window.within(tab(page)).find(documenttabs::part::TITLE);
+            let step = if direction.is_rtl() {
+                list.right() + px(6.) - title.bounds().right()
+            } else {
+                list.left() - px(6.) - title.bounds().left()
+            };
+            window.scroll(
+                documenttabs::part::LIST,
+                ScrollDelta::Pixels(point(step, px(0.))),
+                cx,
+            );
+        });
+        stage.settle(cx);
+        let place = stage.bounds(cx, close).center();
+        on(cx, stage.window, |window, cx| {
+            window.pointer_move(place, None, cx);
+        });
+        stage.settle(cx);
+        on(cx, stage.window, |window, _| {
+            assert!(!window.find(close).visible(), "{direction:?}");
+        });
+
+        on(cx, stage.window, |window, cx| {
+            window.pointer_down(place, MouseButton::Left, cx);
+            window.pointer_up(place, MouseButton::Left, cx);
+        });
+        stage.settle(cx);
+        assert!(stage.has_tab(cx, page), "{direction:?}");
+        assert!(stage.selected(cx, page), "{direction:?}");
+        on(cx, stage.window, |window, _| {
+            assert!(window.find(close).visible(), "{direction:?}");
+        });
+    }
 }
 
 #[gpui_kit::test]
