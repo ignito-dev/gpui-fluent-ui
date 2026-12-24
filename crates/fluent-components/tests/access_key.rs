@@ -11,12 +11,12 @@ use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_fo
 use fluent_components::layout::{KeptInView, Page, reveal_tab_focus};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
-    AccessKey, Button, Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker,
-    DatePickerState, Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState,
-    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, Menu, MenuBar,
-    MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup, Select, SplitButton, Switch,
-    TagPicker, TagPickerState, TeachingPopover, VirtualList, VirtualListScrollHandle,
-    always_show_access_keys, change_always_show_access_keys,
+    AccessKey, AccessKeyReach, AccessKeySurface, Button, Checkbox, Combobox, ComboboxState,
+    CompoundButton, ContextMenu, DatePicker, DatePickerState, Dialog, DialogModalType, Drawer,
+    DrawerModalType, Dropdown, DropdownState, Field, FontPicker, FontPickerState, InfoLabel, Input,
+    InputState, Label, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup,
+    Select, SplitButton, Switch, TagPicker, TagPickerState, TeachingPopover, VirtualList,
+    VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -27,7 +27,7 @@ use gpui_kit::{
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, OperatingSystem,
     ParentElement as _, Pixels, PlatformInfo, PlatformInput, Render, Role, ScrollDelta,
     ScrollHandle, StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestAppContext,
-    Window, actions, div, point, px,
+    Window, actions, deferred, div, point, px,
 };
 use serde_json::Value;
 
@@ -5070,4 +5070,402 @@ fn an_open_menu_jumps_to_turkish_capitals_too(cx: &mut TestAppContext) {
         key(window, "enter", cx);
         assert_eq!(taken(&log), ["light"]);
     });
+}
+
+// --- a surface of the application's own ------------------------------------------
+
+const REACHES: [AccessKeyReach; 4] = [
+    AccessKeyReach::WhileFocused,
+    AccessKeyReach::Anywhere,
+    AccessKeyReach::Trapping,
+    AccessKeyReach::Modal,
+];
+
+/// A floating window the application draws itself, `top` from the top, with its
+/// focus on `focus`.
+fn floating(
+    focus: &FocusHandle,
+    reach: AccessKeyReach,
+    top: f32,
+    children: impl IntoIterator<Item = AnyElement>,
+) -> AnyElement {
+    let content = div()
+        .track_focus(focus)
+        .absolute()
+        .top(px(top))
+        .left(px(200.))
+        .children(children);
+    deferred(AccessKeySurface::new(focus, content).with_reach(reach)).into_any_element()
+}
+
+#[gpui_kit::test]
+fn an_applications_own_surface_has_its_keys_before_the_windows_bindings(cx: &mut TestAppContext) {
+    use gpui_kit::base::FocusTrapElement as _;
+    for os in PLATFORMS {
+        for reach in [None].into_iter().chain(REACHES.map(Some)) {
+            let focus = cx.update(|cx| cx.focus_handle());
+            let (window, log) = mount_app(cx, move |log, _, _| {
+                let content =
+                    div()
+                        .focus_trap("trap", &focus)
+                        .child(button(log, "case", "Match case", 'c'));
+                vec![match reach {
+                    Some(reach) => AccessKeySurface::new(&focus, content)
+                        .with_reach(reach)
+                        .into_any_element(),
+                    None => content.into_any_element(),
+                }]
+            });
+            set_os(cx, os);
+            for context in [None, Some("App")] {
+                bind(cx, "alt-c", context);
+                on(cx, window, |window, cx| {
+                    window.click("case", cx);
+                    assert_eq!(taken(&log), ["case"]);
+                    key(window, "alt-c", cx);
+                });
+                let first = if reach.is_some() { "case" } else { "window" };
+                assert_eq!(taken(&log), [first], "{reach:?} in {context:?} on {os:?}");
+                cx.update(|cx| cx.clear_key_bindings());
+            }
+        }
+    }
+}
+
+/// The page has Zoom on Alt+Z, a bound Bold on Alt+B and Find on Alt+F, which a
+/// menu of the bar has too. The surface has Apply on Alt+A, Build on Alt+B and
+/// Forward on Alt+F.
+fn mount_floating(
+    cx: &mut TestAppContext,
+    reach: AccessKeyReach,
+) -> (AnyWindowHandle, Log, Rc<std::cell::Cell<bool>>) {
+    let is_open = Rc::new(std::cell::Cell::new(true));
+    let open = is_open.clone();
+    let focus = cx.update(|cx| cx.focus_handle());
+    let (window, log) = mount_app(cx, move |log, _, _| {
+        let mut all = vec![
+            bar().into_any_element(),
+            button(log, "zoom", "Zoom", 'z').into_any_element(),
+            button(log, "find", "Find", 'f').into_any_element(),
+        ];
+        if open.get() {
+            all.push(floating(
+                &focus,
+                reach,
+                200.,
+                [
+                    button(log, "apply", "Apply", 'a').into_any_element(),
+                    button(log, "build", "Build", 'b').into_any_element(),
+                    button(log, "forward", "Forward", 'f').into_any_element(),
+                ],
+            ));
+        }
+        all
+    });
+    bind(cx, "alt-b", Some("App"));
+    (window, log, is_open)
+}
+
+#[gpui_kit::test]
+fn the_reach_of_a_surface_says_which_letters_answer(cx: &mut TestAppContext) {
+    for reach in REACHES {
+        let is_closed = matches!(reach, AccessKeyReach::Trapping | AccessKeyReach::Modal);
+        let (window, log, _) = mount_floating(cx, reach);
+        let pressed = |from: &'static str, typed: &str, cx: &mut TestAppContext| {
+            on(cx, window, |window, cx| {
+                window.click(from, cx);
+                settle(window, cx);
+                taken(&log);
+                key(window, typed, cx);
+                assert!(!is_file_open(window), "{typed} from {from}, {reach:?}");
+            });
+            taken(&log)
+        };
+        // With the keyboard in it, its own come first.
+        assert_eq!(pressed("apply", "alt-a", cx), ["apply"], "{reach:?}");
+        assert_eq!(pressed("apply", "alt-b", cx), ["build"], "{reach:?}");
+        assert_eq!(pressed("apply", "alt-f", cx), ["forward"], "{reach:?}");
+        let page: &[&str] = if is_closed { &[] } else { &["zoom"] };
+        assert_eq!(pressed("apply", "alt-z", cx), page, "{reach:?}");
+
+        // With the keyboard on the page.
+        let (alone, shared, bound, page): (&[&str], _, _, &[&str]) = match reach {
+            AccessKeyReach::Anywhere => (&["apply"], "find", "window", &["zoom"]),
+            AccessKeyReach::Modal => (&["apply"], "forward", "build", &[]),
+            _ => (&[], "find", "window", &["zoom"]),
+        };
+        assert_eq!(pressed("zoom", "alt-a", cx), alone, "{reach:?}");
+        assert_eq!(pressed("zoom", "alt-f", cx), [shared], "{reach:?}");
+        assert_eq!(pressed("zoom", "alt-b", cx), [bound], "{reach:?}");
+        assert_eq!(pressed("zoom", "alt-z", cx), page, "{reach:?}");
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+}
+
+#[gpui_kit::test]
+fn a_modal_surface_of_the_applications_own_hides_the_page_and_the_bar(cx: &mut TestAppContext) {
+    let (window, _, is_open) = mount_floating(cx, AccessKeyReach::Modal);
+    on(cx, window, |window, cx| {
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 3);
+        hold_alt(window, false, cx);
+        for typed in ["alt", "f10"] {
+            key(window, typed, cx);
+            assert!(!is_focused(window, "file"), "{typed}");
+        }
+        // Closed, it leaves nothing behind.
+        is_open.set(false);
+        settle(window, cx);
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 3);
+        // Alt pressed and let go of alone is the bar's again.
+        hold_alt(window, false, cx);
+        assert!(is_focused(window, "file"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_closed_surface_of_the_applications_own_leaves_nothing_behind(cx: &mut TestAppContext) {
+    for reach in REACHES {
+        let (window, log, is_open) = mount_floating(cx, reach);
+        on(cx, window, |window, cx| {
+            window.click("apply", cx);
+            taken(&log);
+            is_open.set(false);
+            settle(window, cx);
+            window.click("document", cx);
+            for typed in ["alt-a", "alt-z", "alt-f", "alt-b"] {
+                key(window, typed, cx);
+            }
+            assert_eq!(taken(&log), ["zoom", "find", "window"], "{reach:?}");
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+}
+
+#[gpui_kit::test]
+fn of_two_surfaces_the_one_with_focus_or_the_modal_one_comes_first(cx: &mut TestAppContext) {
+    use AccessKeyReach::{Anywhere, Modal, WhileFocused};
+    // Both have Save. Of the letters S, G, K and Z, each works the one here with
+    // focus on the page, in the first and in the second.
+    let cases = [
+        (
+            [WhileFocused, Anywhere],
+            [
+                ["second", "", "second-only", "page"],
+                ["first", "first-only", "second-only", "page"],
+                ["second", "", "second-only", "page"],
+            ],
+        ),
+        // The one drawn over the other comes first.
+        (
+            [Anywhere, Anywhere],
+            [
+                ["second", "first-only", "second-only", "page"],
+                ["first", "first-only", "second-only", "page"],
+                ["second", "first-only", "second-only", "page"],
+            ],
+        ),
+        // It is over the first, which is behind it even with focus.
+        (
+            [Anywhere, Modal],
+            [
+                ["second", "", "second-only", ""],
+                ["second", "", "second-only", ""],
+                ["second", "", "second-only", ""],
+            ],
+        ),
+        // A tool opened over a modal surface has its own.
+        (
+            [Modal, WhileFocused],
+            [
+                ["first", "first-only", "", ""],
+                ["first", "first-only", "", ""],
+                ["second", "first-only", "second-only", ""],
+            ],
+        ),
+    ];
+    for (reaches, expected) in cases {
+        let handles = cx.update(|cx| [cx.focus_handle(), cx.focus_handle()]);
+        let (window, log) = mount_app(cx, move |log, _, _| {
+            let surface = |index: usize, ids: [&'static str; 2], label, key| {
+                let children = [
+                    button(log, ids[0], "Save", 's').into_any_element(),
+                    button(log, ids[1], label, key).into_any_element(),
+                ];
+                floating(
+                    &handles[index],
+                    reaches[index],
+                    100. + 150. * index as f32,
+                    children,
+                )
+            };
+            vec![
+                button(log, "page", "Zoom", 'z').into_any_element(),
+                surface(0, ["first", "first-only"], "Go", 'g'),
+                surface(1, ["second", "second-only"], "Keep", 'k'),
+            ]
+        });
+        for (from, expected) in ["document", "first", "second"].into_iter().zip(expected) {
+            on(cx, window, |window, cx| {
+                let pressed = ["alt-s", "alt-g", "alt-k", "alt-z"].map(|typed| {
+                    window.click(from, cx);
+                    settle(window, cx);
+                    taken(&log);
+                    key(window, typed, cx);
+                    taken(&log).join("+")
+                });
+                assert_eq!(pressed, expected, "{reaches:?} from {from}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_of_the_applications_own_works_in_a_dialog(cx: &mut TestAppContext) {
+    for reach in REACHES {
+        let focus = cx.update(|cx| cx.focus_handle());
+        let dialog = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, move |log, _, _| {
+            let inner = div()
+                .track_focus(&focus)
+                .child(button(log, "inner", "Save", 's'))
+                .child(button(log, "inner-only", "Keep", 'k'));
+            let inner = AccessKeySurface::new(&focus, inner).with_reach(reach);
+            vec![
+                button(log, "page", "Zoom", 'z').into_any_element(),
+                Dialog::new("dialog", &dialog)
+                    .title("Dialog")
+                    .child(button(log, "outer", "Save", 's'))
+                    .child(button(log, "outer-only", "Go", 'g'))
+                    .child(inner)
+                    .into_any_element(),
+            ]
+        });
+        for keys in ["alt-s", "alt-g", "alt-k"] {
+            bind(cx, keys, Some("App"));
+        }
+        // The window's binding of a letter runs where no surface has it.
+        let expected = match reach {
+            AccessKeyReach::Trapping => [
+                ["outer", "outer-only", "window", ""],
+                ["inner", "window", "inner-only", ""],
+            ],
+            AccessKeyReach::Modal => [["inner", "window", "inner-only", ""]; 2],
+            AccessKeyReach::Anywhere => [
+                ["outer", "outer-only", "inner-only", ""],
+                ["inner", "outer-only", "inner-only", ""],
+            ],
+            _ => [
+                ["outer", "outer-only", "window", ""],
+                ["inner", "outer-only", "inner-only", ""],
+            ],
+        };
+        for (from, expected) in ["outer", "inner"].into_iter().zip(expected) {
+            on(cx, window, |window, cx| {
+                let pressed = ["alt-s", "alt-g", "alt-k", "alt-z"].map(|typed| {
+                    window.click(from, cx);
+                    settle(window, cx);
+                    taken(&log);
+                    key(window, typed, cx);
+                    taken(&log).join("+")
+                });
+                assert_eq!(pressed, expected, "{reach:?} from {from}");
+            });
+        }
+        on(cx, window, |window, cx| {
+            hold_alt(window, true, cx);
+            let count = if reach == AccessKeyReach::Modal { 2 } else { 4 };
+            assert_eq!(underlines(window), count, "{reach:?}");
+            hold_alt(window, false, cx);
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+}
+
+#[gpui_kit::test]
+fn a_popover_and_a_bar_in_a_modal_surface_are_not_behind_it(cx: &mut TestAppContext) {
+    let focus = cx.update(|cx| cx.focus_handle());
+    let (window, log) = mount_app(cx, move |log, _, _| {
+        let popover = Popover::new("popover")
+            .open(true)
+            .trigger(Button::new("details").label("Details"))
+            .child(button(log, "in-popover", "Save", 's'))
+            .into_any_element();
+        vec![
+            button(log, "page", "Zoom", 'z').into_any_element(),
+            floating(
+                &focus,
+                AccessKeyReach::Modal,
+                200.,
+                [bar().into_any_element(), popover],
+            ),
+        ]
+    });
+    bind(cx, "alt-s", Some("App"));
+    on(cx, window, |window, cx| {
+        hold_alt(window, true, cx);
+        // File and Save.
+        assert_eq!(underlines(window), 2);
+        hold_alt(window, false, cx);
+        window.click("in-popover", cx);
+        taken(&log);
+        key(window, "alt-s", cx);
+        assert_eq!(taken(&log), ["in-popover"]);
+        key(window, "alt-z", cx);
+        assert_eq!(taken(&log), [""; 0]);
+        key(window, "alt-f", cx);
+        assert!(is_file_open(window));
+    });
+}
+
+#[gpui_kit::test]
+fn a_disabled_control_behind_a_surface_of_the_applications_own_keeps_nothing(
+    cx: &mut TestAppContext,
+) {
+    for reach in REACHES {
+        let focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, move |log, _, _| {
+            vec![
+                button(log, "off", "Найти", 'н')
+                    .disabled(true)
+                    .into_any_element(),
+                floating(
+                    &focus,
+                    reach,
+                    200.,
+                    [button(log, "yes", "Yes", 'y').into_any_element()],
+                ),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            window.click("yes", cx);
+            taken(&log);
+            type_key(window, "y", "н", ALT, cx);
+        });
+        // Where the page is in reach the disabled control has the typed letter.
+        let is_closed = matches!(reach, AccessKeyReach::Trapping | AccessKeyReach::Modal);
+        let pressed: &[&str] = if is_closed { &["yes"] } else { &[] };
+        assert_eq!(taken(&log), pressed, "{reach:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_of_the_applications_own_does_nothing_on_macos(cx: &mut TestAppContext) {
+    for reach in REACHES {
+        let (window, log, _) = mount_floating(cx, reach);
+        set_os(cx, OperatingSystem::Mac);
+        on(cx, window, |window, cx| {
+            window.click("apply", cx);
+            taken(&log);
+            hold_alt(window, true, cx);
+            assert_eq!(underlines(window), 0, "{reach:?}");
+            hold_alt(window, false, cx);
+            for typed in ["alt-a", "alt-z", "alt-b"] {
+                key(window, typed, cx);
+            }
+            assert_eq!(taken(&log), ["window"], "{reach:?}");
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
 }

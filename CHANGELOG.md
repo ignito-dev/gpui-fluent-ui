@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `AccessKeySurface` says that a floating window you draw yourself is a surface
+  over the page. Its access keys then come before the application's shortcuts
+  while the keyboard is in it, as a `Dialog`'s do. `AccessKeyReach` says whether
+  they answer from elsewhere, and whether the page's do while it is open.
+
 ## 0.3.1-alpha (2026-12-24)
 
 - `MenuItem::secondary_text` shows quiet text at an item's trailing edge, before

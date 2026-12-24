@@ -91,7 +91,10 @@ pub mod text;
 #[cfg(feature = "title_bar")]
 pub mod title_bar;
 
-pub use access_key::{AccessKey, always_show_access_keys, change_always_show_access_keys};
+pub use access_key::{
+    AccessKey, AccessKeyReach, AccessKeySurface, always_show_access_keys,
+    change_always_show_access_keys,
+};
 pub use fluent_assets::IconName;
 pub use focus::{focus_outline, focus_outline_inset};
 pub use gpui_kit::base::Selectable;

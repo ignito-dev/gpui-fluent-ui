@@ -29,7 +29,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
-use crate::access_key::{self, SurfaceKind};
+use crate::access_key::{AccessKeyReach, AccessKeySurface};
 use crate::button::{Facet, Metrics, Palette, label_weight};
 use crate::focus::{inner_focus_ring, is_focus_visible, outline, snapped_stroke};
 use crate::paint::border_on;
@@ -726,10 +726,6 @@ impl RenderOnce for TeachingPopover {
                         this.role(Role::Group).aria_label(label)
                     })
                     .test_support()
-                    .child(access_key::surface(
-                        &focus_handle,
-                        SurfaceKind::trapping(trap_focus),
-                    ))
                     .flex()
                     .flex_col()
                     .min_w(MIN_WIDTH)
@@ -752,14 +748,18 @@ impl RenderOnce for TeachingPopover {
                 );
                 let surface = opener.popup(surface, &focus_handle);
                 let surface = entrance(surface, entrance_id, position, cx);
-                crate::layer::in_base_popup(if trap_focus {
+                let surface = if trap_focus {
                     div()
                         .focus_trap("fluent-teaching-popover-trap", &focus_handle)
                         .child(surface)
                         .into_any_element()
                 } else {
                     surface
-                })
+                };
+                crate::layer::in_base_popup(
+                    AccessKeySurface::new(&focus_handle, surface)
+                        .with_reach(AccessKeyReach::trapping(trap_focus)),
+                )
             });
         let popover = match self.trigger {
             Some(trigger) => popover.trigger_with(trigger),
