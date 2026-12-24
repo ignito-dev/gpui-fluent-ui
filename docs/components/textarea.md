@@ -107,6 +107,10 @@ Textarea::new(&note).min_h(control_size(cx).control_height())
 
 An `h` in place of `min_h` does not grow, and cuts enlarged text.
 
+Give `auto_grow` no more rows than the `max_h` holds. GPUI Kit 1.1.0 does not
+scroll a field that is lower than the rows it may grow to, and the text below
+the edge cannot be reached with the wheel.
+
 ## Keyboard and accessibility
 
 A textarea is `Role::MultilineTextInput`. The node is the editor that holds
