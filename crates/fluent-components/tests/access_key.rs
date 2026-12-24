@@ -4602,3 +4602,33 @@ fn an_unreachable_control_behind_an_open_surface_does_not_block_its_key(cx: &mut
     });
     assert_eq!(taken(&log), ["yes"]);
 }
+
+#[gpui_kit::test]
+fn an_open_menu_jumps_to_turkish_capitals_too(cx: &mut TestAppContext) {
+    let logged = |log: &Log, id: &'static str, text: &'static str| {
+        let log = log.clone();
+        MenuItem::new(id, text).on_click(move |_, _, _| log.borrow_mut().push(id.into()))
+    };
+    let (window, log) = mount_page(cx, move |log, _, _| {
+        vec![
+            Menu::new("menu")
+                .trigger(Button::new("more").label("More").access_key('m'))
+                .item(logged(log, "other", "Aç"))
+                .item(logged(log, "cancel", "İptal"))
+                .item(logged(log, "light", "Işık"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        let none = Modifiers::default();
+        key(window, "alt-m", cx);
+        type_key(window, "i", "i", none, cx);
+        key(window, "enter", cx);
+        assert_eq!(taken(&log), ["cancel"]);
+
+        key(window, "alt-m", cx);
+        type_key(window, "i", "ı", none, cx);
+        key(window, "enter", cx);
+        assert_eq!(taken(&log), ["light"]);
+    });
+}
