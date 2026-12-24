@@ -35,12 +35,12 @@ use gpui_kit::{
     AppContext as _, Bounds, BoxShadow, ClickEvent, Context, DispatchPhase, Element, ElementId,
     Entity, EntityId, FocusHandle, FontWeight, Global, GlobalElementId, HighlightStyle, Hitbox,
     HitboxBehavior, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, KeyBinding,
-    KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId,
+    KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId, Length,
     LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem, ParentElement as _,
     Pixels, Point, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
     StyleRefinement, Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent,
     TouchPhase, WeakEntity, WeakFocusHandle, Window, WindowId, accesskit, actions, canvas,
-    deferred, div, point, prelude::FluentBuilder as _, px, transparent_black,
+    deferred, div, point, prelude::FluentBuilder as _, px, relative, transparent_black,
 };
 
 use crate::access_key::AccessKey;
@@ -74,7 +74,9 @@ pub mod part {
     pub const CONTENT: &str = "fluent-menu-content";
     /// The smaller text under an item's text.
     pub const SUB_TEXT: &str = "fluent-menu-sub-text";
-    /// The text at an item's trailing edge, usually a shortcut.
+    /// The quiet text after an item's text, such as its value.
+    pub const SECONDARY_TEXT: &str = "fluent-menu-secondary-text";
+    /// An item's shortcut, at its trailing edge.
     pub const SECONDARY_CONTENT: &str = "fluent-menu-secondary-content";
     /// The chevron of an item that opens a submenu.
     pub const SUBMENU_INDICATOR: &str = "fluent-menu-submenu-indicator";
@@ -243,9 +245,11 @@ enum ItemKind {
 pub struct MenuItem {
     id: ElementId,
     label: SharedString,
+    accessibility_label: Option<SharedString>,
     icon: Option<Icon>,
     hover_icon: Option<Icon>,
-    secondary: Option<SharedString>,
+    secondary_text: Option<SharedString>,
+    shortcut: Option<SharedString>,
     sub_text: Option<SharedString>,
     disabled: bool,
     kind: ItemKind,
@@ -269,9 +273,11 @@ impl MenuItem {
         Self {
             id: id.into(),
             label: label.into(),
+            accessibility_label: None,
             icon: None,
             hover_icon: None,
-            secondary: None,
+            secondary_text: None,
+            shortcut: None,
             sub_text: None,
             disabled: false,
             kind: ItemKind::Plain,
@@ -301,15 +307,37 @@ impl MenuItem {
         self
     }
 
+    /// Quiet text at the item's trailing edge, before any shortcut: the value
+    /// of a variable, the size of a file.
+    ///
+    /// It stays on one line. Where the item has no room for all its text, this
+    /// text ends in an ellipsis before the item's own text wraps, and it keeps
+    /// a third of the row inside its padding unless it needs less. It is part
+    /// of the item's name for assistive technology, after the item's text;
+    /// typing to reach an item goes by the item's text alone.
+    pub fn secondary_text(mut self, text: impl Into<SharedString>) -> Self {
+        self.secondary_text = Some(text.into());
+        self
+    }
+
+    /// Names the item for assistive technology, in place of its text and its
+    /// [`secondary_text`](Self::secondary_text). What is drawn stays as it is,
+    /// and so does what typing to reach an item goes by.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
     /// Shows the keyboard shortcut at the item's trailing edge. It binds no
     /// key. GPUI 0.3.0 keeps the shortcut in its accessibility tree but does
     /// not pass it to screen readers.
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
-        self.secondary = Some(shortcut.into());
+        self.shortcut = Some(shortcut.into());
         self
     }
 
-    /// A smaller line under the item's text.
+    /// A smaller line under the item's text, which describes the item to
+    /// assistive technology.
     pub fn sub_text(mut self, text: impl Into<SharedString>) -> Self {
         self.sub_text = Some(text.into());
         self
@@ -4984,9 +5012,11 @@ fn draw_item_row(
     let MenuItem {
         id,
         label,
+        accessibility_label,
         icon,
         hover_icon,
-        secondary,
+        secondary_text,
+        shortcut,
         sub_text,
         disabled,
         kind,
@@ -4996,6 +5026,14 @@ fn draw_item_row(
         access_key,
         ..
     } = item;
+    // The second half of a split item draws its chevron and none of its text.
+    let secondary_text = secondary_text.filter(|_| shape != Shape::SplitTrigger);
+    let sub_text = sub_text.filter(|_| shape != Shape::SplitTrigger);
+    let name = accessibility_label.unwrap_or_else(|| match &secondary_text {
+        Some(text) => format!("{label}, {text}").into(),
+        None => label.clone(),
+    });
+    let description = sub_text.clone();
     let opens_submenu = submenu.is_some();
     // An item whose submenu is open keeps the colours of a hovered one.
     let expanded = opens_submenu && open_child == Some(&id);
@@ -5093,7 +5131,15 @@ fn draw_item_row(
         div()
             .id(part::CONTENT)
             .test_support()
-            .flex_1()
+            .map(|this| {
+                if secondary_text.is_some() {
+                    // As wide as its text wants, so that the secondary text
+                    // is what gives way first.
+                    this.flex_grow_1()
+                } else {
+                    this.flex_1()
+                }
+            })
             .min_w_0()
             .px(look.hair)
             .when(rtl, |this| this.text_right())
@@ -5139,33 +5185,41 @@ fn draw_item_row(
             })
     });
 
-    let shortcut = secondary.clone();
-    let secondary = secondary
+    // The quiet text at the item's trailing edge.
+    let trailing = |part: &'static str, text: SharedString| {
+        div()
+            .id(part)
+            .test_support()
+            .px(look.hair)
+            // The text ends where the row's padding begins. Its box is the
+            // text's width rounded up to a whole pixel, and the text keeps
+            // to the end of it.
+            .text_end(cx)
+            .text_size(look.secondary_size)
+            .text_color(if disabled {
+                look.foreground_disabled
+            } else if (lit || hovered) && high_contrast {
+                look.foreground_hover
+            } else {
+                look.secondary
+            })
+            .when(interactive && high_contrast, |this| {
+                let pressed = look.foreground_pressed;
+                this.group_pressed(ITEM_GROUP, move |style| style.text_color(pressed))
+            })
+            .child(text)
+    };
+    let secondary_text = secondary_text.map(|text| {
+        let least = secondary_text_floor(&text, look, window);
+        trailing(part::SECONDARY_TEXT, text)
+            .flex_shrink(SHRINKS_FIRST)
+            .min_w(least)
+            .truncate()
+    });
+    let shortcut_text = shortcut
+        .clone()
         .filter(|_| shape != Shape::SplitTrigger)
-        .map(|text| {
-            div()
-                .id(part::SECONDARY_CONTENT)
-                .test_support()
-                .flex_none()
-                .px(look.hair)
-                // The text ends where the row's padding begins. Its box is the
-                // text's width rounded up to a whole pixel, and the text keeps
-                // to the end of it.
-                .text_end(cx)
-                .text_size(look.secondary_size)
-                .text_color(if disabled {
-                    look.foreground_disabled
-                } else if (lit || hovered) && high_contrast {
-                    look.foreground_hover
-                } else {
-                    look.secondary
-                })
-                .when(interactive && high_contrast, |this| {
-                    let pressed = look.foreground_pressed;
-                    this.group_pressed(ITEM_GROUP, move |style| style.text_color(pressed))
-                })
-                .child(text)
-        });
+        .map(|text| trailing(part::SECONDARY_CONTENT, text).flex_none());
 
     // The chevron of an item with a submenu: the outline glyph at rest, and
     // the filled one while the item is hovered or its submenu is open.
@@ -5240,7 +5294,8 @@ fn draw_item_row(
         .id(id.clone())
         .test_support()
         .group(ITEM_GROUP)
-        .aria_label(label)
+        .aria_label(name)
+        .when_some(description, |this, text| this.aria_description(text))
         .when_some(shortcut, |this, shortcut| this.aria_keyshortcuts(shortcut))
         .relative()
         .flex_row_dir(cx)
@@ -5280,7 +5335,8 @@ fn draw_item_row(
         .children(checkmark)
         .children(icon)
         .children(content)
-        .children(secondary)
+        .children(secondary_text)
+        .children(shortcut_text)
         .children(chevron)
         .children(switch);
     if let Some(option) = option {
@@ -5565,6 +5621,27 @@ fn draw_item_row(
         .child(row)
         .children(popup)
         .into_any_element()
+}
+
+/// How much sooner an item's secondary text gives way than its own text: so
+/// much that the text loses nothing a pixel can show until the secondary text
+/// is at its least width.
+const SHRINKS_FIRST: f32 = 1e9;
+
+/// The least width of an item's secondary text: all of it, or a third of the
+/// row inside its padding where it needs more than that.
+fn secondary_text_floor(text: &SharedString, look: &Look, window: &Window) -> Length {
+    let mut run = window.text_style().to_run(text.len());
+    run.font.weight = look.text.2;
+    let line = window
+        .text_system()
+        .layout_line(text, look.secondary_size, &[run], None);
+    let whole = line.width.ceil() + look.hair * 2.;
+    if whole > look.item_max_width / 3. {
+        relative(1. / 3.).into()
+    } else {
+        whole.into()
+    }
 }
 
 /// The track and thumb of a switch item. In High Contrast (`follow`), its

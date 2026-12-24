@@ -2022,6 +2022,263 @@ mod maximum_width {
     }
 }
 
+mod secondary_text {
+    use super::*;
+    use fluent_theme::FluentTheme;
+    use gpui_kit::base::LayoutDirection;
+    use gpui_kit::{Bounds, Pixels};
+
+    const NAME: &str = "PATH_TO_THE_WORKSPACE_FOLDER_OF_THE_PROJECT";
+    const VALUE: &str = "/home/someone/projects/application/target/release/bundle";
+
+    fn part_of(window: &mut Window, row: &'static str, part: &'static str) -> Bounds<Pixels> {
+        window.within(row).find(part).bounds()
+    }
+
+    fn mount_rows(
+        cx: &mut TestAppContext,
+        size: FluentSize,
+        list: impl Fn() -> MenuList + 'static,
+    ) -> AnyWindowHandle {
+        let window = mount(cx, gpui_kit::size(px(640.), px(1200.)), move |_, _| {
+            vec![
+                Menu::new("menu")
+                    .with_size(size)
+                    .at(point(px(320.), px(20.)))
+                    .open(true)
+                    .list(list())
+                    .into_any_element(),
+            ]
+        });
+        enable_a11y(cx, window);
+        settle(cx, window);
+        window
+    }
+
+    fn settle(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn it_is_in_the_items_name_and_sub_text_describes_the_item(cx: &mut TestAppContext) {
+        let window = mount_rows(cx, FluentSize::Medium, || {
+            MenuList::new()
+                .entry(MenuItem::new("plain", "Plain"))
+                .entry(
+                    MenuItem::new("file", "File name")
+                        .secondary_text("notes.txt")
+                        .sub_text("The open document")
+                        .shortcut("Ctrl+1"),
+                )
+                .entry(
+                    MenuItem::new("line", "Line")
+                        .secondary_text("12")
+                        .accessibility_label("Line number 12"),
+                )
+                .entry(MenuSplitItem::new(
+                    "split",
+                    MenuItem::new("main", "Column").secondary_text("4"),
+                    MenuItem::new("more", "More about the column")
+                        .secondary_text("unseen")
+                        .sub_text("unseen")
+                        .submenu(MenuList::new().entry(MenuItem::new("child", "Child"))),
+                ))
+        });
+        on(cx, window, |window, _| {
+            for (id, name, description) in [
+                ("plain", "Plain", None),
+                ("file", "File name, notes.txt", Some("The open document")),
+                ("line", "Line number 12", None),
+                ("main", "Column, 4", None),
+                ("more", "More about the column", None),
+            ] {
+                let item = window.find(id);
+                assert_eq!(item.role(), Some(Role::MenuItem), "{id}");
+                assert_eq!(item.label(), Some(name), "{id}");
+                assert_eq!(item.description(), description, "{id}");
+            }
+            // The second half of a split item draws none of its text.
+            assert!(
+                window
+                    .within("more")
+                    .try_find(part::SECONDARY_TEXT)
+                    .is_none()
+            );
+        });
+        // What a screen reader is sent.
+        let nodes = announced(cx, window);
+        let file = common::announced_node(&nodes, "file");
+        assert_eq!(file["label"], "File name, notes.txt");
+        assert_eq!(file["description"], "The open document");
+    }
+
+    #[gpui_kit::test]
+    fn typing_goes_by_the_items_text(cx: &mut TestAppContext) {
+        let window = mount_rows(cx, FluentSize::Medium, || {
+            MenuList::new()
+                .entry(MenuItem::new("alpha", "Alpha").secondary_text("zero"))
+                .entry(MenuItem::new("beta", "Beta").accessibility_label("Zeta"))
+                .entry(MenuItem::new("zulu", "Zulu").accessibility_label("Beta"))
+        });
+        on(cx, window, |window, cx| {
+            assert_menu_active(window, "alpha");
+            for (key, id) in [("z", "zulu"), ("b", "beta"), ("a", "alpha")] {
+                window.press(key, cx);
+                window.render_frame(cx);
+                assert_menu_active(window, id);
+            }
+        });
+    }
+
+    #[gpui_kit::test]
+    fn it_stands_between_the_text_and_the_shortcut(cx: &mut TestAppContext) {
+        for (direction, size) in [
+            (LayoutDirection::Ltr, FluentSize::Medium),
+            (LayoutDirection::Ltr, FluentSize::Small),
+            (LayoutDirection::Rtl, FluentSize::Medium),
+            (LayoutDirection::Rtl, FluentSize::Small),
+        ] {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_rows(cx, size, || {
+                MenuList::new()
+                    .has_icons(true)
+                    .has_checkmarks(true)
+                    .entry(
+                        MenuItem::new("all", "File")
+                            .icon(IconName::Cut)
+                            .checkbox(true)
+                            .secondary_text("notes.txt")
+                            .shortcut("Ctrl+1")
+                            .submenu(MenuList::new().entry(MenuItem::new("child", "Child"))),
+                    )
+                    .entry(MenuItem::new("value", "Folder").secondary_text("home"))
+                    .entry(MenuItem::new("keys", "Close").shortcut("Ctrl+W"))
+            });
+            on(cx, window, |window, _| {
+                let context = format!("{direction:?} {size:?}");
+                let row = bounds_of(window, "all");
+                assert_eq!(row.size.height, size.control_height(), "{context}");
+                let mut parts = [
+                    part::CHECKMARK,
+                    part::ICON,
+                    part::CONTENT,
+                    part::SECONDARY_TEXT,
+                    part::SECONDARY_CONTENT,
+                    part::SUBMENU_INDICATOR,
+                ]
+                .map(|part| part_of(window, "all", part));
+                if direction.is_rtl() {
+                    parts.reverse();
+                }
+                // They fill the row between its 6px paddings, 4px apart.
+                assert_eq!(parts[0].left() - row.left(), px(6.), "{context}");
+                assert_eq!(row.right() - parts[5].right(), px(6.), "{context}");
+                for pair in parts.windows(2) {
+                    assert_eq!(pair[1].left() - pair[0].right(), px(4.), "{context}");
+                }
+                // On its own it ends where a shortcut does.
+                let value = part_of(window, "value", part::SECONDARY_TEXT);
+                let keys = part_of(window, "keys", part::SECONDARY_CONTENT);
+                if direction.is_rtl() {
+                    assert_eq!(value.left(), keys.left(), "{context}");
+                } else {
+                    assert_eq!(value.right(), keys.right(), "{context}");
+                }
+                assert_eq!(
+                    value.top() - bounds_of(window, "value").top(),
+                    keys.top() - bounds_of(window, "keys").top(),
+                    "{context}"
+                );
+                assert_eq!(value.size.height, keys.size.height, "{context}");
+            });
+        }
+    }
+
+    // The value gives way first, down to a third of the row, and then the
+    // text wraps. Neither goes away, and a value that needs less is whole.
+    #[gpui_kit::test]
+    fn it_gives_way_before_the_text_and_never_goes_away(cx: &mut TestAppContext) {
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for scale in [1., 2.] {
+                cx.update(|cx| direction.set_global(cx));
+                let window = mount_rows(cx, FluentSize::Medium, || {
+                    MenuList::new()
+                        .entry(MenuItem::new("short", "Path").secondary_text("ab"))
+                        .entry(MenuItem::new("value", "Path").secondary_text(VALUE))
+                        .entry(
+                            MenuItem::new("both", format!("{NAME} {NAME}"))
+                                .secondary_text(VALUE)
+                                .shortcut("F2"),
+                        )
+                        .entry(MenuItem::new("name", format!("{NAME} {NAME}")).secondary_text("ab"))
+                });
+                cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(scale), cx));
+                settle(cx, window);
+                on(cx, window, |window, cx| {
+                    let context = format!("{direction:?} {scale}");
+                    let line = cx.fluent().typography.body_1.line_height;
+                    for id in ["short", "value", "both", "name"] {
+                        let row = bounds_of(window, id);
+                        assert_eq!(row.size.width, px(290.), "{context} {id}");
+                        for part in [part::CONTENT, part::SECONDARY_TEXT] {
+                            let part = part_of(window, id, part);
+                            assert!(
+                                part.left() >= row.left() + px(6.)
+                                    && part.right() <= row.right() - px(6.),
+                                "{context} {id}: {part:?} in {row:?}"
+                            );
+                        }
+                        // The value is always on one line.
+                        assert_eq!(
+                            part_of(window, id, part::SECONDARY_TEXT).size.height,
+                            line,
+                            "{context} {id}"
+                        );
+                    }
+                    // Only the value is cut: it has what the text leaves.
+                    assert_eq!(
+                        part_of(window, "value", part::CONTENT).size.height,
+                        line,
+                        "{context}"
+                    );
+                    assert_eq!(
+                        part_of(window, "value", part::SECONDARY_TEXT).size.width,
+                        px(290. - 12. - 4.) - part_of(window, "value", part::CONTENT).size.width,
+                        "{context}"
+                    );
+                    // Both are too long: a third, and the text wraps.
+                    assert!(
+                        part_of(window, "both", part::CONTENT).size.height > line,
+                        "{context}"
+                    );
+                    assert!(
+                        (part_of(window, "both", part::SECONDARY_TEXT).size.width - px(278. / 3.))
+                            .abs()
+                            <= px(1.),
+                        "{context}: {:?}",
+                        part_of(window, "both", part::SECONDARY_TEXT).size
+                    );
+                    // A value that needs less keeps all of it.
+                    assert!(
+                        part_of(window, "name", part::CONTENT).size.height > line,
+                        "{context}"
+                    );
+                    assert_eq!(
+                        part_of(window, "name", part::SECONDARY_TEXT).size.width,
+                        part_of(window, "short", part::SECONDARY_TEXT).size.width,
+                        "{context}"
+                    );
+                });
+            }
+        }
+    }
+}
+
 mod row_gap {
     use super::*;
     use fluent_components::ContextMenu;

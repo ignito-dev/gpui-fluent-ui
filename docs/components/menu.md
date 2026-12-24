@@ -88,9 +88,11 @@ On `MenuItem::new(id, label)`:
 | --- | --- | --- |
 | Icon | `icon(impl Into<Icon>)` | Before the text |
 | Icon under the pointer | `hover_icon(impl Into<Icon>)` | Shown instead of the icon while the pointer is on the item or its submenu is open, in the brand colour: usually the filled variant (`IconName::CutFilled` for `IconName::Cut`). Fluent's own examples pass every item's icon as such a pair. A disabled item keeps its icon |
+| Secondary text | `secondary_text(impl Into<SharedString>)` | Quiet text at the trailing edge, before any shortcut: a value, a size. See [Secondary text](#secondary-text) |
 | Shortcut | `shortcut(impl Into<SharedString>)` | Shown at the trailing edge. It binds no key. GPUI 0.3.0 does not pass it to screen readers |
 | Access key | `access_key(impl Into<AccessKey>)` | Pressing the key while the menu is open activates the item. It is underlined when the keyboard opened the menu, except on macOS. See [Access keys](README.md#access-keys) |
-| Sub text | `sub_text(impl Into<SharedString>)` | A smaller line under the text |
+| Sub text | `sub_text(impl Into<SharedString>)` | A smaller line under the text. Assistive technology has it as the item's description |
+| Name | `accessibility_label(impl Into<SharedString>)` | What assistive technology reads in place of the text and the secondary text |
 | Disabled | `disabled(bool)` | Keeps its place in the keyboard order, is announced as disabled, and does nothing |
 | Checkable | `checkbox(bool)`, `radio(bool)`, `switch(bool)` | A check mark, or a switch's track at the trailing edge, while checked |
 | Link | `link(impl Into<SharedString>)` | Activating it opens the address |
@@ -127,6 +129,31 @@ appears while scrolling. Use the wheel, drag the thumb or navigate with
 the keyboard to bring rows into view. Scrolling a parent menu closes its
 submenu and cancels any pending hover delay. Moving rows under a stationary
 pointer leaves focus where it was.
+
+## Secondary text
+
+An item can show a value after its text, in the type and colour of a shortcut:
+
+```rust
+use gpui_fluent_ui::{
+    component::{MenuItem, MenuList},
+    *,
+};
+
+fn variables() -> MenuList {
+    MenuList::new()
+        .entry(MenuItem::new("name", "File name").secondary_text("notes.txt"))
+        .entry(MenuItem::new("line", "Current line").secondary_text("12").shortcut("F2"))
+}
+```
+
+It stays on one line. Where a row has no room for everything, the secondary
+text ends in an ellipsis first. It keeps a third of the row inside its padding,
+or all of itself if that is less; only then does the item's text wrap. A
+shortcut is never cut.
+
+A screen reader reads both, as "File name, notes.txt". Typing to reach an item
+goes by the item's text alone.
 
 ## Sizes
 
@@ -320,8 +347,9 @@ available.
 The surface is `Role::Menu`, and so is a submenu's and a list drawn in
 place, which is named by its `accessibility_label`. An item is
 `Role::MenuItem`, a checkbox or switch item `Role::MenuItemCheckBox` and a
-radio item `Role::MenuItemRadio`, named by its text and saying whether it is
-checked. An item with a submenu says whether it is expanded; a disabled one
+radio item `Role::MenuItemRadio`, named by its text and its secondary text, or
+by its `accessibility_label`, and saying whether it is checked. Its sub text is
+its description. An item with a submenu says whether it is expanded; a disabled one
 says so. The trigger says whether the menu is open. A group is
 `Role::Group`, named by its header.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `MenuItem::secondary_text` shows quiet text at an item's trailing edge, before
+  any shortcut: the value of a variable, the size of a file. It ends in an
+  ellipsis where there is no room, and a screen reader reads it after the item's
+  text. `MenuItem::accessibility_label` names an item apart from what it shows.
+- A screen reader reads a menu item's `sub_text`, as the item's description.
+
 ## 0.3.0-alpha (2026-12-24)
 
 - **Breaking change:** the library is built on GPUI Kit 1.1.0 and pins `gpui-kit`
