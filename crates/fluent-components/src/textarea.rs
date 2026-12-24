@@ -11,11 +11,11 @@ use gpui_kit::base::{
     transition,
 };
 use gpui_kit::{
-    Action as _, App, AppContext as _, BoxShadow, CursorStyle, Edges, ElementId, Empty, Entity,
-    EntityId, FocusHandle, FontFeatures, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, PathBuilder, Pixels, Point, RenderOnce, Role, SharedString,
-    Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Unbind, Window, canvas, div,
-    point, prelude::FluentBuilder as _, px, relative, size,
+    Action as _, App, AppContext as _, BoxShadow, CursorStyle, DefiniteLength, Edges, ElementId,
+    Empty, Entity, EntityId, FocusHandle, FontFeatures, Hsla, InteractiveElement as _, IntoElement,
+    KeyBinding, Length, MouseButton, ParentElement as _, PathBuilder, Pixels, Point, RenderOnce,
+    Role, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Unbind,
+    Window, canvas, div, point, prelude::FluentBuilder as _, px, relative, size,
 };
 
 use crate::pointer::Hover;
@@ -147,6 +147,17 @@ impl TextareaResize {
 /// rows as its state asks for. A size given through [`Styled`] replaces
 /// either.
 ///
+/// Fluent's least and most height for the size hold until a height in pixels
+/// or rems asks for another: a `min_h` or `h` under the least, or an `h`,
+/// `min_h` or `max_h` over the most. A height relative to the parent keeps
+/// both. A field of one line that lines up with the controls beside it, and
+/// grows with its text, is a state with `auto_grow(1, rows)` and the
+/// [height of a control](FluentSize::control_height) as the least:
+///
+/// ```ignore
+/// Textarea::new(&notes).min_h(control_size(cx).control_height())
+/// ```
+///
 /// The text is read from the state, and a change is heard either through
 /// [`on_change`](Self::on_change) or by subscribing to the state's
 /// [`InputEvent`](gpui_kit::base::input::InputEvent).
@@ -219,7 +230,9 @@ impl Textarea {
     ///
     /// The size the user gives it lasts as long as the textarea stays on screen,
     /// and takes the place of a size given through [`Styled`] on the axes the
-    /// grip resizes. The height stays between Fluent's limits for the size.
+    /// grip resizes. The height stays between Fluent's limits for the size, or
+    /// the textarea's own `min_h` and `max_h` where those are in pixels or
+    /// rems. A given `h` is only where it starts.
     pub fn with_resize(mut self, resize: TextareaResize) -> Self {
         self.resize = resize;
         self
@@ -321,6 +334,31 @@ const GRIP_EDGE: Pixels = px(7.);
 const GRIP_INSET: Pixels = px(2.);
 /// Where the grip's shorter stroke starts along the square's edge.
 const GRIP_SECOND: Pixels = px(4.);
+
+/// The heights the caller has given a textarea's frame in pixels or rems. One
+/// relative to the parent is not known before layout and is left out.
+#[derive(Clone, Copy)]
+struct GivenHeights {
+    height: Option<Pixels>,
+    min: Option<Pixels>,
+    max: Option<Pixels>,
+}
+
+impl GivenHeights {
+    fn new(style: &StyleRefinement, rem_size: Pixels) -> Self {
+        let absolute = |length: Option<Length>| match length {
+            Some(Length::Definite(DefiniteLength::Absolute(length))) => {
+                Some(length.to_pixels(rem_size))
+            }
+            _ => None,
+        };
+        Self {
+            height: absolute(style.size.height),
+            min: absolute(style.min_size.height),
+            max: absolute(style.max_size.height),
+        }
+    }
+}
 
 /// Everything a textarea needs from the theme, copied out so the frame can be
 /// built while the editor state is updated.
@@ -499,7 +537,7 @@ impl Resolved {
 impl RenderOnce for Textarea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let control_size = crate::size::resolve_control_size(self.size, cx);
-        let (style, underline_in, underline_out) = {
+        let (mut style, underline_in, underline_out) = {
             let theme = cx.fluent();
             (
                 Resolved::new(self.appearance, control_size, self.invalid, theme),
@@ -507,6 +545,24 @@ impl RenderOnce for Textarea {
                 theme.duration.ultra_fast,
             )
         };
+        // What the frame is taller than the textarea box by.
+        let around_y = style.stroke_thin * 2. + style.bottom_gap;
+        // The limits are the textarea box's, inside a frame the caller may
+        // have asked to be smaller or larger than they allow.
+        let given = GivenHeights::new(&self.style, window.rem_size());
+        let (fluent_min, fluent_max) = (style.min_height, style.max_height);
+        if let Some(least) = given.height.max(given.min)
+            && least - around_y < fluent_min
+        {
+            style.min_height = (least - around_y).max(px(0.));
+            // The frame's room for the underline counts as part of the
+            // padding here: one line of small text then takes no more than a
+            // small control's height.
+            style.padding.bottom -= style.bottom_gap.min(style.padding.bottom);
+        }
+        if let Some(most) = given.height.max(given.min).max(given.max) {
+            style.max_height = fluent_max.max(most - around_y);
+        }
         let entity_id = self.state.entity_id();
         let frame_id = self
             .id
@@ -702,12 +758,19 @@ impl RenderOnce for Textarea {
         let rtl = LayoutDirection::global(cx).is_rtl();
         let stroke = style.stroke_thin;
         let resize = self.resize;
-        let (min_height, max_height) = (style.min_height, style.max_height);
+        // The grip keeps to the caller's own limits. It leaves room for a line
+        // of text, and for itself, whatever the least is.
+        let line = self.state.read(cx).line_height().unwrap_or_default();
+        let min_height = given.min.map_or(fluent_min, |min| {
+            (min - around_y).max(line + padding.top + padding.bottom)
+        });
+        let max_height = given
+            .max
+            .map_or(fluent_max, |max| max - around_y)
+            .max(min_height);
         // What the grip may not make the frame narrower than: its strokes, the
         // text's padding and the grip.
         let min_width = stroke * 2. + padding.left + padding.right + GRIP_HIT;
-        // What the frame is taller than the textarea box by.
-        let around_y = stroke * 2. + style.bottom_gap;
 
         // Both input methods move the trailing corner in screen coordinates.
         let apply_resize = move |state: &mut Resized,

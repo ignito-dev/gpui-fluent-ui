@@ -64,7 +64,7 @@ The state emits Base's `InputEvent`: `Change` after each edit, `Focus` and
 | What | Builder | Values |
 | --- | --- | --- |
 | Appearance | `with_appearance(TextareaAppearance)` | `Outline` (default): a stroke on all four sides, the bottom one darker. `FilledDarker` and `FilledLighter`: a fill on the darker or the lighter neutral, with no visible stroke outside high contrast. `FilledDarkerShadow` and `FilledLighterShadow`: the same with a shadow under the field. `FilledLighter` has Background 1's fill (`neutral_background_1`) and is for a surface that is not: Fluent shows it on Background 3 (`neutral_background_3`), and `FilledDarker` on Background 1. On the page's own background its box cannot be seen |
-| Size | `small()`, `medium()`, `large()` (`Sizable`) | 12px, 14px (default) and 16px text. The height stays between 40px and 200px, 52px and 260px, and 64px and 320px |
+| Size | `small()`, `medium()`, `large()` (`Sizable`) | 12px, 14px (default) and 16px text. The height of the box inside the frame stays between 40px and 200px, 52px and 260px, and 64px and 320px, unless [you give another](#height) |
 | Resize | `with_resize(TextareaResize)` | `None` (default): no grip. `Both`, `Horizontal`, `Vertical`: a bottom corner grip that moves along the enabled axes by drag or arrow key |
 | Invalid | `invalid(bool)` | The strokes turn red until the field takes focus |
 | Change | `on_change(impl Fn(&SharedString, &mut Window, &mut App) + 'static)` | Called with the text after each edit: typing, pasting, deleting, undoing |
@@ -81,8 +81,29 @@ at 16 px. Use `.line_height(...)` to override one text area.
 
 The size chosen with the grip lasts as long as the
 textarea stays on screen, and takes the place of a size given through
-`Styled` on the axes the grip resizes. `is_invalid()` reports whether the
+`Styled` on the axes the grip resizes. It stays between Fluent's limits, or
+the textarea's own `min_h` and `max_h`; an `h` is only where it starts.
+`is_invalid()` reports whether the
 textarea was marked invalid.
+
+### Height
+
+A `min_h` or `h` under Fluent's least makes the textarea that low, and an
+`h`, `min_h` or `max_h` over its most lets it be that high. The height has to
+be in pixels or rems: one relative to the parent, such as `h_full()`, keeps
+Fluent's limits.
+
+For a field that is mostly one line, let the state grow from one row and give
+the textarea the height of a control. It is as high as the `Input` beside it,
+24, 32 or 40px, and grows with new lines, wrapped text and enlarged text:
+
+```rust,ignore
+let note = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
+
+Textarea::new(&note).min_h(control_size(cx).control_height())
+```
+
+An `h` in place of `min_h` does not grow, and cuts enlarged text.
 
 ## Keyboard and accessibility
 
