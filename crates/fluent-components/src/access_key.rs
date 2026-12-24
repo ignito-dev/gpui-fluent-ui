@@ -885,13 +885,17 @@ impl AccessKeys {
         let keys = self.clone();
         window.on_key_event(move |event: &KeyUpEvent, phase, _, _| {
             if phase == DispatchPhase::Capture {
-                keys.answered.take();
                 // Any key but the one held before it: with Shift let go of or
                 // the layout changed, the platform has another name for a key.
                 let key = &event.keystroke.key;
-                keys.pressed
-                    .borrow_mut()
-                    .take_if(|last| last.over.take_if(|over| over == key).is_none());
+                let mut pressed = keys.pressed.borrow_mut();
+                let prior = pressed
+                    .as_mut()
+                    .is_some_and(|last| last.over.take_if(|over| over == key).is_some());
+                if !prior {
+                    pressed.take();
+                    keys.answered.take();
+                }
             }
         });
         let keys = self.clone();

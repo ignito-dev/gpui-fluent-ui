@@ -4348,6 +4348,30 @@ fn unmounting_a_focused_control_with_a_live_handle_does_not_stick_its_key(cx: &m
 }
 
 #[gpui_kit::test]
+fn releasing_an_earlier_key_keeps_the_held_key_handled(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        vec![
+            button(log, "open", "Open", 'o').into_any_element(),
+            button(log, "play", "Play", 'p').into_any_element(),
+        ]
+    });
+    press_down(cx, window, "alt-o");
+    press_down(cx, window, "alt-p");
+    let_up(cx, window, "alt-o");
+    assert_eq!(taken(&log), ["open", "play"]);
+    on(cx, window, |window, cx| {
+        let repeat = KeyDownEvent {
+            keystroke: Keystroke::parse("alt-p").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        let result = window.dispatch_event(PlatformInput::KeyDown(repeat), cx);
+        assert!(!result.propagate, "held key repeat must remain handled");
+    });
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+#[gpui_kit::test]
 fn the_answer_before_the_bindings_leaves_what_is_typed(cx: &mut TestAppContext) {
     use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
     let field = Rc::new(RefCell::new(None));
