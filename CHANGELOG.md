@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0-alpha (2026-12-24)
 
 - **Breaking change:** the library is built on GPUI Kit 1.1.0 and pins `gpui-kit`
   and `gpui-base` to `=1.1.0`. An app that names either in its own `Cargo.toml`
@@ -104,11 +104,12 @@
   Before, a shortcut of the main window such as Alt+S took the letter from a
   button in the dialog. This holds in a modal surface while it is open, in one
   that traps focus while it has the focus, and in any other while it has the
-  focus and the control is in view. A binding that belongs to what has focus inside the surface still comes first, as
-  do marked text and keystrokes that type a character. On the page and in a
-  `MenuBar`, bindings still come first. An application that takes Alt and a letter
-  in its own `intercept_keystrokes` must not also give a control in a dialog that
-  letter, or both act: remove one of the two.
+  focus and the control is in view. A binding that belongs to what has focus
+  inside the surface still comes first, as do marked text and keystrokes that
+  type a character. On the page and in a `MenuBar`, bindings still come first. An
+  application that takes Alt and a letter in its own `intercept_keystrokes` must
+  not also give a control in a dialog that letter, or both act: remove one of the
+  two.
 - Add `for_control(&FocusHandle)` and `access_key` to `Label` and `InfoLabel`. A
   click on the label, or Alt and its letter, focuses the control the label
   names. A label without `for_control` is unchanged.

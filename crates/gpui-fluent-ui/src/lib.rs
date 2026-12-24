@@ -93,7 +93,7 @@
 //! uses GPUI 0.3.0.
 //!
 //! During the alpha, APIs can change between prereleases. Pin the exact
-//! version with `gpui-fluent-ui = "=0.2.3-alpha"`. After the alpha, during
+//! version with `gpui-fluent-ui = "=0.3.0-alpha"`. After the alpha, during
 //! the `0.x` series, upgrading GPUI Kit, breaking this library's API or
 //! raising the minimum Rust version requires a new minor release.
 //!
@@ -109,7 +109,7 @@
 //! available. Enable `app_frame` for the application frame and `charts` for charts.
 //!
 //! ```toml
-//! gpui-fluent-ui = { version = "=0.2.3-alpha", default-features = false, features = ["button", "title_bar", "bundled-fonts"] }
+//! gpui-fluent-ui = { version = "=0.3.0-alpha", default-features = false, features = ["button", "title_bar", "bundled-fonts"] }
 //! ```
 //!
 //! # Bundled fonts
@@ -124,7 +124,7 @@
 //! Windows, `.SystemUIFont` on macOS, `DejaVu Sans` on Linux) can turn it off:
 //!
 //! ```toml
-//! gpui-fluent-ui = { version = "=0.2.3-alpha", default-features = false, features = ["all-components"] }
+//! gpui-fluent-ui = { version = "=0.3.0-alpha", default-features = false, features = ["all-components"] }
 //! ```
 //!
 //! With `bundled-fonts` disabled, no UI font or UI font-licence files are
