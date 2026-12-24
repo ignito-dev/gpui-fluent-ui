@@ -179,7 +179,7 @@ Windows:
   program opens by itself too.
 - If it came from the pointer or by touch, or there was none yet, they are not,
   until Alt is pressed while the surface is open. Then they stay after Alt is let
-  go of, until it closes.
+  go of, until it closes. AltGr and Ctrl+Alt do not count.
 - Each opening starts anew, and a surface in or over another goes by how it was
   opened itself. Alt does nothing for one that a modal surface is over.
 - The letters of the page behind stay as they are. An inline `Drawer` is part of
@@ -222,15 +222,21 @@ application has a shortcut on Alt+C. `with_reach` says which letters answer:
 | `AccessKeyReach` | With the keyboard in the surface | With the keyboard elsewhere | As |
 | --- | --- | --- | --- |
 | `WhileFocused` (default) | Its letters, before the page's and the application's shortcuts, and then the page's | The page's only | A non-modal `Dialog` or `Drawer`, a `Popover` |
-| `Anywhere` | The same | The page's, and then its own, both after the application's shortcuts | |
+| `Anywhere` | The same | The page's, then its own, then the menu bar's, all after the application's shortcuts | |
 | `Trapping` | Its letters only | The page's only | A `Popover` that traps focus |
 | `Modal` | Its letters only | Its letters only | A modal `Dialog` or `Drawer` |
 
 The element draws nothing and is about the letters only: Tab, the pointer and the
 order things are painted in stay yours. Draw it while the surface is open and
 leave it out when it is closed, so that the next opening
-[starts anew](#when-the-letters-show). In a `deferred` surface it goes inside, as here.
-Of two surfaces in the same layer, the one that opened later is over the other.
+[starts anew](#when-the-letters-show). In a `deferred` surface it goes inside, as
+here.
+
+Of two surfaces on the page, the one that opened later counts as over the other. A
+`Dialog` and an overlay `Drawer` count as over both, whatever the priority of a
+`deferred` surface: put one that belongs over them in their content. A `MenuBar`
+in a surface answers its letters from the page too, as one in a non-modal
+`Dialog` does; `window_keys(false)` turns that off.
 
 ## Actions
 

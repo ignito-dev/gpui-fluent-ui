@@ -455,8 +455,8 @@ impl Field {
     }
 
     /// The access key: Alt and the key focus the field's control from
-    /// anywhere in the window, and it is underlined in the label while Alt
-    /// is held. A control that is a child of the field is focused at its
+    /// anywhere in the window. It is underlined in the label when a Button's
+    /// is. A control that is a child of the field is focused at its
     /// first tab stop. The text of a field of one line is selected, so that
     /// typing replaces it; a `Textarea` keeps its caret. Which character to
     /// choose, and what comes first where several controls have it, is as for a
