@@ -1393,6 +1393,212 @@ fn tab_keeps_a_control_of_a_tall_part_in_view(cx: &mut TestAppContext) {
     }
 }
 
+/// Forty rows of which three are tab stops, in a scroll region of each kind,
+/// as its direct parts or in one part taller than the region.
+fn mount_ring_rows(
+    cx: &mut TestAppContext,
+    region: &'static str,
+    tall: bool,
+    height: f32,
+) -> AnyWindowHandle {
+    fn rows() -> impl Iterator<Item = AnyElement> {
+        (0..40usize).map(|i| {
+            Checkbox::new(("option", i))
+                .label(format!("Option {i}"))
+                .access_key(if i == 20 { 'm' } else { 'z' })
+                .tab_stop(matches!(i, 0 | 20 | 39))
+                .into_any_element()
+        })
+    }
+    fn part() -> AnyElement {
+        div().flex().flex_col().children(rows()).into_any_element()
+    }
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
+    let window = mount(cx, size(px(640.), px(480.)), move |_, _| match region {
+        "page" => {
+            let page = Page::new("page").title("Settings");
+            if tall {
+                page.child(part())
+            } else {
+                page.children(rows())
+            }
+            .into_any_element()
+        }
+        dialog::part::CONTENT => {
+            let dialog = Dialog::new("settings", &dialog).title("Settings");
+            if tall {
+                dialog.child(part())
+            } else {
+                dialog.children(rows())
+            }
+            .into_any_element()
+        }
+        drawer::part::BODY => {
+            let drawer = Drawer::new("settings").open(true).title("Settings");
+            if tall {
+                drawer.child(part())
+            } else {
+                drawer.children(rows())
+            }
+            .into_any_element()
+        }
+        _ => {
+            let options = div()
+                .id("options")
+                .test_support()
+                .h(px(height))
+                .overflow_y_scroll()
+                .track_scroll(&scroll);
+            let options = if tall {
+                options.child(KeptInView::new(part()))
+            } else {
+                options.children(rows().map(KeptInView::new))
+            };
+            reveal_tab_focus(options, &scroll).into_any_element()
+        }
+    });
+    on(cx, window, |w, cx| w.render_frame(cx));
+    window
+}
+
+/// How far `id` is from the top and the bottom edge of `region`.
+fn room(window: &Window, region: &'static str, id: (&'static str, usize)) -> (Pixels, Pixels) {
+    let (outer, inner) = (window.find(region).bounds(), window.find(id).bounds());
+    (inner.top() - outer.top(), outer.bottom() - inner.bottom())
+}
+
+const RING_REGIONS: [&str; 4] = ["page", dialog::part::CONTENT, drawer::part::BODY, "options"];
+
+#[gpui_kit::test]
+fn tab_leaves_room_for_the_focus_ring_of_what_it_reveals(cx: &mut TestAppContext) {
+    let (first, middle, last) = (("option", 0usize), ("option", 20usize), ("option", 39usize));
+    for region in RING_REGIONS {
+        for tall in [false, true] {
+            for text in [1., 2.] {
+                for scale in [1., 1.25, 2.] {
+                    let window = mount_ring_rows(cx, region, tall, 200.);
+                    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(text), cx));
+                    let case = format!("{region}, tall {tall}, text {text}x, display {scale}x");
+                    let ring = on(cx, window, |w, cx| {
+                        w.set_scale_factor(scale);
+                        w.render_frame(cx);
+                        w.click(first, cx);
+                        w.render_frame(cx);
+                        cx.fluent().stroke.thick
+                    });
+                    // Half a device pixel is lost to rounding at most.
+                    let ring = ring - px(0.5);
+
+                    press_and_release(cx, window, "tab");
+                    on(cx, window, |w, _| {
+                        assert_eq!(w.find(middle).focused(), Some(true), "{case}");
+                        let (above, below) = room(w, region, middle);
+                        assert!(above >= ring && below >= ring, "{case}, down: {below:?}");
+                        // Next to the edge it came from, not further in.
+                        assert!(below < px(4.), "{case}, down: {below:?}");
+                    });
+                    press_and_release(cx, window, "tab");
+                    press_and_release(cx, window, "shift-tab");
+                    on(cx, window, |w, _| {
+                        assert_eq!(w.find(middle).focused(), Some(true), "{case}");
+                        let (above, below) = room(w, region, middle);
+                        assert!(above >= ring && below >= ring, "{case}, up: {above:?}");
+                        assert!(above < px(4.), "{case}, up: {above:?}");
+                    });
+
+                    // The region of the application has nothing after its last
+                    // row. The others have an edge of their own.
+                    press_and_release(cx, window, "tab");
+                    on(cx, window, |w, _| {
+                        assert_eq!(w.find(last).focused(), Some(true), "{case}");
+                        let (_, below) = room(w, region, last);
+                        if region == "options" {
+                            assert!(below.abs() <= px(0.5), "{case}, end: {below:?}");
+                        } else {
+                            assert!(below >= ring, "{case}, end: {below:?}");
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+// A part in view whose ring the edge would cut off is scrolled for the ring.
+#[gpui_kit::test]
+fn a_ring_at_the_edge_of_a_region_is_shown_too(cx: &mut TestAppContext) {
+    let middle = ("option", 20usize);
+    for region in RING_REGIONS {
+        for at_the_top in [true, false] {
+            let window = mount_ring_rows(cx, region, false, 200.);
+            on(cx, window, |w, cx| {
+                w.click(("option", 0usize), cx);
+                let at = if at_the_top {
+                    px(0.)
+                } else {
+                    w.find(region).bounds().size.height - w.find(middle).bounds().size.height
+                };
+                scroll_to(w, cx, region, middle, at);
+            });
+            press_and_release(cx, window, "tab");
+            on(cx, window, |w, _| {
+                assert_eq!(w.find(middle).focused(), Some(true), "{region}");
+                let (above, below) = room(w, region, middle);
+                let room = if at_the_top { above } else { below };
+                assert_eq!(room, px(2.), "{region}, at the top: {at_the_top}");
+            });
+        }
+    }
+}
+
+// Where the region is hardly taller than the control, both sides get the same,
+// and the control itself is never cut for its ring.
+#[gpui_kit::test]
+fn a_region_with_no_room_for_a_ring_shows_the_whole_control(cx: &mut TestAppContext) {
+    let middle = ("option", 20usize);
+    let control = {
+        let window = mount_ring_rows(cx, "options", false, 200.);
+        on(cx, window, |w, _| w.find(middle).bounds().size.height)
+    };
+    for spare in [0., 2.] {
+        let window = mount_ring_rows(cx, "options", false, f32::from(control) + spare);
+        on(cx, window, |w, cx| w.click(("option", 0usize), cx));
+        for key in ["tab", "tab", "shift-tab"] {
+            press_and_release(cx, window, key);
+        }
+        on(cx, window, |w, _| {
+            assert_eq!(w.find(middle).focused(), Some(true), "{spare}");
+            let half = px(spare / 2.);
+            assert_eq!(room(w, "options", middle), (half, half), "{spare}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn an_access_key_leaves_room_for_the_focus_ring(cx: &mut TestAppContext) {
+    // There are no access keys on macOS.
+    let info = cx.read(|cx| cx.platform_info());
+    cx.set_platform_info(gpui_kit::PlatformInfo {
+        os: gpui_kit::OperatingSystem::Linux,
+        ..info
+    });
+    let middle = ("option", 20usize);
+    for region in RING_REGIONS {
+        for tall in [false, true] {
+            let window = mount_ring_rows(cx, region, tall, 200.);
+            on(cx, window, |w, cx| w.click(("option", 0usize), cx));
+            press_and_release(cx, window, "alt-m");
+            on(cx, window, |w, _| {
+                assert_eq!(w.find(middle).focused(), Some(true), "{region}");
+                let (above, below) = room(w, region, middle);
+                assert!(above >= px(2.), "{region}, tall {tall}: {above:?}");
+                assert!(below >= px(2.), "{region}, tall {tall}: {below:?}");
+            });
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn tab_brings_a_region_inside_a_tall_part_into_view(cx: &mut TestAppContext) {
     // Where Tab finds the control in view in the region, and where not.

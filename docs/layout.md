@@ -294,6 +294,10 @@ fn options(scroll: &ScrollHandle) -> impl IntoElement {
 }
 ```
 
+The focused part comes into view with room for its focus ring, where the region
+has any to give. At the start and the end of the region that room is its own
+padding, so give it at least `theme.stroke.thick`.
+
 This handles vertical scrolling on release of Tab or a control's [access
 key](components/README.md#access-keys) only. An access key also scrolls, when
 it is pressed, to a control that is out of view altogether. Pointer focus and

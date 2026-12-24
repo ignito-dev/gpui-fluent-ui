@@ -7,6 +7,10 @@
   same goes for a `SplitButton`'s menu and a `ContextMenu`, for the lists of a
   `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox`, `TagPicker` and
   `FontPicker`, and for the calendar of a `DatePicker`.
+- **Behaviour change:** a control that Tab or an access key scrolls into view in
+  a `Page`, a `Dialog`, a `Drawer` or a region with `reveal_tab_focus` comes to
+  rest 2px from the edge, so that its focus ring is whole. The edge cut the ring
+  off. Where the region has less room than that, it gives what it has.
 
 ## 0.3.1-alpha (2026-12-24)
 
