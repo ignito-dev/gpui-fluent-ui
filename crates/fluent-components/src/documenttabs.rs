@@ -444,6 +444,11 @@ pub struct DocumentTabsState {
     last_selected: Option<SharedString>,
     hovered_tab: Option<SharedString>,
     last_clicked_tab: Option<SharedString>,
+    /// Whether the latest left press started on a close button. Keeps rapid
+    /// clicks in one place closing successive tabs while stopping a
+    /// multi-click that began on a tab from closing one whose button just
+    /// slid under the pointer.
+    last_press_on_close: bool,
     middle_pressed: Option<SharedString>,
     overflowing: bool,
     can_scroll_start: bool,
@@ -571,6 +576,7 @@ impl DocumentTabsState {
             last_selected: None,
             hovered_tab: None,
             last_clicked_tab: None,
+            last_press_on_close: false,
             middle_pressed: None,
             overflowing: false,
             can_scroll_start: false,
@@ -976,6 +982,7 @@ impl DocumentTabsState {
     fn scroll_by(&mut self, delta_x: Pixels, view: EntityId, cx: &mut App) {
         self.pending_scroll = None;
         self.revealing = None;
+        self.last_press_on_close = false;
         let max_x = self.scroll.max_offset().x;
         if max_x <= px(0.5) {
             return;
@@ -2269,13 +2276,30 @@ impl RenderOnce for DocumentTabs {
                                     }),
                             )
                             // Stop mouse-down so pressing close never selects
-                            // the tab, starts a drag or moves the title bar.
+                            // the tab, starts a drag or moves the title bar. A
+                            // later click of a multi-click that began elsewhere
+                            // (such as a double-click on a slightly cut tab
+                            // whose button just slid under the pointer) passes
+                            // through to the tab instead.
                             .on_mouse_down(MouseButton::Left, {
                                 let close_state = state_entity.clone();
-                                move |_, window, cx| {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                    close_state.update(cx, |s, _| s.last_clicked_tab = None);
+                                move |event, window, cx| {
+                                    let allow = close_state.update(cx, |s, _| {
+                                        if event.click_count <= 1 {
+                                            s.last_press_on_close = true;
+                                            s.last_clicked_tab = None;
+                                            true
+                                        } else if s.last_press_on_close {
+                                            s.last_clicked_tab = None;
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    });
+                                    if allow {
+                                        window.prevent_default();
+                                        cx.stop_propagation();
+                                    }
                                 }
                             })
                             // Without a handler of its own GPUI presses the
@@ -2285,9 +2309,17 @@ impl RenderOnce for DocumentTabs {
                                 let close_tab = Rc::clone(&close_tab);
                                 move |_, window, cx| close_tab(window, cx)
                             })
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                close_tab(window, cx);
+                            .on_click({
+                                let close_state = state_entity.clone();
+                                move |event: &ClickEvent, window, cx| {
+                                    if event.click_count() > 1
+                                        && !close_state.read(cx).last_press_on_close
+                                    {
+                                        return;
+                                    }
+                                    cx.stop_propagation();
+                                    close_tab(window, cx);
+                                }
                             });
                         close_hover.track(close).into_any_element()
                     }
@@ -2594,7 +2626,9 @@ impl RenderOnce for DocumentTabs {
                     })
                     .on_mouse_down(MouseButton::Left, {
                         let handle = handle.clone();
+                        let state = state_entity.clone();
                         move |_, window, cx| {
+                            state.update(cx, |s, _| s.last_press_on_close = false);
                             handle.focus(window, cx);
                             // Prevent TitleBar from treating a tab press as a
                             // window move while still allowing GPUI's on_drag.
@@ -3313,10 +3347,21 @@ impl RenderOnce for DocumentTabs {
         }
 
         // Clear middle-press state if the button was released outside any tab
-        // or outside the strip (capture phase via `on_mouse_up_out`).
+        // or outside the strip (capture phase via `on_mouse_up_out`), and end
+        // any close-button multi-click run on a left press anywhere else.
+        let state_down = state_entity.clone();
+        let state_down_out = state_entity.clone();
         let state_up = state_entity.clone();
         let state_up_out = state_entity;
         root = root
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                state_down.update(cx, |s, _| s.last_press_on_close = false);
+            })
+            .on_mouse_down_out(move |event, _, cx| {
+                if event.button == MouseButton::Left {
+                    state_down_out.update(cx, |s, _| s.last_press_on_close = false);
+                }
+            })
             .on_mouse_up(MouseButton::Middle, move |_: &MouseUpEvent, _, cx| {
                 state_up.update(cx, |s, _| s.middle_pressed = None);
             })

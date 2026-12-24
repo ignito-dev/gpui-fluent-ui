@@ -3753,7 +3753,10 @@ struct Owner {
     active: SharedString,
     /// Whether it takes over the selection the strip reports.
     follows: bool,
+    /// Whether closing removes the tab from `docs`.
+    remove_on_close: bool,
     chosen: Vec<SharedString>,
+    double_clicked: Vec<SharedString>,
     closed: Vec<SharedString>,
     configure: fn(DocumentTabs) -> DocumentTabs,
 }
@@ -3772,9 +3775,27 @@ impl Render for Owner {
                         cx.notify();
                     }
                 }))
-                // Every tab stays, so that a test can go on with it.
-                .on_close(cx.listener(|this, id: &SharedString, _, _| {
+                .on_double_click(cx.listener(|this, id: &SharedString, _, _| {
+                    this.double_clicked.push(id.clone());
+                }))
+                // Every tab stays unless `remove_on_close` is set, so that a
+                // test can go on with it.
+                .on_close(cx.listener(|this, id: &SharedString, _, cx| {
                     this.closed.push(id.clone());
+                    if this.remove_on_close
+                        && let Some(pos) = this.docs.iter().position(|doc| doc.id == *id)
+                    {
+                        this.docs.remove(pos);
+                        if this.active == *id {
+                            this.active = this
+                                .docs
+                                .get(pos)
+                                .or_else(|| this.docs.last())
+                                .map(|doc| doc.id.clone())
+                                .unwrap_or_default();
+                        }
+                        cx.notify();
+                    }
                 })),
         )
     }
@@ -3825,7 +3846,9 @@ impl Owned {
                     docs: docs.to_vec(),
                     active: active.to_owned().into(),
                     follows: true,
+                    remove_on_close: false,
                     chosen: Vec::new(),
+                    double_clicked: Vec::new(),
                     closed: Vec::new(),
                     configure,
                 })
@@ -3892,6 +3915,16 @@ impl Owned {
     }
 
     fn click_with(&self, cx: &mut TestAppContext, button: MouseButton, position: Point<Pixels>) {
+        self.click_count(cx, button, position, 1);
+    }
+
+    fn click_count(
+        &self,
+        cx: &mut TestAppContext,
+        button: MouseButton,
+        position: Point<Pixels>,
+        click_count: usize,
+    ) {
         self.hover(cx, position);
         self.send(
             cx,
@@ -3899,7 +3932,7 @@ impl Owned {
                 button,
                 position,
                 modifiers: Default::default(),
-                click_count: 1,
+                click_count,
                 first_mouse: false,
             },
         );
@@ -3909,7 +3942,7 @@ impl Owned {
                 button,
                 position,
                 modifiers: Default::default(),
-                click_count: 1,
+                click_count,
             },
         );
     }
@@ -6132,6 +6165,247 @@ fn a_cut_tab_closes_by_keyboard_and_assistive_technology(cx: &mut TestAppContext
         assert_eq!(close["label"], "Close Project 5", "{close}");
         assert!(close.to_string().contains("Click"), "{close}");
         assert!(!seen(cx, &strips, part::close).drawn);
+        strips.close(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_fast_double_click_on_a_slightly_cut_tab_does_not_close_it(cx: &mut TestAppContext) {
+    let plain: Vec<Doc> = twelve_docs()
+        .into_iter()
+        .map(|doc| Doc { icon: None, ..doc })
+        .collect();
+    for rtl in [false, true] {
+        for (name, configure) in [
+            ("Connected", always as fn(DocumentTabs) -> DocumentTabs),
+            ("Underline", |s| {
+                always(s).with_appearance(DocumentTabsAppearance::Underline)
+            }),
+        ] {
+            set_rtl(cx, rtl);
+            let strips = Owned::new(cx, &["one"], 470., &plain, "t0", configure);
+            let cut = cut_title(cx, &strips, rtl, CUT, part::close);
+            assert!(!cut.drawn, "{name}, rtl {rtl}: cut at start");
+            // On the trailing side of the withheld square so scrolling the tab
+            // into view leaves its newly drawn close button under the pointer.
+            let spot = point(
+                if rtl {
+                    cut.trailing.left() + px(4.)
+                } else {
+                    cut.trailing.right() - px(4.)
+                },
+                cut.trailing.center().y,
+            );
+            take_log(cx, &strips);
+            strips.owners[0].update(cx, |owner, _| owner.double_clicked.clear());
+
+            strips.click_count(cx, MouseButton::Left, spot, 1);
+            let (chosen, closed) = take_log(cx, &strips);
+            assert_eq!(chosen, ["t5"], "{name}, rtl {rtl}: first click selects");
+            assert!(closed.is_empty(), "{name}, rtl {rtl}: first click closes");
+            let revealed = seen(cx, &strips, part::close);
+            assert!(revealed.drawn, "{name}, rtl {rtl}: revealed");
+            assert!(
+                revealed.trailing.contains(&spot),
+                "{name}, rtl {rtl}: close button slid under the pointer"
+            );
+
+            // Second and third clicks of the same multi-click must not close it.
+            strips.click_count(cx, MouseButton::Left, spot, 2);
+            let (_, closed) = take_log(cx, &strips);
+            assert!(closed.is_empty(), "{name}, rtl {rtl}: second click closed");
+            let doubled = strips.owners[0].update(cx, |o, _| std::mem::take(&mut o.double_clicked));
+            assert_eq!(doubled, ["t5"], "{name}, rtl {rtl}: double-click fires");
+
+            strips.click_count(cx, MouseButton::Left, spot, 3);
+            assert!(
+                take_log(cx, &strips).1.is_empty(),
+                "{name}, rtl {rtl}: third click closed"
+            );
+
+            // A fresh click once the multi-click ends closes the revealed tab.
+            strips.click_count(cx, MouseButton::Left, spot, 1);
+            assert_eq!(
+                take_log(cx, &strips).1,
+                ["t5"],
+                "{name}, rtl {rtl}: fresh click closes"
+            );
+            strips.close(cx);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn closing_several_tabs_in_a_row_at_one_place_still_works(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t0", always);
+        strips.owners[0].update(cx, |owner, _| owner.remove_on_close = true);
+        let whole = cut_title(cx, &strips, rtl, px(0.), part::close);
+        assert!(whole.drawn, "rtl {rtl}");
+        let spot = whole.trailing.center();
+        take_log(cx, &strips);
+
+        // In LTR later tabs slide left into the closed slot; in RTL the row is
+        // anchored at its trailing end so earlier tabs slide leftward into it.
+        let expected = if rtl {
+            ["t5", "t4", "t3"]
+        } else {
+            ["t5", "t6", "t7"]
+        };
+        for (ix, id) in expected.into_iter().enumerate() {
+            let count = ix + 1;
+            strips.click_count(cx, MouseButton::Left, spot, count);
+            let closed = take_log(cx, &strips).1;
+            assert_eq!(closed, [id], "rtl {rtl}, click {count}");
+        }
+        strips.close(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_press_that_started_before_a_scroll_cannot_close_a_cut_tab(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", always);
+
+        // Left press starts on the visible close button, then the strip scrolls
+        // so the title is cut before release.
+        let whole = cut_title(cx, &strips, rtl, px(0.), part::close);
+        assert!(whole.drawn, "rtl {rtl}");
+        strips.hover(cx, whole.trailing.center());
+        strips.send(
+            cx,
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: whole.trailing.center(),
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            },
+        );
+        let cut = cut_title(cx, &strips, rtl, CUT, part::close);
+        assert!(!cut.drawn, "rtl {rtl}");
+        strips.send(
+            cx,
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: cut.trailing.center(),
+                modifiers: Default::default(),
+                click_count: 1,
+            },
+        );
+        assert!(
+            take_log(cx, &strips).1.is_empty(),
+            "rtl {rtl}: left press started before scroll"
+        );
+
+        // Middle press starts while the title is in view, then the strip
+        // scrolls so the title is cut before release.
+        let whole = cut_title(cx, &strips, rtl, px(0.), part::close);
+        strips.hover(cx, whole.tab.center());
+        strips.send(
+            cx,
+            MouseDownEvent {
+                button: MouseButton::Middle,
+                position: whole.tab.center(),
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            },
+        );
+        let cut = cut_title(cx, &strips, rtl, CUT, part::close);
+        strips.send(
+            cx,
+            MouseUpEvent {
+                button: MouseButton::Middle,
+                position: cut.tab.center(),
+                modifiers: Default::default(),
+                click_count: 1,
+            },
+        );
+        assert!(
+            take_log(cx, &strips).1.is_empty(),
+            "rtl {rtl}: middle press started before scroll"
+        );
+        assert!(
+            strips.shows(cx, 0, "t5"),
+            "rtl {rtl}: middle release reveals"
+        );
+        strips.close(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn fractional_edges_idle_frames_and_a11y_tree_while_scrolling(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", always);
+
+        // At the edge and within the half-pixel tolerance the button stays;
+        // past it the button goes.
+        for (by, expected) in [
+            (px(0.), true),
+            (px(0.25), true),
+            (px(0.5), true),
+            (px(1.), false),
+        ] {
+            let state = cut_title(cx, &strips, rtl, by, part::close);
+            assert_eq!(state.drawn, expected, "rtl {rtl}, by {by:?}");
+            assert_eq!(
+                on(cx, strips.window, |window, cx| {
+                    window.simulate_next_frame(cx)
+                }),
+                0,
+                "rtl {rtl}, by {by:?}: idle frames"
+            );
+        }
+
+        // Accessibility tree semantics stay unchanged across uncut -> cut ->
+        // uncut, so scrolling does not cause screen-reader churn.
+        let a11y_snapshot = |cx: &mut TestAppContext| {
+            let mut nodes = common::announced(cx, strips.window);
+            nodes.sort_by(|a, b| a.0.cmp(&b.0));
+            nodes
+        };
+        cut_title(cx, &strips, rtl, px(0.), part::close);
+        let before = a11y_snapshot(cx);
+        let close_before = common::announced_node(&before, &part::close("t5"));
+        assert!(close_before["on_action"].to_string().contains("Click"));
+        cut_title(cx, &strips, rtl, CUT, part::close);
+        let during = a11y_snapshot(cx);
+        cut_title(cx, &strips, rtl, px(0.), part::close);
+        let after = a11y_snapshot(cx);
+        assert_eq!(before, during, "rtl {rtl}: a11y changed when cut");
+        assert_eq!(before, after, "rtl {rtl}: a11y changed after uncut");
+        strips.close(cx);
+
+        // Compact pinned tabs have no title or close button and stay
+        // selectable alongside cut ordinary tabs; hovering a cut modified tab
+        // in High Contrast also settles with no idle frames.
+        cx.update(|cx| {
+            fluent_theme::FluentTheme::change(fluent_theme::FluentAppearance::HighContrast, cx)
+        });
+        let mut docs = twelve_docs();
+        docs[0].pinned = true;
+        docs[0].compact = true;
+        docs[5].modified = true;
+        let strips = Owned::new(cx, &["one"], 470., &docs, "t0", always);
+        let cut = cut_title(cx, &strips, rtl, CUT, part::unsaved);
+        assert!(cut.drawn, "rtl {rtl}: modified dot stays in High Contrast");
+        strips.hover(cx, cut.trailing.center());
+        assert!(!seen(cx, &strips, part::close).drawn, "rtl {rtl}: hovered");
+        assert!(seen(cx, &strips, part::unsaved).drawn, "rtl {rtl}: dot");
+        assert_eq!(
+            on(cx, strips.window, |window, cx| {
+                window.simulate_next_frame(cx)
+            }),
+            0,
+            "rtl {rtl}: idle frames after hovering cut modified tab"
+        );
+        cx.update(|cx| {
+            fluent_theme::FluentTheme::change(fluent_theme::FluentAppearance::Light, cx)
+        });
         strips.close(cx);
     }
 }
