@@ -269,7 +269,7 @@ pub(crate) fn defer_popup(
     .into_any_element()
 }
 
-/// The surface of a popup that Base's `Popup` or `Popover` places and defers.
+/// The surface of a popup that Base's `Popover` places and defers.
 /// It says which layer it is in to what is drawn in it, and is painted at
 /// [`popup`] whatever Base chose.
 ///
@@ -279,7 +279,6 @@ pub(crate) fn defer_popup(
 /// the priority that is right. Base then paints an empty box.
 #[cfg(any(
     feature = "infolabel",
-    feature = "menu",
     feature = "popover",
     feature = "teachingpopover"
 ))]

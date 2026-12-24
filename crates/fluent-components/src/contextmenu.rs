@@ -2,9 +2,10 @@
 //! at the pointer by a secondary press, or at the element from the keyboard.
 //!
 //! The menu is [`Menu::at`], unchanged: the same surface, items, keys and
-//! focus, put with its top leading corner at a point and kept inside the
-//! window. What this module adds is the wiring an application would
-//! otherwise write around every element that has a context menu:
+//! focus, put with its top leading corner at a point, or its bottom one
+//! where there is no room below, and kept inside the window. What this
+//! module adds is the wiring an application would otherwise write around
+//! every element that has a context menu:
 //!
 //! - a secondary (right) press on the element opens the menu at the pointer
 //!   (on macOS, GPUI translates Control+click to a right-click before

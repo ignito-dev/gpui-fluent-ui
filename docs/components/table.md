@@ -115,7 +115,7 @@ to match the stories' Edit and More buttons under the pointer.
 
 | What | Where | Values |
 | --- | --- | --- |
-| Row height | `with_table_size(TableSize)`, `small()`, `medium()`, `xsmall()` | `Medium` (default): 44px cells. `Small`: 34px. `ExtraSmall`, reached only through `xsmall()` or `with_table_size`: 24px cells in 12px text with no lines between rows. `large()` is medium. Rows grow past these with what is in them |
+| Row height | `with_table_size(TableSize)`, `small()`, `medium()`, `xsmall()` | `Medium` (default): 44px cells. `Small`: 34px. `ExtraSmall`, reached only through `xsmall()` or `with_table_size`: 24px cells in 12px text with no lines between rows. `large()` is medium. Rows grow past these with what is in them. The header is 32px, or 24px in an extra-small table of a [compact application](#compact-applications) |
 | Column width | `TableColumn::with_width(Pixels)` | The column's width, padding included. Columns without one share what is left equally |
 | Sortable header | `TableColumn::sortable(bool)` | The header is a button that asks for a sort by its column |
 | Sort shown | `sort(impl Into<Option<TableSort>>)` | The sorted column's header draws an arrow and tells a screen reader which way. The rows are drawn in the order given |
@@ -133,6 +133,14 @@ back, and `TableSortDirection::reversed()` gives the other direction.
 `Table` is `Styled` and `Sizable`. The readers `table_size()`,
 `current_sort()`, `selection_type()` and `has_subtle_selection()` give back
 what the builders set.
+
+## Compact applications
+
+In an application whose control size is `FluentSize::Small`, a table with no size
+of its own is `Small`: 34px cells under a 32px header. For the densest rows ask
+for them with `xsmall()`; no control size reaches them. In a compact application
+the header of an extra-small table is 24px, or 32px with the checkbox that
+selects every row. In any other application it keeps Fluent's 32px.
 
 ## Callbacks
 

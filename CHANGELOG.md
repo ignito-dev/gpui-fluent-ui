@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- `MenuItem::secondary_text` shows quiet text at an item's trailing edge, before
+  any shortcut: the value of a variable, the size of a file. It ends in an
+  ellipsis where there is no room, and a screen reader reads it after the item's
+  text. `MenuItem::accessibility_label` names an item apart from what it shows.
+- A screen reader reads a menu item's `sub_text`, as the item's description.
+- `Menu::with_align(MenuAlign::End)` lines a menu's trailing edge up with its
+  trigger's, for a trigger at the end of a field or a toolbar.
+- **Behaviour change:** a menu with no room under its trigger opens upwards when
+  there is room above it. It was pushed up over the trigger. The same goes for a
+  `ContextMenu` and `Menu::at`, which open upwards from their place, and for the
+  menus of a `MenuBar` and a `SplitButton`. A `StatusBar`'s menu, which opens
+  above, turns downwards. A menu that has room is where it was.
+- **Behaviour change:** in an application whose control size is
+  `FluentSize::Small`, the header of an extra-small `DataGrid` or `Table` is 24px
+  tall instead of 32px. It stays 32px with a grid's selection column, or with a
+  checkbox in a table's header, and in every other application.
+- `DataGrid::with_row_height` sets how tall each row is, the line under it
+  included. The page keys and `DataGridState::scroll_to_row` go by it.
+- **Behaviour change:** a row of a `DataGrid` is always tall enough for one line
+  of its text. At a large text scale an extra-small or small grid cut it off.
+
 ## 0.3.0-alpha (2026-12-24)
 
 - **Breaking change:** the library is built on GPUI Kit 1.1.0 and pins `gpui-kit`

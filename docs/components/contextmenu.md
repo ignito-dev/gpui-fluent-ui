@@ -37,8 +37,8 @@ Menu's own cases. What is new is where it opens, after WinUI's
 | item height | | Menu's (Fluent has no token) | at least 32 |
 | gap between items | | Menu's: `spacingHorizontalXXS`, or none in a small menu of a compact application | 2; 0 |
 | item | rest, hover, pressed, focus, disabled | Menu's item | |
-| surface corner, opened by the pointer | | the top-start corner is the press point | 0 from the press |
-| surface corner, opened by the keyboard | | the top-start corner is the target's bottom-start corner | 0 from the corner |
+| surface corner, opened by the pointer | | the top-start corner is the press point, or the bottom-start one with no room below | 0 from the press |
+| surface corner, opened by the keyboard | | the top-start corner is the target's bottom-start corner, or the bottom-start one with no room below | 0 from the corner |
 | room kept from the window's edge | | Menu's (Fluent has no token; the value of `spacingHorizontalS`) | 8 |
 | target | | drawn as given; the context menu adds no colour, size or spacing to it | 0 |
 
@@ -166,18 +166,20 @@ Shift+F10 or the Menu key on the focused element.
 - **The menu is Menu's, unchanged.** Windows 11's own context menus have
   8px corners; Fluent's Menu has 4px (`borderRadiusMedium`), and a context
   menu here is Fluent's Menu.
-- **A menu with no room is pushed in, not flipped.** Windows and macOS open
-  a context menu that does not fit below and right of the pointer up or to
-  the left of it. Here it is moved only as far as keeps it inside the
-  window, because a surface placed at a corner clamps and does not flip
-  (`Menu::at`, on GPUI Base's corner positioner). Flipping needs the
-  surface's size before it is placed, which is a change to `menu.rs`.
+- **A menu with no room below opens upwards.** Its bottom corner is then at
+  the press point, as in Windows and macOS. Where there is no room above
+  either, it takes the roomier side and is kept inside the window. Sideways it
+  is pushed in, not turned: near the trailing edge it is moved only as far as
+  keeps it inside the window.
+- **With no room below, the keyboard's menu covers its target.** It opens
+  upwards from the target's bottom-start corner, because `Menu::at` is given a
+  place and not the target's bounds.
 - **The keyboard opens it under the element, not at the caret.** WinUI
   opens a text box's context menu at the caret; this component does not
   know where a caret is. An editor that wants that handles
   `ShowContextMenu` itself and opens `Menu::at` there.
-- **The keyboard's corner follows the layout direction.** `Menu::at` anchors
-  the surface's top-left corner in LTR and top-right corner under
+- **The keyboard's corner follows the layout direction.** `Menu::at` puts
+  the surface's left corner at the point in LTR and its right corner under
   `LayoutDirection::Rtl`, so a context menu grows leftward from the pointer
   or from the target's bottom-right corner in RTL. Callers driving `Menu::at`
   directly from `ShowContextMenu` can pass `row_bounds.bottom_right()` when

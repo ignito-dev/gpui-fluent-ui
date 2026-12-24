@@ -14,8 +14,9 @@ use std::rc::Rc;
 use common::{announced, mount, on, painted_boxes};
 use fluent_components::table::part;
 use fluent_components::{
-    Button, IconName, Sizable as _, Table, TableCell, TableCellLayout, TableColumn, TableRow,
-    TableRowAppearance, TableSelectionType, TableSize, TableSort, TableSortDirection,
+    Button, FluentSize, IconName, Sizable as _, Table, TableCell, TableCellLayout, TableColumn,
+    TableRow, TableRowAppearance, TableSelectionType, TableSize, TableSort, TableSortDirection,
+    change_control_size,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
@@ -529,6 +530,59 @@ fn rows_are_at_least_as_tall_as_the_size_says(cx: &mut TestAppContext) {
                     "{size:?} {id}"
                 );
             }
+        });
+    }
+}
+
+// Only an extra-small table of a compact application has a shorter header, and
+// the checkbox that selects every row keeps it 32px.
+#[gpui_kit::test]
+fn a_compact_applications_extra_small_header_is_24px(cx: &mut TestAppContext) {
+    for (tier, size, selection, header) in [
+        (FluentSize::Small, TableSize::ExtraSmall, None, 24.),
+        (
+            FluentSize::Small,
+            TableSize::ExtraSmall,
+            Some(TableSelectionType::Radio),
+            24.,
+        ),
+        (
+            FluentSize::Small,
+            TableSize::ExtraSmall,
+            Some(TableSelectionType::Checkbox),
+            32.,
+        ),
+        (FluentSize::Small, TableSize::Small, None, 33.),
+        (FluentSize::Small, TableSize::Medium, None, 33.),
+        (FluentSize::Medium, TableSize::ExtraSmall, None, 32.),
+        (FluentSize::Large, TableSize::ExtraSmall, None, 32.),
+    ] {
+        cx.update(|cx| change_control_size(tier, cx));
+        let window = mount(cx, VIEWPORT, move |_, _| {
+            let table = Table::new("table")
+                .column(TableColumn::new(FILE, "File").sortable(true))
+                .row(TableRow::new("plain").cell("Plain"))
+                .with_table_size(size)
+                .w(WIDTH);
+            vec![
+                match selection {
+                    Some(kind) => table.selection_cell(kind),
+                    None => table,
+                }
+                .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, _| {
+            let shown = window.find(part::HEADER_ROW).bounds();
+            assert_eq!(
+                shown.size.height,
+                px(header),
+                "{tier:?} {size:?} {selection:?}"
+            );
+            // The button that sorts is as tall as the header's row.
+            let button = window.find(part::SORT_BUTTON).bounds();
+            assert_eq!(button.top(), shown.top());
+            assert!(button.bottom() >= shown.bottom() - px(1.));
         });
     }
 }

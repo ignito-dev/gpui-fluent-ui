@@ -18,7 +18,8 @@ use fluent_components::{
     Button, Checkbox, CheckboxState, ContextMenu, DataGrid, DataGridActive, DataGridCell,
     DataGridCellFocusMode, DataGridColumn, DataGridFocusMode, DataGridRowActivation,
     DataGridSelectionAppearance, DataGridSelectionMode, DataGridSize, DataGridSort,
-    DataGridSortDirection, DataGridState, MenuItem, MenuList, RowActivationSource, Sizable as _,
+    DataGridSortDirection, DataGridState, FluentSize, MenuItem, MenuList, RowActivationSource,
+    Sizable as _, change_control_size,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use gpui_kit::base::TestSupportExt as _;
@@ -52,6 +53,8 @@ struct Config {
     mode: DataGridSelectionMode,
     appearance: DataGridSelectionAppearance,
     size: DataGridSize,
+    /// The height the caller sets for each row.
+    row_height: Option<Pixels>,
     focus_mode: DataGridFocusMode,
     resizable: bool,
     subtle: bool,
@@ -99,6 +102,7 @@ impl Default for Config {
             mode: DataGridSelectionMode::Multiselect,
             appearance: DataGridSelectionAppearance::Brand,
             size: DataGridSize::Medium,
+            row_height: None,
             focus_mode: DataGridFocusMode::Cell,
             resizable: false,
             subtle: false,
@@ -322,6 +326,9 @@ fn mount_grid(cx: &mut TestAppContext, config: Config) -> Mounted {
             }
             if let Some(height) = config.height {
                 data_grid = data_grid.h(height);
+            }
+            if let Some(height) = config.row_height {
+                data_grid = data_grid.with_row_height(height);
             }
             let data_grid: AnyElement = if config.outer_menu {
                 ContextMenu::new("outer-menu")
@@ -846,6 +853,194 @@ fn extra_small_rows_without_selection_controls_are_24px(cx: &mut TestAppContext)
             assert_eq!(window.find(row(0)).bounds().size.height, px(24.));
             assert_eq!(window.find(part::HEADER).bounds().size.height, px(32.));
             assert_eq!(window.find("grid").bounds().size.height, px(104.));
+        });
+    }
+}
+
+// Only an extra-small grid of a compact application has a shorter header, and
+// a selection column's controls keep it as tall as the rows.
+#[gpui_kit::test]
+fn a_compact_applications_extra_small_header_is_as_tall_as_its_rows(cx: &mut TestAppContext) {
+    for (tier, size, mode, header, body_row) in [
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "none",
+            24.,
+            24.,
+        ),
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "extended",
+            24.,
+            24.,
+        ),
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "single",
+            32.,
+            32.,
+        ),
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "many",
+            32.,
+            32.,
+        ),
+        (FluentSize::Small, DataGridSize::Small, "none", 33., 35.),
+        (FluentSize::Small, DataGridSize::Medium, "none", 33., 45.),
+        (
+            FluentSize::Medium,
+            DataGridSize::ExtraSmall,
+            "none",
+            32.,
+            24.,
+        ),
+        (
+            FluentSize::Large,
+            DataGridSize::ExtraSmall,
+            "none",
+            32.,
+            24.,
+        ),
+    ] {
+        cx.update(|cx| change_control_size(tier, cx));
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size,
+                mode: match mode {
+                    "none" => DataGridSelectionMode::None,
+                    "extended" => DataGridSelectionMode::Extended,
+                    "single" => DataGridSelectionMode::Single,
+                    _ => DataGridSelectionMode::Multiselect,
+                },
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            let shown = window.find(part::HEADER).bounds();
+            assert_eq!(shown.size.height, px(header), "{tier:?} {size:?} {mode}");
+            let first = window.find(row(0)).bounds();
+            assert_eq!(first.size.height, px(body_row), "{tier:?} {size:?} {mode}");
+            assert_eq!(first.top(), shown.bottom());
+        });
+    }
+}
+
+// A height the caller sets is the whole row's, its line included, whatever
+// the size, and never too little for the row's text and controls.
+#[gpui_kit::test]
+fn the_caller_can_set_how_tall_the_rows_are(cx: &mut TestAppContext) {
+    use DataGridSelectionMode::{Multiselect, None};
+    for (size, mode, asked, drawn, header) in [
+        (DataGridSize::Medium, None, 24., 24., 33.),
+        (DataGridSize::Medium, None, 32., 32., 33.),
+        (DataGridSize::Medium, None, 56., 56., 33.),
+        (DataGridSize::Small, None, 32., 32., 33.),
+        (DataGridSize::ExtraSmall, None, 32., 32., 32.),
+        (DataGridSize::ExtraSmall, None, 56., 56., 32.),
+        // Less than any row can be.
+        (DataGridSize::Medium, None, 0., 24., 33.),
+        (DataGridSize::ExtraSmall, None, -8., 24., 32.),
+        // The 32px control, and the line under it where there is one.
+        (DataGridSize::Medium, Multiselect, 24., 33., 33.),
+        (DataGridSize::Medium, Multiselect, 32., 33., 33.),
+        (DataGridSize::Medium, Multiselect, 56., 56., 33.),
+        (DataGridSize::ExtraSmall, Multiselect, 24., 32., 32.),
+    ] {
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size,
+                mode,
+                row_height: Some(px(asked)),
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            let at = format!("{size:?} {mode:?} {asked}");
+            let grid = window.find("grid").bounds();
+            let shown = window.find(part::HEADER).bounds();
+            assert_eq!(shown.size.height, px(header), "{at}");
+            for index in 0..3 {
+                let bounds = window.find(row(index)).bounds();
+                assert_eq!(bounds.size.height, px(drawn), "{at}");
+                assert_eq!(bounds.top(), shown.bottom() + px(drawn) * index as f32);
+                // The cell, and a row's control, stay inside the row.
+                let cell = cell(window, index, FILE);
+                assert!(cell.top() >= bounds.top() && cell.bottom() <= bounds.bottom());
+                if mode == Multiselect {
+                    let control = window.within(row(index)).find(part::SELECT).bounds();
+                    assert!(control.top() >= bounds.top(), "{at}");
+                    assert!(control.bottom() <= bounds.bottom(), "{at}");
+                }
+            }
+            assert_eq!(grid.size.height, px(header) + px(drawn) * 3.);
+        });
+    }
+}
+
+// In a compact application an extra-small grid's header follows the height the
+// caller sets, from 24px to Fluent's 32px.
+#[gpui_kit::test]
+fn a_compact_extra_small_header_follows_the_callers_row_height(cx: &mut TestAppContext) {
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    for (size, asked, header) in [
+        (DataGridSize::ExtraSmall, 24., 24.),
+        (DataGridSize::ExtraSmall, 28., 28.),
+        (DataGridSize::ExtraSmall, 32., 32.),
+        (DataGridSize::ExtraSmall, 56., 32.),
+        (DataGridSize::Small, 24., 33.),
+    ] {
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size,
+                mode: DataGridSelectionMode::None,
+                row_height: Some(px(asked)),
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            let shown = window.find(part::HEADER).bounds().size.height;
+            assert_eq!(shown, px(header), "{size:?} {asked}");
+            assert_eq!(window.find(row(0)).bounds().size.height, px(asked));
+        });
+    }
+}
+
+// Text set larger is not cut off: a row holds one line of it, at the height
+// its size gives it and at one the caller sets.
+#[gpui_kit::test]
+fn a_row_has_room_for_a_line_of_large_text(cx: &mut TestAppContext) {
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+    for (size, asked, drawn) in [
+        (DataGridSize::ExtraSmall, None, 40.),
+        (DataGridSize::Small, None, 41.),
+        (DataGridSize::Medium, None, 45.),
+        (DataGridSize::ExtraSmall, Some(24.), 40.),
+        (DataGridSize::Medium, Some(32.), 41.),
+        (DataGridSize::Medium, Some(56.), 56.),
+    ] {
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size,
+                mode: DataGridSelectionMode::None,
+                row_height: asked.map(px),
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            let bounds = window.find(row(0)).bounds();
+            assert_eq!(bounds.size.height, px(drawn), "{size:?} {asked:?}");
+            let text = window.within(row(0)).within(FILE).find(part::MAIN).bounds();
+            assert_eq!(text.size.height, px(40.));
+            assert!(text.top() >= bounds.top() && text.bottom() <= bounds.bottom());
         });
     }
 }
@@ -3088,6 +3283,130 @@ fn paging_counts_whole_rows_including_the_control_and_divider(cx: &mut TestAppCo
     }
 }
 
+// The page keys and `scroll_to_row` go by the height the caller set, to the
+// last of ten thousand rows.
+#[gpui_kit::test]
+fn paging_and_scrolling_go_by_the_callers_row_height(cx: &mut TestAppContext) {
+    // 240px of body under a header of 33px, or of 32px with no line.
+    for (size, mode, asked, height, page) in [
+        (DataGridSize::Medium, "none", 24., 273., 10),
+        (DataGridSize::Medium, "none", 32., 273., 7),
+        (DataGridSize::Medium, "none", 56., 273., 4),
+        (DataGridSize::ExtraSmall, "none", 32., 272., 7),
+        // 33px, for the selection control.
+        (DataGridSize::Medium, "many", 24., 273., 7),
+    ] {
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size,
+                mode: if mode == "many" {
+                    DataGridSelectionMode::Multiselect
+                } else {
+                    DataGridSelectionMode::None
+                },
+                row_height: Some(px(asked)),
+                height: Some(px(height)),
+                ..many()
+            },
+        );
+        let state = mounted.state();
+        let active = |cx: &mut TestAppContext| cx.update(|cx| state.read(cx).active_row());
+        tab_in(cx, &mounted);
+        press(cx, &mounted, &["down", "pagedown"]);
+        assert_eq!(active(cx), Some(page), "{size:?} {mode} {asked}");
+        press(cx, &mounted, &["pagedown"]);
+        assert_eq!(active(cx), Some(page * 2));
+        press(cx, &mounted, &["pageup"]);
+        assert_eq!(active(cx), Some(page));
+        for wanted in [5_000, 9_999, 0] {
+            cx.update(|cx| state.read(cx).scroll_to_row(wanted));
+            act(cx, &mounted, |window, _| window.refresh());
+            on(cx, mounted.window, |window, _| {
+                let body = window.find(part::BODY).bounds();
+                let bounds = window.find(row(wanted)).bounds();
+                assert!(
+                    bounds.top() >= body.top() && bounds.bottom() <= body.bottom(),
+                    "{size:?} {mode} {asked}: {wanted}"
+                );
+            });
+        }
+    }
+}
+
+// At fractional display scales a row height snaps to device pixels, and paging
+// and virtual scrolling go by the snapped row height. Non-finite heights fall
+// back to the grid's size.
+#[gpui_kit::test]
+fn paging_and_scrolling_match_snapped_row_heights_at_fractional_scales(cx: &mut TestAppContext) {
+    for scale in [1.25, 1.5, 1.75] {
+        for (size, asked) in [
+            (DataGridSize::Medium, 27.),
+            (DataGridSize::ExtraSmall, 27.),
+            (DataGridSize::Medium, 33.3),
+        ] {
+            let mounted = mount_grid(
+                cx,
+                Config {
+                    size,
+                    mode: DataGridSelectionMode::None,
+                    row_height: Some(px(asked)),
+                    height: Some(px(303.)),
+                    ..many()
+                },
+            );
+            act(cx, &mounted, |window, _| {
+                window.set_scale_factor(scale);
+                window.refresh();
+            });
+            let (body, actual_page) = on(cx, mounted.window, |window, _| {
+                let body = window.find(part::BODY).bounds();
+                let first = window.find(row(0)).bounds();
+                let page = ((body.size.height.to_f64() / first.size.height.to_f64() + 1e-5).floor()
+                    as usize)
+                    .max(1);
+                (body, page)
+            });
+            let state = mounted.state();
+            let active = |cx: &mut TestAppContext| cx.update(|cx| state.read(cx).active_row());
+            tab_in(cx, &mounted);
+            press(cx, &mounted, &["down", "pagedown"]);
+            assert_eq!(
+                active(cx),
+                Some(actual_page),
+                "scale={scale} {size:?} {asked}"
+            );
+            for wanted in [5_000, 9_999, 0] {
+                cx.update(|cx| state.read(cx).scroll_to_row(wanted));
+                act(cx, &mounted, |window, _| window.refresh());
+                on(cx, mounted.window, |window, _| {
+                    let bounds = window.find(row(wanted)).bounds();
+                    let eps = px(1. / scale + 0.05);
+                    assert!(
+                        bounds.top() >= body.top() - eps && bounds.bottom() <= body.bottom() + eps,
+                        "scale={scale} {size:?} {asked} row={wanted}: {bounds:?} in {body:?}"
+                    );
+                });
+            }
+        }
+    }
+
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size: DataGridSize::Medium,
+                mode: DataGridSelectionMode::None,
+                row_height: Some(px(bad)),
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            assert_eq!(window.find(row(0)).bounds().size.height, px(45.));
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn page_down_and_page_up_move_by_the_rows_in_view(cx: &mut TestAppContext) {
     let mounted = mount_grid(cx, many());
@@ -3300,6 +3619,7 @@ fn the_builders_read_back(cx: &mut TestAppContext) {
         grid.selection_appearance(),
         DataGridSelectionAppearance::Brand
     );
+    assert_eq!(grid.row_height(), None);
     assert_eq!(grid.focus_mode(), DataGridFocusMode::Cell);
     assert_eq!(grid.current_sort(), None);
     assert!(!grid.has_subtle_selection());
@@ -3310,6 +3630,7 @@ fn the_builders_read_back(cx: &mut TestAppContext) {
 
     let grid = grid
         .xsmall()
+        .with_row_height(px(30.))
         .with_selection_mode(DataGridSelectionMode::Single)
         .with_selection_appearance(DataGridSelectionAppearance::Neutral)
         .with_focus_mode(DataGridFocusMode::Composite)
@@ -3318,6 +3639,7 @@ fn the_builders_read_back(cx: &mut TestAppContext) {
         .selected_rows([4, 2])
         .sort(DataGridSort::descending(1));
     assert_eq!(grid.grid_size(), Some(DataGridSize::ExtraSmall));
+    assert_eq!(grid.row_height(), Some(px(30.)));
     assert_eq!(grid.selection_mode(), DataGridSelectionMode::Single);
     assert_eq!(
         grid.selection_appearance(),

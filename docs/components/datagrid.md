@@ -214,7 +214,8 @@ and `DataGridSortDirection::reversed()` gives the other direction.
 | Selection column | `selection_column(bool)` | On by default in Single and Multiselect. Without the column, rows still show selection by their fill and announce it to assistive technology. None and Extended always omit the column |
 | Selected row fill | `with_selection_appearance(DataGridSelectionAppearance)` | `Brand` (default): the brand's tint. `Neutral`: a neutral tint. `None`: the check box or radio alone says the row is selected. Without a selection column, `None` uses the neutral selected fill and foreground |
 | Subtle selection | `subtle_selection(bool)` | A row's check box or radio shows only while the row is selected, under the pointer, or the one the keyboard is on |
-| Row height | `with_grid_size(DataGridSize)`, `small()`, `medium()`, `xsmall()` | `Medium` (default): 44px cells. `Small`: 34px. `ExtraSmall`, reached only through `xsmall()` or `with_grid_size`: 24px rows in 12px text with no lines between rows. A visible selection column raises these rows to 32px. `large()` is medium |
+| Row height | `with_grid_size(DataGridSize)`, `small()`, `medium()`, `xsmall()` | `Medium` (default): 44px cells. `Small`: 34px. `ExtraSmall`, reached only through `xsmall()` or `with_grid_size`: 24px rows in 12px text with no lines between rows. A visible selection column raises these rows to 32px. `large()` is medium. See [Compact applications](#compact-applications) for the header |
+| Row height of your own | `with_row_height(Pixels)` | Each row's height, the line under it included, whatever the size. See [Row height](#row-height) |
 | Keyboard movement | `with_focus_mode(DataGridFocusMode)` | `Cell` (default): the arrows move over cells. `Row`: over whole rows. `Composite`: over rows, and Right goes into the cells of the row. `None`: the grid is not a tab stop, and its selection controls and sortable headers are tab stops themselves |
 | Resizable columns | `resizable_columns(bool)` | Each column but the last has a handle at its end edge, and the last takes what is left. Columns with no width of their own start at 150px |
 | Row ids | `row_id(impl Fn(usize) -> ElementId + 'static)` | Names a row's element by its index. An id that follows the row's data keeps a row's pointer state with it when the rows are sorted. Without it a row is `(part::ROW, index)` |
@@ -225,9 +226,9 @@ and `DataGridSortDirection::reversed()` gives the other direction.
 header and draws a scrollbar over their end edge while there are more rows
 than fit. The body lays out only the rows in view, so a grid of a hundred
 thousand rows costs what a grid of twenty does. Every row is the height its
-size gives it.
+size gives it, or the one set with `with_row_height`.
 
-The readers `grid_size()`, `selection_mode()`, `has_selection_column()`,
+The readers `grid_size()`, `row_height()`, `selection_mode()`, `has_selection_column()`,
 `selection_appearance()`, `has_subtle_selection()`, `selection()`,
 `is_selected(usize)`, `current_sort()`, `focus_mode()` and
 `has_resizable_columns()` give back what the builders set.
@@ -250,6 +251,41 @@ It has:
 While focus stays on the grid, moving the active cell or revealing its
 row redraws the view that contains the grid. Dragging a column handle
 does the same. Other cached views can keep their contents.
+
+## Row height
+
+`with_row_height(px(32.))` makes every row 32px, the line under it included. The
+size still sets the text, the glyphs and whether there is a line. The page keys,
+the scrollbar and `scroll_to_row` go by the height you set.
+
+- A row is at least 24px.
+- With a visible selection column it is at least 32px, or 33px with the line,
+  for the check box or radio.
+- It always has room for one line of the grid's text and the line under it, at
+  the theme's text scale. So does a row at a height its size gives it.
+- The height is the same for every row, and taller content is drawn over the rows
+  around it. For cells with two lines of text, set a height for them and multiply
+  it by the text scale:
+
+```rust
+use gpui_fluent_ui::{
+    component::{DataGrid, DataGridState},
+    theme::ActiveFluentTheme as _,
+    *,
+};
+
+fn two_line_grid(state: &Entity<DataGridState>, cx: &App) -> DataGrid {
+    DataGrid::new("variables", state).with_row_height(px(44.) * cx.fluent().text_scale())
+}
+```
+
+## Compact applications
+
+In an application whose control size is `FluentSize::Small`, a grid with no size
+of its own is `Small`: 34px cells under a 32px header. For the densest rows ask
+for them with `xsmall()`; no control size reaches them. In a compact application
+the header of an extra-small grid is as tall as its rows: 24px, or 32px with a
+visible selection column. In any other application it keeps Fluent's 32px.
 
 ## Extended selection
 
@@ -476,6 +512,7 @@ content can use [the row's current foreground](../high-contrast-rows.md).
   `on_row_activate`. Fluent UI React's grid does nothing with Enter there and
   leaves it to the row's `onKeyDown`.
 - Every row is one height and a cell's text does not wrap: it stays on one
-  line and ends with an ellipsis, where Fluent's row grows.
+  line and ends with an ellipsis, where Fluent's row grows. `with_row_height`
+  makes room for more.
 - `DataGridCell`'s `focusMode` of `none` is not built.
 - Fluent's `selectionCell={null}` is `selection_column(false)`.

@@ -74,7 +74,8 @@ On `Menu`:
 | --- | --- | --- |
 | Trigger | `trigger(impl MenuTrigger)` | What the menu opens from: a `Button`, or any element that takes a click. The click that opens or closes the menu ends at the trigger |
 | Trigger with a tooltip | `trigger_with_tooltip(trigger, Tooltip)` | For an icon-only trigger: the tooltip names or describes it, and is not shown while the menu is open |
-| At a point | `at(Point<Pixels>)` | Opens the menu with its top leading corner at a place in the window, moved only to keep it inside: a context menu. A menu with no trigger takes no room in the layout; one with a trigger keeps it |
+| Alignment | `with_align(MenuAlign)` | `Start` (default): the menu's leading edge is in line with its trigger's. `End`: the trailing edges are in line, for a trigger at the end of a field or a toolbar. The edges follow the layout direction |
+| At a point | `at(Point<Pixels>)` | Opens the menu with its top leading corner at a place in the window: a context menu. With no room below, the menu opens upwards from that place. A menu with no trigger takes no room in the layout; one with a trigger keeps it. `with_align(MenuAlign::End)` puts the trailing corner there |
 | Rows | `item(MenuItem)`, `entry(impl Into<MenuEntry>)`, `entries(..)`, `divider()`, `header(text)`, or `list(MenuList)` in place of them all | |
 | Columns | `has_icons(bool)`, `has_checkmarks(bool)` | Keep the icon or check mark column for every item, so the text of each item lines up |
 | Open, controlled | `open(bool)` | The application owns whether it is open |
@@ -88,9 +89,11 @@ On `MenuItem::new(id, label)`:
 | --- | --- | --- |
 | Icon | `icon(impl Into<Icon>)` | Before the text |
 | Icon under the pointer | `hover_icon(impl Into<Icon>)` | Shown instead of the icon while the pointer is on the item or its submenu is open, in the brand colour: usually the filled variant (`IconName::CutFilled` for `IconName::Cut`). Fluent's own examples pass every item's icon as such a pair. A disabled item keeps its icon |
+| Secondary text | `secondary_text(impl Into<SharedString>)` | Quiet text at the trailing edge, before any shortcut: a value, a size. See [Secondary text](#secondary-text) |
 | Shortcut | `shortcut(impl Into<SharedString>)` | Shown at the trailing edge. It binds no key. GPUI 0.3.0 does not pass it to screen readers |
 | Access key | `access_key(impl Into<AccessKey>)` | Pressing the key while the menu is open activates the item. It is underlined when the keyboard opened the menu, except on macOS. See [Access keys](README.md#access-keys) |
-| Sub text | `sub_text(impl Into<SharedString>)` | A smaller line under the text |
+| Sub text | `sub_text(impl Into<SharedString>)` | A smaller line under the text. Assistive technology has it as the item's description |
+| Name | `accessibility_label(impl Into<SharedString>)` | What assistive technology reads in place of the text and the secondary text |
 | Disabled | `disabled(bool)` | Keeps its place in the keyboard order, is announced as disabled, and does nothing |
 | Checkable | `checkbox(bool)`, `radio(bool)`, `switch(bool)` | A check mark, or a switch's track at the trailing edge, while checked |
 | Link | `link(impl Into<SharedString>)` | Activating it opens the address |
@@ -112,9 +115,16 @@ or a group, give back what was built.
 The split item reference follows Fluent's SplitMenuItem story, with the
 submenu owning the split group and its popover.
 
-The surface opens under its trigger with their leading edges in line, and
-fades and slides 10px into place. Submenus slide away from the opening item,
-including when a window edge forces them to open on the opposite side.
+The surface opens under its trigger with their leading edges in line, or
+their trailing edges with `with_align(MenuAlign::End)`. Where there is no room
+under the trigger and there is above it, the menu opens upwards. Where there is
+room on neither side it takes the roomier one and is kept inside the window.
+A menu that opens above its trigger, as a status bar's does, turns downwards in
+the same way.
+
+It fades and slides 10px into place, away from its trigger. Submenus slide away
+from the opening item, including when a window edge forces them to open on the
+opposite side.
 If a controlled menu stays open behind a modal dialog, it and its open
 submenus return in place when the dialog closes. Opening a new submenu or
 reopening a closed one plays its usual animation. Under reduced motion,
@@ -127,6 +137,31 @@ appears while scrolling. Use the wheel, drag the thumb or navigate with
 the keyboard to bring rows into view. Scrolling a parent menu closes its
 submenu and cancels any pending hover delay. Moving rows under a stationary
 pointer leaves focus where it was.
+
+## Secondary text
+
+An item can show a value after its text, in the type and colour of a shortcut:
+
+```rust
+use gpui_fluent_ui::{
+    component::{MenuItem, MenuList},
+    *,
+};
+
+fn variables() -> MenuList {
+    MenuList::new()
+        .entry(MenuItem::new("name", "File name").secondary_text("notes.txt"))
+        .entry(MenuItem::new("line", "Current line").secondary_text("12").shortcut("F2"))
+}
+```
+
+It stays on one line. Where a row has no room for everything, the secondary
+text ends in an ellipsis first. It keeps a third of the row inside its padding,
+or all of itself if that is less; only then does the item's text wrap. A
+shortcut is never cut.
+
+A screen reader reads both, as "File name, notes.txt". Typing to reach an item
+goes by the item's text alone.
 
 ## Sizes
 
@@ -320,8 +355,9 @@ available.
 The surface is `Role::Menu`, and so is a submenu's and a list drawn in
 place, which is named by its `accessibility_label`. An item is
 `Role::MenuItem`, a checkbox or switch item `Role::MenuItemCheckBox` and a
-radio item `Role::MenuItemRadio`, named by its text and saying whether it is
-checked. An item with a submenu says whether it is expanded; a disabled one
+radio item `Role::MenuItemRadio`, named by its text and its secondary text, or
+by its `accessibility_label`, and saying whether it is checked. Its sub text is
+its description. An item with a submenu says whether it is expanded; a disabled one
 says so. The trigger says whether the menu is open. A group is
 `Role::Group`, named by its header.
 
@@ -339,8 +375,9 @@ says so. The trigger says whether the menu is open. A group is
 Under `LayoutDirection::Rtl`, menu rows, group headers, split items, and switch
 indicators lay out right to left. Submenu chevrons point left. Submenus
 prefer the left and can open on the right if space is tight. Left opens
-a submenu and Right closes it. `Menu::at` anchors the surface's top-right
-corner so it grows leftward.
+a submenu and Right closes it. `Menu::at` puts the surface's right corner at
+the point so it grows leftward. `MenuAlign::Start` is the right edge and
+`MenuAlign::End` the left one.
 
 Moving the pointer to an item gives it focus and opens its
 submenu once it has rested there for the theme's gentle duration. A primary or
@@ -378,6 +415,8 @@ submenu is a `MenuList` given to its item rather than a nested `Menu`.
 `MenuItemCheckbox`, `MenuItemRadio`, `MenuItemSwitch` and `MenuItemLink` are
 `MenuItem` with `checkbox`, `radio`, `switch` or `link`, and the checked
 values are the application's: `checkedValues` and `onCheckedValueChange` are
-each item's own value and `on_change`. Fluent's `openOnContext` is `at`.
+each item's own value and `on_change`. Fluent's `openOnContext` is `at`. Of its
+`positioning`, `below-start` is the default and `below-end` is
+`with_align(MenuAlign::End)`.
 A `MenuList` drawn by itself is Fluent's `MenuList` outside a `Menu`; its
 `hasIcons` and `hasCheckmarks` are the same builders.

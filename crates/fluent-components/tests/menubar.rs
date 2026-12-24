@@ -1872,3 +1872,38 @@ fn an_access_key_with_no_capital_of_one_character_is_announced_as_typed(cx: &mut
     let nodes = announced(cx, window);
     assert_eq!(announced_node(&nodes, "size")["keyboard_shortcut"], "Alt+ß");
 }
+
+// In a bar at the bottom of the window each menu opens over its name, the
+// first one the keyboard opens and the ones it moves to.
+#[gpui_kit::test]
+fn with_no_room_below_the_bar_its_menus_open_upwards(cx: &mut TestAppContext) {
+    set_os(cx, OperatingSystem::Windows);
+    let log: Log = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            div()
+                .absolute()
+                .left(px(20.))
+                .top(px(430.))
+                .child(MenuBar::new("bar").menus(menus(&log)))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        key(window, "f10", cx);
+        key(window, "down", cx);
+        for (name, first) in [("file", "new"), ("edit", "undo")] {
+            window.render_frame(cx);
+            assert_eq!(open_menu(window), Some(first));
+            let (name, surface) = (
+                bounds_of(window, name),
+                bounds_of(window, menu_part::SURFACE),
+            );
+            assert_eq!(surface.bottom(), name.top());
+            assert_eq!(surface.left(), name.left());
+            key(window, "right", cx);
+        }
+    });
+}

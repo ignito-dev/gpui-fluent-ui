@@ -2022,6 +2022,782 @@ mod maximum_width {
     }
 }
 
+mod secondary_text {
+    use super::*;
+    use fluent_theme::FluentTheme;
+    use gpui_kit::base::LayoutDirection;
+    use gpui_kit::{Bounds, Pixels};
+
+    const NAME: &str = "PATH_TO_THE_WORKSPACE_FOLDER_OF_THE_PROJECT";
+    const VALUE: &str = "/home/someone/projects/application/target/release/bundle";
+
+    fn part_of(window: &mut Window, row: &'static str, part: &'static str) -> Bounds<Pixels> {
+        window.within(row).find(part).bounds()
+    }
+
+    fn mount_rows(
+        cx: &mut TestAppContext,
+        size: FluentSize,
+        list: impl Fn() -> MenuList + 'static,
+    ) -> AnyWindowHandle {
+        let window = mount(cx, gpui_kit::size(px(640.), px(1200.)), move |_, _| {
+            vec![
+                Menu::new("menu")
+                    .with_size(size)
+                    .at(point(px(320.), px(20.)))
+                    .open(true)
+                    .list(list())
+                    .into_any_element(),
+            ]
+        });
+        enable_a11y(cx, window);
+        settle(cx, window);
+        window
+    }
+
+    fn settle(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        cx.run_until_parked();
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn it_is_in_the_items_name_and_sub_text_describes_the_item(cx: &mut TestAppContext) {
+        let window = mount_rows(cx, FluentSize::Medium, || {
+            MenuList::new()
+                .entry(MenuItem::new("plain", "Plain"))
+                .entry(
+                    MenuItem::new("file", "File name")
+                        .secondary_text("notes.txt")
+                        .sub_text("The open document")
+                        .shortcut("Ctrl+1"),
+                )
+                .entry(
+                    MenuItem::new("line", "Line")
+                        .secondary_text("12")
+                        .accessibility_label("Line number 12"),
+                )
+                .entry(MenuSplitItem::new(
+                    "split",
+                    MenuItem::new("main", "Column").secondary_text("4"),
+                    MenuItem::new("more", "More about the column")
+                        .secondary_text("unseen")
+                        .sub_text("unseen")
+                        .submenu(MenuList::new().entry(MenuItem::new("child", "Child"))),
+                ))
+                .entry(
+                    MenuItem::new("empty", "Empty")
+                        .secondary_text("")
+                        .sub_text(""),
+                )
+                .entry(
+                    MenuItem::new("check", "Word wrap")
+                        .checkbox(true)
+                        .sub_text("Wrap long lines"),
+                )
+                .entry(
+                    MenuItem::new("radio", "Spaces")
+                        .radio(false)
+                        .sub_text("Indent with spaces"),
+                )
+                .entry(
+                    MenuItem::new("disabled", "Format")
+                        .disabled(true)
+                        .sub_text("Unavailable for plain text"),
+                )
+                .entry(
+                    MenuItem::new("sub", "Encoding")
+                        .sub_text("Character set")
+                        .submenu(MenuList::new().entry(MenuItem::new("utf8", "UTF-8"))),
+                )
+        });
+        on(cx, window, |window, _| {
+            for (id, role, name, description) in [
+                ("plain", Role::MenuItem, "Plain", None),
+                (
+                    "file",
+                    Role::MenuItem,
+                    "File name, notes.txt",
+                    Some("The open document"),
+                ),
+                ("line", Role::MenuItem, "Line number 12", None),
+                ("main", Role::MenuItem, "Column, 4", None),
+                ("more", Role::MenuItem, "More about the column", None),
+                ("empty", Role::MenuItem, "Empty", None),
+                (
+                    "check",
+                    Role::MenuItemCheckBox,
+                    "Word wrap",
+                    Some("Wrap long lines"),
+                ),
+                (
+                    "radio",
+                    Role::MenuItemRadio,
+                    "Spaces",
+                    Some("Indent with spaces"),
+                ),
+                (
+                    "disabled",
+                    Role::MenuItem,
+                    "Format",
+                    Some("Unavailable for plain text"),
+                ),
+                ("sub", Role::MenuItem, "Encoding", Some("Character set")),
+            ] {
+                let item = window.find(id);
+                assert_eq!(item.role(), Some(role), "{id}");
+                assert_eq!(item.label(), Some(name), "{id}");
+                assert_eq!(item.description(), description, "{id}");
+            }
+            // The second half of a split item, and empty secondary text, draw
+            // no secondary text slot.
+            for id in ["more", "empty"] {
+                assert!(
+                    window.within(id).try_find(part::SECONDARY_TEXT).is_none(),
+                    "{id}"
+                );
+            }
+            assert!(window.within("empty").try_find(part::SUB_TEXT).is_none());
+        });
+        // What a screen reader is sent.
+        let nodes = announced(cx, window);
+        let file = common::announced_node(&nodes, "file");
+        assert_eq!(file["label"], "File name, notes.txt");
+        assert_eq!(file["description"], "The open document");
+    }
+
+    #[gpui_kit::test]
+    fn typing_goes_by_the_items_text(cx: &mut TestAppContext) {
+        let window = mount_rows(cx, FluentSize::Medium, || {
+            MenuList::new()
+                .entry(MenuItem::new("alpha", "Alpha").secondary_text("zero"))
+                .entry(MenuItem::new("beta", "Beta").accessibility_label("Zeta"))
+                .entry(MenuItem::new("zulu", "Zulu").accessibility_label("Beta"))
+        });
+        on(cx, window, |window, cx| {
+            assert_menu_active(window, "alpha");
+            for (key, id) in [("z", "zulu"), ("b", "beta"), ("a", "alpha")] {
+                window.press(key, cx);
+                window.render_frame(cx);
+                assert_menu_active(window, id);
+            }
+        });
+    }
+
+    #[gpui_kit::test]
+    fn it_stands_between_the_text_and_the_shortcut(cx: &mut TestAppContext) {
+        for (direction, size) in [
+            (LayoutDirection::Ltr, FluentSize::Medium),
+            (LayoutDirection::Ltr, FluentSize::Small),
+            (LayoutDirection::Rtl, FluentSize::Medium),
+            (LayoutDirection::Rtl, FluentSize::Small),
+        ] {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_rows(cx, size, || {
+                MenuList::new()
+                    .has_icons(true)
+                    .has_checkmarks(true)
+                    .entry(
+                        MenuItem::new("all", "File")
+                            .icon(IconName::Cut)
+                            .checkbox(true)
+                            .secondary_text("notes.txt")
+                            .shortcut("Ctrl+1")
+                            .submenu(MenuList::new().entry(MenuItem::new("child", "Child"))),
+                    )
+                    .entry(MenuItem::new("value", "Folder").secondary_text("home"))
+                    .entry(MenuItem::new("keys", "Close").shortcut("Ctrl+W"))
+            });
+            on(cx, window, |window, _| {
+                let context = format!("{direction:?} {size:?}");
+                let row = bounds_of(window, "all");
+                assert_eq!(row.size.height, size.control_height(), "{context}");
+                let mut parts = [
+                    part::CHECKMARK,
+                    part::ICON,
+                    part::CONTENT,
+                    part::SECONDARY_TEXT,
+                    part::SECONDARY_CONTENT,
+                    part::SUBMENU_INDICATOR,
+                ]
+                .map(|part| part_of(window, "all", part));
+                if direction.is_rtl() {
+                    parts.reverse();
+                }
+                // They fill the row between its 6px paddings, 4px apart.
+                assert_eq!(parts[0].left() - row.left(), px(6.), "{context}");
+                assert_eq!(row.right() - parts[5].right(), px(6.), "{context}");
+                for pair in parts.windows(2) {
+                    assert_eq!(pair[1].left() - pair[0].right(), px(4.), "{context}");
+                }
+                // On its own it ends where a shortcut does.
+                let value = part_of(window, "value", part::SECONDARY_TEXT);
+                let keys = part_of(window, "keys", part::SECONDARY_CONTENT);
+                if direction.is_rtl() {
+                    assert_eq!(value.left(), keys.left(), "{context}");
+                } else {
+                    assert_eq!(value.right(), keys.right(), "{context}");
+                }
+                assert_eq!(
+                    value.top() - bounds_of(window, "value").top(),
+                    keys.top() - bounds_of(window, "keys").top(),
+                    "{context}"
+                );
+                assert_eq!(value.size.height, keys.size.height, "{context}");
+            });
+        }
+    }
+
+    // The value gives way first, down to a third of the row, and then the
+    // text wraps. Neither goes away, and a value that needs less is whole.
+    #[gpui_kit::test]
+    fn it_gives_way_before_the_text_and_never_goes_away(cx: &mut TestAppContext) {
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for scale in [1., 2.] {
+                cx.update(|cx| direction.set_global(cx));
+                let window = mount_rows(cx, FluentSize::Medium, || {
+                    MenuList::new()
+                        .entry(MenuItem::new("short", "Path").secondary_text("ab"))
+                        .entry(MenuItem::new("value", "Path").secondary_text(VALUE))
+                        .entry(
+                            MenuItem::new("both", format!("{NAME} {NAME}"))
+                                .secondary_text(VALUE)
+                                .shortcut("F2"),
+                        )
+                        .entry(MenuItem::new("name", format!("{NAME} {NAME}")).secondary_text("ab"))
+                });
+                cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(scale), cx));
+                settle(cx, window);
+                on(cx, window, |window, cx| {
+                    let context = format!("{direction:?} {scale}");
+                    let line = cx.fluent().typography.body_1.line_height;
+                    for id in ["short", "value", "both", "name"] {
+                        let row = bounds_of(window, id);
+                        assert_eq!(row.size.width, px(290.), "{context} {id}");
+                        for part in [part::CONTENT, part::SECONDARY_TEXT] {
+                            let part = part_of(window, id, part);
+                            assert!(
+                                part.left() >= row.left() + px(6.)
+                                    && part.right() <= row.right() - px(6.),
+                                "{context} {id}: {part:?} in {row:?}"
+                            );
+                        }
+                        // The value is always on one line.
+                        assert_eq!(
+                            part_of(window, id, part::SECONDARY_TEXT).size.height,
+                            line,
+                            "{context} {id}"
+                        );
+                    }
+                    // Only the value is cut: it has what the text leaves.
+                    assert_eq!(
+                        part_of(window, "value", part::CONTENT).size.height,
+                        line,
+                        "{context}"
+                    );
+                    assert_eq!(
+                        part_of(window, "value", part::SECONDARY_TEXT).size.width,
+                        px(290. - 12. - 4.) - part_of(window, "value", part::CONTENT).size.width,
+                        "{context}"
+                    );
+                    // Both are too long: a third, and the text wraps.
+                    assert!(
+                        part_of(window, "both", part::CONTENT).size.height > line,
+                        "{context}"
+                    );
+                    assert!(
+                        (part_of(window, "both", part::SECONDARY_TEXT).size.width - px(278. / 3.))
+                            .abs()
+                            <= px(1.),
+                        "{context}: {:?}",
+                        part_of(window, "both", part::SECONDARY_TEXT).size
+                    );
+                    // A value that needs less keeps all of it.
+                    assert!(
+                        part_of(window, "name", part::CONTENT).size.height > line,
+                        "{context}"
+                    );
+                    assert_eq!(
+                        part_of(window, "name", part::SECONDARY_TEXT).size.width,
+                        part_of(window, "short", part::SECONDARY_TEXT).size.width,
+                        "{context}"
+                    );
+                });
+            }
+        }
+    }
+}
+
+/// Which side of its trigger a menu opens on, and which edge it lines up with.
+mod placement {
+    use super::*;
+    use fluent_components::{Drawer, MenuAlign, Popover, StatusBar, StatusItem, SurfacePlacement};
+    use gpui_kit::base::LayoutDirection;
+    use gpui_kit::{AnyElement, Bounds, Pixels};
+
+    const DIRECTIONS: [LayoutDirection; 2] = [LayoutDirection::Ltr, LayoutDirection::Rtl];
+
+    /// `count` commands, the last with a submenu.
+    fn commands(count: usize) -> MenuList {
+        let names = [
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ];
+        MenuList::new()
+            .entries((0..count - 1).map(|at| {
+                let id = names[at % names.len()];
+                if at < names.len() {
+                    MenuItem::new(id, id)
+                } else {
+                    MenuItem::new((id, at), id)
+                }
+            }))
+            .entry(
+                MenuItem::new("last", "last").submenu(
+                    MenuList::new().entries(["a", "b", "c"].map(|id| MenuItem::new(id, id))),
+                ),
+            )
+    }
+
+    /// Mounts what `render` makes with its top left corner at `at`.
+    fn mount_at(
+        cx: &mut TestAppContext,
+        at: (f32, f32),
+        render: impl Fn() -> AnyElement + 'static,
+    ) -> AnyWindowHandle {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            vec![
+                div()
+                    .absolute()
+                    .left(px(at.0))
+                    .top(px(at.1))
+                    .child(render())
+                    .into_any_element(),
+            ]
+        });
+        ready(cx, window);
+        window
+    }
+
+    fn ready(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        enable_a11y(cx, window);
+        on(cx, window, |window, _| window.activate_window());
+        cx.run_until_parked();
+        on(cx, window, |window, cx| window.render_frame(cx));
+    }
+
+    fn button_menu(count: usize) -> Menu {
+        Menu::new("menu")
+            .trigger(Button::new("trigger").label("Menu"))
+            .list(commands(count))
+    }
+
+    /// The trigger and the surface, with the menu open.
+    fn boxes(window: &Window) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        (
+            bounds_of(window, "trigger"),
+            bounds_of(window, part::SURFACE),
+        )
+    }
+
+    fn assert_leading(
+        direction: LayoutDirection,
+        trigger: Bounds<Pixels>,
+        surface: Bounds<Pixels>,
+    ) {
+        if direction.is_rtl() {
+            assert_eq!(surface.right(), trigger.right(), "{direction:?}");
+        } else {
+            assert_eq!(surface.left(), trigger.left(), "{direction:?}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_menu_with_no_room_below_opens_upwards(cx: &mut TestAppContext) {
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_at(cx, (300., 420.), || button_menu(4).into_any_element());
+            on(cx, window, |window, cx| {
+                // The first frame of the first opening is in place already.
+                window.click("trigger", cx);
+                window.render_frame(cx);
+                let (trigger, surface) = boxes(window);
+                assert_eq!(surface.bottom(), trigger.top(), "{direction:?}");
+                assert_leading(direction, trigger, surface);
+                window.render_frame(cx);
+                assert_eq!(boxes(window), (trigger, surface));
+                assert_menu_active(window, "one");
+                window.press("escape", cx);
+                window.render_frame(cx);
+                assert!(is_focused(window, "trigger"));
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_keyboards_first_opening_is_in_place_and_keeps_its_order(cx: &mut TestAppContext) {
+        for (top, below) in [(40., true), (420., false)] {
+            let window = mount_at(cx, (300., top), || button_menu(4).into_any_element());
+            on(cx, window, |window, cx| {
+                window.press("tab", cx);
+                assert!(is_focused(window, "trigger"));
+                window.press("down", cx);
+                window.render_frame(cx);
+                let (trigger, surface) = boxes(window);
+                if below {
+                    assert_eq!(surface.top(), trigger.bottom());
+                } else {
+                    assert_eq!(surface.bottom(), trigger.top());
+                }
+                assert_menu_active(window, "one");
+                window.press("down", cx);
+                window.render_frame(cx);
+                assert_menu_active(window, "two");
+            });
+        }
+    }
+
+    // With room for all of it nowhere, a menu is on the side with more room
+    // and inside the window.
+    #[gpui_kit::test]
+    fn a_menu_too_tall_for_either_side_stays_in_the_window(cx: &mut TestAppContext) {
+        for (top, count) in [(150., 9), (300., 9), (150., 40), (300., 40)] {
+            let window = mount_at(cx, (300., top), move || {
+                button_menu(count).into_any_element()
+            });
+            on(cx, window, |window, cx| {
+                window.click("trigger", cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                let (_, surface) = boxes(window);
+                if count == 40 {
+                    assert_eq!((surface.top(), surface.bottom()), (px(8.), px(472.)));
+                } else if top < 240. {
+                    assert_eq!(surface.bottom(), px(472.));
+                    assert!(surface.top() > px(8.));
+                } else {
+                    assert_eq!(surface.top(), px(8.));
+                    assert!(surface.bottom() < px(472.));
+                }
+                window.press("end", cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                assert_menu_active(window, "last");
+                let last = bounds_of(window, "last");
+                assert!(last.top() >= surface.top() && last.bottom() <= surface.bottom());
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_menu_can_line_up_with_the_end_of_its_trigger(cx: &mut TestAppContext) {
+        assert_eq!(Menu::new("menu").align(), MenuAlign::Start);
+        assert_eq!(
+            Menu::new("menu").with_align(MenuAlign::End).align(),
+            MenuAlign::End
+        );
+        for direction in DIRECTIONS {
+            for top in [40., 420.] {
+                cx.update(|cx| direction.set_global(cx));
+                let window = mount_at(cx, (300., top), || {
+                    button_menu(4).with_align(MenuAlign::End).into_any_element()
+                });
+                on(cx, window, |window, cx| {
+                    open(window, cx);
+                    let (trigger, surface) = boxes(window);
+                    assert!(surface.size.width > trigger.size.width);
+                    if direction.is_rtl() {
+                        assert_eq!(surface.left(), trigger.left());
+                    } else {
+                        assert_eq!(surface.right(), trigger.right());
+                    }
+                    if top < 240. {
+                        assert_eq!(surface.top(), trigger.bottom());
+                    } else {
+                        assert_eq!(surface.bottom(), trigger.top());
+                    }
+                });
+            }
+            // At a point, that corner is at the point.
+            let window = mount_at(cx, (0., 0.), || {
+                Menu::new("menu")
+                    .at(point(px(300.), px(100.)))
+                    .with_align(MenuAlign::End)
+                    .open(true)
+                    .list(commands(4))
+                    .into_any_element()
+            });
+            on(cx, window, |window, _| {
+                let surface = bounds_of(window, part::SURFACE);
+                assert_eq!(surface.top(), px(100.));
+                if direction.is_rtl() {
+                    assert_eq!(surface.left(), px(300.));
+                } else {
+                    assert_eq!(surface.right(), px(300.));
+                }
+            });
+        }
+    }
+
+    // At the edge of the window a menu that lines up with the end of its
+    // trigger is moved in, as any other is.
+    #[gpui_kit::test]
+    fn a_menu_lined_up_with_the_end_is_kept_inside_the_window(cx: &mut TestAppContext) {
+        let window = mount_at(cx, (10., 40.), || {
+            button_menu(4).with_align(MenuAlign::End).into_any_element()
+        });
+        on(cx, window, |window, cx| {
+            open(window, cx);
+            assert_eq!(bounds_of(window, part::SURFACE).left(), px(8.));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn an_open_menu_follows_its_trigger_and_turns_with_it(cx: &mut TestAppContext) {
+        let top = Rc::new(Cell::new(40.));
+        let window = mount(cx, SMALL_WINDOW, {
+            let top = top.clone();
+            move |_, _| {
+                vec![
+                    div()
+                        .absolute()
+                        .left(px(300.))
+                        .top(px(top.get()))
+                        .child(button_menu(4))
+                        .into_any_element(),
+                ]
+            }
+        });
+        ready(cx, window);
+        on(cx, window, open);
+        for (to, below) in [(100., true), (420., false), (60., true)] {
+            top.set(to);
+            on(cx, window, |window, cx| {
+                window.refresh();
+                window.render_frame(cx);
+                window.render_frame(cx);
+                let (trigger, surface) = boxes(window);
+                assert_eq!(trigger.top(), px(to));
+                if below {
+                    assert_eq!(surface.top(), trigger.bottom());
+                } else {
+                    assert_eq!(surface.bottom(), trigger.top());
+                }
+                assert_menu_active(window, "one");
+            });
+        }
+    }
+
+    // A menu that starts open is drawn once its trigger has been.
+    #[gpui_kit::test]
+    fn a_menu_that_starts_open_opens_upwards_too(cx: &mut TestAppContext) {
+        let window = mount_at(cx, (300., 420.), || {
+            button_menu(4).default_open(true).into_any_element()
+        });
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            let (trigger, surface) = boxes(window);
+            assert_eq!(surface.bottom(), trigger.top());
+            assert_menu_active(window, "one");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_submenu_of_a_menu_that_opened_upwards_hangs_from_its_item(cx: &mut TestAppContext) {
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount_at(cx, (300., 420.), || button_menu(4).into_any_element());
+            on(cx, window, |window, cx| {
+                window.click("trigger", cx);
+                window.render_frame(cx);
+                window.press("end", cx);
+                window.press(if direction.is_rtl() { "left" } else { "right" }, cx);
+                for _ in 0..3 {
+                    window.render_frame(cx);
+                }
+                let (item, submenu) = (
+                    bounds_of(window, "last"),
+                    bounds_of(window, part::SUBMENU_SURFACE),
+                );
+                if direction.is_rtl() {
+                    assert_eq!(submenu.right(), item.left());
+                } else {
+                    assert_eq!(submenu.left(), item.right());
+                }
+                // Its three rows do not fit under the item's top.
+                assert_eq!(submenu.bottom(), px(472.));
+                assert_menu_active(window, "a");
+            });
+        }
+    }
+
+    // The surface slides away from the trigger, whichever side it is on.
+    #[gpui_kit::test]
+    fn a_menu_that_opens_upwards_slides_upwards(cx: &mut TestAppContext) {
+        for at_point in [false, true] {
+            let window = mount_at(cx, (300., 420.), move || {
+                if at_point {
+                    Menu::new("menu")
+                        .trigger(Button::new("trigger").label("Menu"))
+                        .at(point(px(300.), px(420.)))
+                        .list(commands(4))
+                        .into_any_element()
+                } else {
+                    button_menu(4).into_any_element()
+                }
+            });
+            cx.update(|cx| cx.set_reduce_motion(false));
+            let first = on(cx, window, |window, cx| {
+                window.click("trigger", cx);
+                window.render_frame(cx);
+                bounds_of(window, part::SURFACE)
+            });
+            cx.executor().advance_clock(Duration::from_millis(400));
+            on(cx, window, |window, cx| {
+                window.render_frame(cx);
+                let settled = bounds_of(window, part::SURFACE);
+                assert_eq!(settled.bottom(), px(420.));
+                assert_eq!(first.top() - settled.top(), px(10.));
+                assert_eq!(first.left(), settled.left());
+            });
+        }
+    }
+
+    // Everywhere a menu fits, it touches its trigger to the device pixel.
+    #[gpui_kit::test]
+    fn a_menu_touches_its_trigger_at_every_scale(cx: &mut TestAppContext) {
+        for direction in DIRECTIONS {
+            cx.update(|cx| direction.set_global(cx));
+            for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                for (top, below) in [(40.7, true), (420.3, false)] {
+                    let window = mount_at(cx, (300.4, top), || button_menu(4).into_any_element());
+                    on(cx, window, |window, cx| {
+                        window.set_scale_factor(scale);
+                        window.render_frame(cx);
+                        window.render_frame(cx);
+                        open(window, cx);
+                        let (trigger, surface) = boxes(window);
+                        let gap = if below {
+                            surface.top() - trigger.bottom()
+                        } else {
+                            trigger.top() - surface.bottom()
+                        };
+                        let edge = if direction.is_rtl() {
+                            surface.right() - trigger.right()
+                        } else {
+                            surface.left() - trigger.left()
+                        };
+                        let pixel = px(1. / scale + 0.01);
+                        assert!(
+                            gap.abs() <= pixel && edge.abs() <= pixel,
+                            "{direction:?} {scale}: {trigger:?} {surface:?}"
+                        );
+                    });
+                }
+            }
+        }
+    }
+
+    // A status bar's menu opens over its item, and under it in a bar at the
+    // top of a window.
+    #[gpui_kit::test]
+    fn a_status_bars_menu_opens_below_where_there_is_no_room_above(cx: &mut TestAppContext) {
+        for (top, above) in [(400., true), (10., false)] {
+            let window = mount_at(cx, (20., top), || {
+                StatusBar::new("status")
+                    .start(StatusItem::new("trigger", "100%").menu(commands(4)))
+                    .into_any_element()
+            });
+            on(cx, window, |window, cx| {
+                open(window, cx);
+                let (trigger, surface) = boxes(window);
+                assert_eq!(surface.left(), trigger.left());
+                if above {
+                    assert_eq!(trigger.top() - surface.bottom(), px(4.));
+                } else {
+                    assert_eq!(surface.top() - trigger.bottom(), px(4.));
+                }
+            });
+        }
+    }
+
+    // In a layer of its own a menu opens upwards too, over that layer: its
+    // items take the pointer.
+    #[gpui_kit::test]
+    fn a_menu_in_a_dialog_a_drawer_or_a_popover_opens_upwards(cx: &mut TestAppContext) {
+        for kind in ["dialog", "drawer", "popover"] {
+            let log: Log = Rc::default();
+            let handle = DialogHandle::new(true);
+            let window = mount(cx, SMALL_WINDOW, {
+                let (log, handle) = (log.clone(), handle.clone());
+                move |_, _| {
+                    let content = || {
+                        div().pt(px(260.)).child(
+                            Menu::new("menu")
+                                .trigger(Button::new("trigger").label("Menu"))
+                                .item(item(&log, "cut", "Cut"))
+                                .item(item(&log, "copy", "Copy"))
+                                .item(item(&log, "paste", "Paste"))
+                                .item(item(&log, "clear", "Clear"))
+                                .item(item(&log, "select", "Select")),
+                        )
+                    };
+                    vec![match kind {
+                        "dialog" => Dialog::new("dialog", &handle)
+                            .title("Dialog")
+                            .child(content())
+                            .into_any_element(),
+                        "drawer" => Drawer::new("drawer")
+                            .open(true)
+                            .title("Drawer")
+                            .child(content().pt(px(320.)))
+                            .into_any_element(),
+                        _ => Popover::new("popover")
+                            .trigger(Button::new("popover-trigger").label("Popover"))
+                            .with_placement(SurfacePlacement::Below)
+                            .default_open(true)
+                            .child(content())
+                            .into_any_element(),
+                    }]
+                }
+            });
+            ready(cx, window);
+            on(cx, window, |window, cx| {
+                for _ in 0..2 {
+                    window.render_frame(cx);
+                }
+                open(window, cx);
+                let (trigger, surface) = boxes(window);
+                assert_eq!(surface.bottom(), trigger.top(), "{kind}");
+                window.click("copy", cx);
+                window.render_frame(cx);
+                assert!(!is_open(window), "{kind}");
+            });
+            assert_eq!(taken(&log), ["click copy"], "{kind}");
+        }
+    }
+
+    // Once open and settled, a menu asks for no further frames.
+    #[gpui_kit::test]
+    fn an_open_idle_menu_requests_no_extra_frames(cx: &mut TestAppContext) {
+        for top in [40., 420.] {
+            let window = mount_at(cx, (300., top), || button_menu(4).into_any_element());
+            on(cx, window, |window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(window.simulate_next_frame(cx), 0, "closed top={top}");
+                window.click("trigger", cx);
+                window.draw(cx).clear(cx);
+                let _ = window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+                assert_eq!(window.simulate_next_frame(cx), 0, "open top={top}");
+            });
+        }
+    }
+}
+
 mod row_gap {
     use super::*;
     use fluent_components::ContextMenu;
@@ -2981,7 +3757,8 @@ fn a_menu_at_a_point_near_the_windows_edge_is_kept_inside_it(cx: &mut TestAppCon
     on(cx, window, |window, _| {
         let surface = bounds_of(window, part::SURFACE);
         assert_eq!(surface.right(), px(640. - 8.));
-        assert_eq!(surface.bottom(), px(480. - 8.));
+        // It is over the point, as there is no room under it.
+        assert_eq!(surface.bottom(), px(470.));
     });
 }
 
