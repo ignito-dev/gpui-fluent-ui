@@ -6,7 +6,7 @@ For a smaller build, name the components your application uses.
 
 ```toml
 [dependencies]
-gpui-fluent-ui = { version = "=0.3.0-alpha", default-features = false, features = ["button", "findbar", "virtual_list"] }
+gpui-fluent-ui = { version = "=0.3.1-alpha", default-features = false, features = ["button", "findbar", "virtual_list"] }
 ```
 
 Feature names match the Rust modules in

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1-alpha (2026-12-24)
 
 - `MenuItem::secondary_text` shows quiet text at an item's trailing edge, before
   any shortcut: the value of a variable, the size of a file. It ends in an
