@@ -4287,6 +4287,67 @@ fn a_platform_that_says_what_is_held_is_believed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn unmounting_a_focused_control_with_a_live_handle_does_not_stick_its_key(cx: &mut TestAppContext) {
+    let show = Rc::new(std::cell::Cell::new(true));
+    let go_focus = cx.update(|cx| cx.focus_handle());
+    let field: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let show = show.clone();
+        let go_focus = go_focus.clone();
+        let field = field.clone();
+        move |log, window, cx| {
+            let input = window.use_keyed_state("text", cx, InputState::new);
+            *field.borrow_mut() = Some(input.clone());
+            let mut all = vec![
+                Input::new(&input).into_any_element(),
+                button(log, "page-go", "Group", 'g').into_any_element(),
+            ];
+            if show.get() {
+                let show = show.clone();
+                let went = log.clone();
+                let go = Button::new("go")
+                    .label("Go")
+                    .track_focus(&go_focus)
+                    .access_key('g')
+                    .on_click(move |_, window, _| {
+                        went.borrow_mut().push("go".into());
+                        show.set(false);
+                        window.refresh();
+                    });
+                all.push(
+                    Popover::new("panel")
+                        .open(true)
+                        .trap_focus(true)
+                        .trigger(Button::new("trigger").label("Open"))
+                        .child(go)
+                        .into_any_element(),
+                );
+            }
+            all
+        }
+    });
+    let input = field.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        go_focus.focus(window, cx);
+        settle(window, cx);
+    });
+    press_down(cx, window, "alt-g");
+    assert_eq!(taken(&log), ["go"]);
+    // The focused button unmounted while its FocusHandle stayed alive, so
+    // key-up is not heard.
+    let_up(cx, window, "alt-g");
+    // Even long after, clicking an input and typing the letter must work.
+    wait(cx, 10_000);
+    on(cx, window, |window, cx| {
+        window.click(fluent_components::input::part::FIELD, cx);
+        settle(window, cx);
+        window.dispatch_keystroke(Keystroke::parse("g").unwrap(), cx);
+        settle(window, cx);
+        assert_eq!(input.read(cx).value(), "g");
+    });
+}
+
+#[gpui_kit::test]
 fn the_answer_before_the_bindings_leaves_what_is_typed(cx: &mut TestAppContext) {
     use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
     let field = Rc::new(RefCell::new(None));

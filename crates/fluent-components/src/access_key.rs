@@ -954,7 +954,9 @@ impl AccessKeys {
         let keys = self.clone();
         window.defer(cx, move |window, cx| {
             if let Some(pressed) = keys.pressed.borrow_mut().as_mut() {
-                pressed.heard |= window.focused(cx).is_some();
+                pressed.heard |= window
+                    .focused(cx)
+                    .is_some_and(|focus| focus.is_rendered(window));
             }
         });
     }
