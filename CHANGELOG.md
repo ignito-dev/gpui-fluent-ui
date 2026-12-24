@@ -11,6 +11,9 @@
   a `Page`, a `Dialog`, a `Drawer` or a region with `reveal_tab_focus` comes to
   rest 2px from the edge, so that its focus ring is whole. The edge cut the ring
   off. Where the region has less room than that, it gives what it has.
+- The grip of a `Textarea` starts from the `h` the textarea was given, also where
+  that is over Fluent's most or under its least, and can be dragged back to it.
+  The first drag of one with `.h(px(400.))` made it jump to 264px.
 
 ## 0.3.1-alpha (2026-12-24)
 
