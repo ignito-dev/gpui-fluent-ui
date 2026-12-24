@@ -16,7 +16,7 @@ use gpui_kit::{
     anchored, div, point, prelude::FluentBuilder as _, px, uniform_list,
 };
 
-use crate::access_key::{self, SurfaceKind};
+use crate::access_key::{AccessKeyReach, AccessKeySurface};
 use crate::dropdown::format_option_announcement;
 use crate::icon::IconSlot;
 use crate::input::{Input, InputAppearance, InputEvent, InputState};
@@ -782,7 +782,6 @@ impl RenderOnce for CommandPalette {
                 move |_, window, cx| state.update(cx, |state, cx| state.close(window, cx))
             })
             .child(modal_dismiss)
-            .child(access_key::surface(&focus_handle, SurfaceKind::Trapping))
             .child(input)
             .child(
                 div()
@@ -829,12 +828,16 @@ impl RenderOnce for CommandPalette {
         let origin = bounds.origin + point((bounds.size.width - width) / 2., gap);
         let dialog = crate::layer::defer_popup(
             crate::layer::popup(),
-            anchored().position(origin).child(entrance(
-                div().child(surface),
-                (self.id, "entrance"),
-                SurfacePlacement::Below,
-                cx,
-            )),
+            AccessKeySurface::new(
+                &focus_handle,
+                anchored().position(origin).child(entrance(
+                    div().child(surface),
+                    (self.id, "entrance"),
+                    SurfacePlacement::Below,
+                    cx,
+                )),
+            )
+            .with_reach(AccessKeyReach::Trapping),
             window,
             cx,
         );

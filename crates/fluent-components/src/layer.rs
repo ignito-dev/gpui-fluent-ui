@@ -54,6 +54,9 @@ use gpui_kit::{
 ))]
 use gpui_kit::deferred;
 
+use crate::access_key::{self, InScope, Scope};
+#[cfg(any(feature = "dialog", feature = "drawer"))]
+use crate::access_key::{AccessKeyReach, AccessKeySurface};
 #[cfg(feature = "dialog")]
 use crate::dialog::is_layer_blocked_by_modal;
 
@@ -234,6 +237,7 @@ pub(crate) fn in_layer(priority: usize, content: impl IntoElement) -> InLayer {
     InLayer {
         priority,
         owner_layer: priority,
+        scope: access_key::scope(),
         content: content.into_any_element(),
     }
 }
@@ -263,6 +267,7 @@ pub(crate) fn defer_popup(
     deferred(InLayer {
         priority: paint_priority,
         owner_layer,
+        scope: access_key::scope(),
         content: content.into_any_element(),
     })
     .with_priority(paint_priority)
@@ -287,6 +292,7 @@ pub(crate) fn in_base_popup(content: impl IntoElement) -> AnyElement {
     let content = InLayer {
         priority,
         owner_layer: current(),
+        scope: access_key::scope(),
         content: content.into_any_element(),
     };
     if base::layer_priority(POPUP_PRIORITY) == priority {
@@ -300,20 +306,38 @@ pub(crate) fn in_base_popup(content: impl IntoElement) -> AnyElement {
 pub(crate) struct InLayer {
     priority: usize,
     owner_layer: usize,
+    /// The surface it was opened from. It is drawn after that is.
+    scope: Option<Scope>,
     content: AnyElement,
 }
 
-/// Sets the layer while it lives, and the one around it back afterwards.
-struct LayerScope(usize, Option<usize>);
+impl InLayer {
+    /// Makes the layer a surface over the page for access keys, with its focus
+    /// inside `root`. It is around the content, so that it is drawn in this
+    /// layer.
+    #[cfg(any(feature = "dialog", feature = "drawer"))]
+    pub(crate) fn with_access_keys(
+        mut self,
+        root: &gpui_kit::FocusHandle,
+        reach: AccessKeyReach,
+    ) -> Self {
+        self.content = AccessKeySurface::new(root, self.content)
+            .with_reach(reach)
+            .into_any_element();
+        self
+    }
 
-impl LayerScope {
-    fn enter(priority: usize, owner_layer: usize) -> Self {
-        Self(
-            LAYER.replace(priority),
-            OWNER_LAYER.replace(Some(owner_layer)),
+    fn enter(&self) -> LayerScope {
+        LayerScope(
+            LAYER.replace(self.priority),
+            OWNER_LAYER.replace(Some(self.owner_layer)),
+            InScope::enter(self.scope.clone()),
         )
     }
 }
+
+/// Sets the layer while it lives, and the one around it back afterwards.
+struct LayerScope(usize, Option<usize>, #[allow(dead_code)] InScope);
 
 impl Drop for LayerScope {
     fn drop(&mut self) {
@@ -345,7 +369,7 @@ impl Element for InLayer {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let _scope = LayerScope::enter(self.priority, self.owner_layer);
+        let _scope = self.enter();
         (
             crate::row::with_ink(None, || self.content.request_layout(window, cx)),
             (),
@@ -361,7 +385,7 @@ impl Element for InLayer {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let _scope = LayerScope::enter(self.priority, self.owner_layer);
+        let _scope = self.enter();
         if is_layer_blocked_by_modal(self.owner_layer, window, cx) {
             window.with_content_mask(
                 Some(ContentMask {
@@ -384,7 +408,7 @@ impl Element for InLayer {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let _scope = LayerScope::enter(self.priority, self.owner_layer);
+        let _scope = self.enter();
         self.content.paint(window, cx);
     }
 }

@@ -2,8 +2,8 @@
 //!
 //! A control that is drawn with an access key registers a [`Target`] as it
 //! paints. The window's [`AccessKeys`], which the Fluent window surface owns,
-//! answers Alt and a letter once and decides when the underlines show. A window without that surface has no
-//! access keys but the menu bar's own.
+//! answers Alt and a letter once and decides when the underlines show. A window
+//! without that surface has no access keys but the menu bar's own.
 //!
 //! A key can stand for two letters: the one it types and, on a layout that types
 //! others, the Latin one the platform names it by. Everything is asked for the
@@ -24,15 +24,17 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::panic::Location;
 use std::rc::{Rc, Weak};
 
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::{
-    App, Bounds, ClickEvent, DispatchPhase, FocusHandle, Global, HighlightStyle, InputPreference,
-    IntoElement, KeyBinding, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent,
-    Keystroke, KeystrokeEvent, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseUpEvent,
-    OperatingSystem, Pixels, SharedString, Styled as _, StyledText, Subscription, UnderlineStyle,
-    Window, WindowId, canvas,
+    AnyElement, App, Bounds, ClickEvent, DispatchPhase, Element, ElementId, FocusHandle, Global,
+    GlobalElementId, HighlightStyle, InputPreference, InspectorElementId, IntoElement, KeyBinding,
+    KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, Keystroke, KeystrokeEvent,
+    LayoutId, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseUpEvent, OperatingSystem,
+    Pixels, SharedString, Styled as _, StyledText, Subscription, UnderlineStyle, Window, WindowId,
+    canvas,
 };
 use web_time::{Duration, Instant};
 
@@ -281,9 +283,9 @@ struct Target {
 struct Claim {
     key: char,
     /// The layer it is drawn in.
-    layer: usize,
-    /// The layer that opened the popup it is in, or `layer` outside one.
-    owner: usize,
+    at: Place,
+    /// The layer that opened the popup it is in, or `at` outside one.
+    owner: Place,
 }
 
 /// A key that waits for its control to be scrolled into view.
@@ -314,21 +316,115 @@ fn restore(before: &mut Way) -> bool {
     true
 }
 
-/// What a surface over the page does to the search for an access key.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum SurfaceKind {
-    /// Its keys come first while it has focus.
-    Open,
-    /// While it has focus, no key behind it is reached.
+/// Which access keys answer while a surface over the page is open, as
+/// [`AccessKeySurface`] tells the window.
+///
+/// A match on it outside the library needs a wildcard arm.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AccessKeyReach {
+    /// The surface's letters answer while the keyboard is in it. They come
+    /// before the page's and before the application's shortcuts, and the letters
+    /// it does not have are the page's as ever. While the keyboard is elsewhere
+    /// its letters do nothing. This is how a non-modal `Dialog` or `Drawer` and a
+    /// `Popover` behave. The default.
+    #[default]
+    WhileFocused,
+    /// As [`WhileFocused`](Self::WhileFocused) while the keyboard is in the
+    /// surface. While it is elsewhere, its letters answer too, after those of
+    /// the page and after the application's shortcuts, but before those of a
+    /// `MenuBar`. For a tool window that is used along with the page.
+    Anywhere,
+    /// While the keyboard is in the surface, only its letters answer. While it is
+    /// elsewhere, they do nothing. This is how a `Popover` that traps focus
+    /// behaves.
     Trapping,
-    /// No key behind it is reached, wherever focus is.
+    /// Only the surface's letters answer, wherever the keyboard is, and Alt
+    /// underlines none behind it. This is how a modal `Dialog` or `Drawer`
+    /// behaves.
     Modal,
 }
 
-impl SurfaceKind {
-    /// The kind of a popover, which may trap focus.
+impl AccessKeyReach {
+    /// The reach of a popover, which may trap focus.
     pub(crate) fn trapping(traps: bool) -> Self {
-        if traps { Self::Trapping } else { Self::Open }
+        if traps {
+            Self::Trapping
+        } else {
+            Self::WhileFocused
+        }
+    }
+
+    /// Whether the letters behind the surface are out of reach while it has
+    /// focus.
+    fn is_closed(self) -> bool {
+        matches!(self, Self::Trapping | Self::Modal)
+    }
+}
+
+/// Where something is drawn. What is over it is greater: in a higher layer or,
+/// in the same one, inside it or in a surface that opened later.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Place {
+    layer: usize,
+    /// The openings of the surfaces it is in, from the outermost.
+    path: Rc<[u64]>,
+}
+
+impl Place {
+    /// The place of what is being drawn, with a popup counted to the layer that
+    /// opened it.
+    pub(crate) fn owner() -> Self {
+        Self {
+            layer: crate::layer::owner(),
+            path: path(),
+        }
+    }
+}
+
+/// One opening of a surface over the page: from the first frame it is in until
+/// a frame without it.
+struct Opening {
+    /// Higher than that of every surface that opened before.
+    number: u64,
+    /// Whether the letters in it are underlined until it closes.
+    underlined: Cell<bool>,
+}
+
+/// The surface that what is being drawn is in.
+#[derive(Clone)]
+pub(crate) struct Scope {
+    opening: Rc<Opening>,
+    /// The numbers of the openings around it and its own.
+    path: Rc<[u64]>,
+}
+
+thread_local! {
+    static SCOPE: RefCell<Option<Scope>> = const { RefCell::new(None) };
+}
+
+/// The surface over the page that what is being drawn is in.
+pub(crate) fn scope() -> Option<Scope> {
+    SCOPE.with_borrow(Clone::clone)
+}
+
+fn path() -> Rc<[u64]> {
+    scope().map_or_else(|| Rc::new([]) as Rc<[u64]>, |scope| scope.path)
+}
+
+/// Sets the surface things are drawn in while it lives, and the one around it
+/// back afterwards.
+pub(crate) struct InScope(Option<Scope>);
+
+impl InScope {
+    pub(crate) fn enter(scope: Option<Scope>) -> Self {
+        Self(SCOPE.replace(scope))
+    }
+}
+
+impl Drop for InScope {
+    fn drop(&mut self) {
+        SCOPE.set(self.0.take());
     }
 }
 
@@ -374,20 +470,38 @@ impl Target {
                 return false;
             }
         }
+        // As in a dialog of Windows, what is typed next replaces the text.
+        if let Some(keys) = of(window, cx) {
+            for editor in live(&keys.editors) {
+                editor.select_line(window, cx);
+            }
+        }
         true
     }
 }
 
 struct Surface {
     root: FocusHandle,
-    kind: SurfaceKind,
-    layer: usize,
+    reach: AccessKeyReach,
+    scope: Scope,
+    /// The layer it is drawn in.
+    at: Place,
+    /// The layer that opened it if it is a popup, or `at`.
+    owner: Place,
+}
+
+/// The modal surface over all others.
+fn top_modal(surfaces: &[Rc<Surface>]) -> Option<&Rc<Surface>> {
+    let modals = surfaces.iter().filter(|s| s.reach == AccessKeyReach::Modal);
+    modals.max_by(|a, b| a.owner.cmp(&b.owner))
 }
 
 /// The controls that have a letter in one layer of the window.
 struct Layer {
     /// The surface over the page that they are in, or none for the page.
     surface: Option<Rc<Surface>>,
+    /// Whether focus is in that surface.
+    has_focus: bool,
     targets: Vec<Rc<Target>>,
 }
 
@@ -418,10 +532,13 @@ struct Pressed {
     early: bool,
 }
 
-/// Tells whether an editor has marked text.
-type IsComposing = dyn Fn(&Window, &App) -> bool;
-
-pub(crate) type Composing = Rc<IsComposing>;
+/// A text field or a text area that is drawn and can be typed in.
+pub(crate) trait Editor {
+    /// Whether it has focus and marked text.
+    fn is_composing(&self, window: &Window, cx: &App) -> bool;
+    /// Selects the whole text if it is of one line and has focus.
+    fn select_line(&self, window: &mut Window, cx: &mut App);
+}
 
 /// A menu bar's names, which are asked after everything on the page.
 pub(crate) trait Bar {
@@ -458,12 +575,20 @@ pub(crate) struct AccessKeys {
     bars: RefCell<Vec<Weak<dyn Bar>>>,
     /// Whether Alt is held, so the underlines show.
     shown: Cell<bool>,
-    /// The highest painted modal layer used for underline visibility this frame.
-    modal_layer: Cell<usize>,
+    /// Whether Alt was held when the window last heard of the modifiers.
+    alt: Cell<bool>,
+    /// Whether the window heard Alt being pressed by itself, and it still is.
+    /// It is not what AltGr leaves on Windows, which lets go of its Ctrl first,
+    /// nor an Alt that was held on the way here from another window.
+    lone_alt: Cell<bool>,
+    /// The topmost painted modal surface, for underline visibility this frame.
+    modal: RefCell<Option<Place>>,
+    /// How many surfaces over the page have opened.
+    openings: Cell<u64>,
     /// Whether the key press on its way through the window is a repeat.
     repeat: Cell<Option<bool>>,
-    /// What the window's editors are asked before a keystroke.
-    editors: RefCell<Vec<Weak<IsComposing>>>,
+    /// The window's editors, which are asked before a keystroke.
+    editors: RefCell<Vec<Weak<dyn Editor>>>,
     /// An editor has marked text and needs this keystroke.
     composing: Cell<bool>,
     /// The last key pressed, until it is seen to be released.
@@ -494,12 +619,12 @@ fn of(window: &Window, cx: &App) -> Option<Rc<AccessKeys>> {
         .upgrade()
 }
 
-/// Leaves every keystroke to an editor while `composing` says it has marked
-/// text, for as long as that lives. The keystroke is not consumed: the platform
-/// may still need to insert a character.
-pub(crate) fn add_editor(composing: &Composing, window: &Window, cx: &App) {
+/// Leaves every keystroke to `editor` while it has marked text, for as long as
+/// it lives. The keystroke is not consumed: the platform may still need to
+/// insert a character. An access key that focuses the editor selects its text.
+pub(crate) fn add_editor(editor: &Rc<dyn Editor>, window: &Window, cx: &App) {
     if let Some(keys) = of(window, cx) {
-        add(&keys.editors, composing);
+        add(&keys.editors, editor);
     }
 }
 
@@ -514,7 +639,8 @@ struct AlwaysShown(bool);
 impl Global for AlwaysShown {}
 
 /// Whether access keys are underlined all the time, rather than while Alt is
-/// held, the keyboard is in a menu bar or a menu was opened by the keyboard. They are not until
+/// held, the keyboard is in a menu bar, or in a menu or a surface over the page
+/// that the keyboard opened. They are not until
 /// [`change_always_show_access_keys`] says so.
 pub fn always_show_access_keys(cx: &App) -> bool {
     cx.try_global::<AlwaysShown>()
@@ -536,16 +662,28 @@ pub fn change_always_show_access_keys(show: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Whether the underlines of access keys show in `window`.
+/// Whether the underlines of access keys show in `window`, in what is being
+/// drawn.
 pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
+    // Until the surface closes, also while a modal one is over it.
+    if scope().is_some_and(|scope| scope.opening.underlined.get()) {
+        return true;
+    }
     let keys = of(window, cx);
     if !(always_show_access_keys(cx) || keys.as_ref().is_some_and(|keys| keys.shown.get())) {
         return false;
     }
     // Labels are laid out before their focus handles are in this frame's
-    // tree. Use the layer of the painted modal, as for popup hit testing.
-    let layer = crate::layer::owner();
-    keys.is_none_or(|keys| keys.modal_layer.get() <= layer)
+    // tree. Use the place of the painted modal, as for popup hit testing.
+    keys.is_none_or(|keys| {
+        let modal = keys.modal.borrow();
+        modal.as_ref().is_none_or(|modal| Place::owner() >= *modal)
+    })
+}
+
+/// Whether what is drawn at `owner` is behind a modal surface.
+pub(crate) fn is_behind_modal(owner: &Place, window: &Window, cx: &App) -> bool {
+    of(window, cx).is_some_and(|keys| keys.modal_place().is_some_and(|modal| *owner < modal))
 }
 
 /// Where to underline the access key `key` in `label`, while they show.
@@ -677,14 +815,20 @@ fn paint_target(
 /// Keeps the letter `key` for the control this is a child of, which cannot be
 /// used as it is.
 pub(crate) fn claim(key: AccessKey) -> impl IntoElement + use<> {
+    // As the control is laid out, for the reason a surface's layers are.
+    let owner = Place::owner();
+    let at = Place {
+        layer: crate::layer::current(),
+        path: owner.path.clone(),
+    };
     canvas(
         |_, _, _| {},
         move |_, _, window, cx| {
             if let Some(keys) = of(window, cx) {
                 let claim = Rc::new(Claim {
                     key: key.key,
-                    layer: crate::layer::current(),
-                    owner: crate::layer::owner(),
+                    at,
+                    owner,
                 });
                 add(&keys.claims, &claim);
                 hold(claim, window);
@@ -695,34 +839,190 @@ pub(crate) fn claim(key: AccessKey) -> impl IntoElement + use<> {
     .size_0()
 }
 
-/// An element that notes the surface it is in: see [`paint_surface`].
-pub(crate) fn surface(root: &FocusHandle, kind: SurfaceKind) -> impl IntoElement + use<> {
-    let root = root.clone();
-    canvas(
-        |_, _, _| {},
-        move |_, _, window, cx| paint_surface(&root, kind, crate::layer::current(), window, cx),
-    )
-    .absolute()
-    .size_0()
+/// Tells the window that an element of the application's own is a surface over
+/// the page, whose access keys come first as a `Dialog`'s do.
+///
+/// Without it, the controls in a floating window you draw yourself are the
+/// page's, and an application shortcut such as Alt+C takes the letter from them
+/// even while the keyboard is in the floating window. `Dialog`, `Drawer`,
+/// `Popover` and `TeachingPopover` need no such element.
+///
+/// Give it the focus handle the surface tracks, and the surface:
+///
+/// ```
+/// # #[cfg(feature = "button")]
+/// # mod example {
+/// use fluent_components::{AccessKeyReach, AccessKeySurface, Button};
+/// use gpui_kit::*;
+///
+/// /// A find window that floats over the text and can be used along with it.
+/// fn find_window(focus: &FocusHandle) -> impl IntoElement {
+///     deferred(
+///         AccessKeySurface::new(
+///             focus,
+///             div()
+///                 .track_focus(focus)
+///                 .absolute()
+///                 .child(Button::new("count").label("Count").access_key('c')),
+///         )
+///         .with_reach(AccessKeyReach::WhileFocused),
+///     )
+/// }
+/// # }
+/// ```
+///
+/// The letters in the surface are underlined from the start if the keyboard
+/// opened it, and otherwise once Alt is pressed, until it closes.
+///
+/// It draws nothing, takes no room and moves no focus. Draw it only while the
+/// surface is open: one that was not drawn for a frame opens anew. If the surface
+/// is `deferred`, put this inside, as above, so that it is around the surface when
+/// that is drawn. It does nothing in a window that has no access keys, and on
+/// macOS.
+///
+/// A `Dialog` and an overlay `Drawer` count as over every surface that is drawn on
+/// the page, whatever its priority: one that belongs over them goes in their
+/// content.
+#[must_use]
+pub struct AccessKeySurface {
+    root: FocusHandle,
+    reach: AccessKeyReach,
+    surface: AnyElement,
+    /// Made when it is laid out.
+    scope: Option<Scope>,
+    /// The layer it is drawn in and the one that opened it, as it is laid out.
+    /// What is `deferred` in a dialog is painted after the dialog's layer.
+    layers: (usize, usize),
 }
 
-/// Notes a surface over the page, whose controls and focus are inside
-/// `root`, as it paints at `layer`.
-pub(crate) fn paint_surface(
-    root: &FocusHandle,
-    kind: SurfaceKind,
-    layer: usize,
-    window: &mut Window,
-    cx: &App,
-) {
-    if let Some(keys) = of(window, cx) {
-        let surface = Rc::new(Surface {
-            root: root.clone(),
-            kind,
-            layer,
+impl AccessKeySurface {
+    /// Makes `surface` a surface over the page. `focus` is the handle it, or an
+    /// element in it that is around all its controls, tracks with `track_focus`
+    /// or `focus_trap`.
+    pub fn new(focus: &FocusHandle, surface: impl IntoElement) -> Self {
+        Self {
+            root: focus.clone(),
+            reach: AccessKeyReach::default(),
+            surface: surface.into_any_element(),
+            scope: None,
+            layers: (0, 0),
+        }
+    }
+
+    /// Sets which letters answer while the surface is open. The default is
+    /// [`AccessKeyReach::WhileFocused`].
+    ///
+    /// It is about access keys only: a surface that keeps Tab inside, or the
+    /// pointer off the page, does that itself.
+    pub fn with_reach(mut self, reach: AccessKeyReach) -> Self {
+        self.reach = reach;
+        self
+    }
+
+    /// Which letters answer while the surface is open.
+    pub fn reach(&self) -> AccessKeyReach {
+        self.reach
+    }
+
+    /// The scope of what is in the surface in this frame, which goes on with its
+    /// opening if the last frame had it.
+    fn scope(&self, window: &Window, cx: &App) -> Scope {
+        let keys = of(window, cx);
+        let drawn = keys.as_ref().and_then(|keys| {
+            let surfaces = keys.surfaces.borrow();
+            let mut drawn = surfaces.iter().rev().filter_map(Weak::upgrade);
+            drawn.find(|surface| surface.root == self.root)
         });
-        add(&keys.surfaces, &surface);
-        hold(surface, window);
+        let opening = drawn.map_or_else(
+            || {
+                let number = keys.as_ref().map_or(0, |keys| {
+                    keys.openings.set(keys.openings.get() + 1);
+                    keys.openings.get()
+                });
+                // As Windows does: what the keyboard opened shows its letters.
+                let underlined = cx.platform_info().os != OperatingSystem::Mac
+                    && keys.is_some_and(|keys| {
+                        keys.lone_alt.get() || window.last_input_was_keyboard()
+                    });
+                Rc::new(Opening {
+                    number,
+                    underlined: Cell::new(underlined),
+                })
+            },
+            |surface| surface.scope.opening.clone(),
+        );
+        let path = path().iter().copied().chain([opening.number]).collect();
+        Scope { opening, path }
+    }
+}
+
+// A control is turned into elements when it is laid out, and a list makes its
+// rows in prepaint, so the scope is open in all three phases.
+impl Element for AccessKeySurface {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        self.scope = Some(self.scope(window, cx));
+        self.layers = (crate::layer::current(), crate::layer::owner());
+        let _scope = InScope::enter(self.scope.clone());
+        (self.surface.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _scope = InScope::enter(self.scope.clone());
+        self.surface.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some((keys, scope)) = of(window, cx).zip(self.scope.as_ref()) {
+            let at = |layer| Place {
+                layer,
+                path: scope.path.clone(),
+            };
+            let surface = Rc::new(Surface {
+                root: self.root.clone(),
+                reach: self.reach,
+                scope: scope.clone(),
+                at: at(self.layers.0),
+                owner: at(self.layers.1),
+            });
+            add(&keys.surfaces, &surface);
+            hold(surface, window);
+        }
+        let _scope = InScope::enter(self.scope.clone());
+        self.surface.paint(window, cx);
     }
 }
 
@@ -759,7 +1059,8 @@ impl AccessKeyListeners {
                         keys.repeat.set(None);
                         let alt = event.keystroke.modifiers.alt;
                         let editors = if alt { live(&keys.editors) } else { vec![] };
-                        let composing = editors.iter().any(|composing| composing(window, cx));
+                        let composing =
+                            editors.iter().any(|editor| editor.is_composing(window, cx));
                         keys.composing.set(composing);
                         let key = &event.keystroke.key;
                         keys.answered.borrow_mut().take_if(|last| last != key);
@@ -808,6 +1109,8 @@ impl AccessKeyListeners {
         // held. In another window the release is not heard.
         if !window.is_window_active() {
             self.keys.pressed.take();
+            self.keys.alt.set(false);
+            self.keys.lone_alt.set(false);
         }
         let pressed = self.keys.pressed.borrow_mut().as_mut().map(|pressed| {
             // Whoever hears of the loss may give something focus at once.
@@ -841,6 +1144,11 @@ impl AccessKeyListeners {
                 keys.finish(window, cx);
             });
         }
+        if !window.modifiers().alt {
+            // Its release is not heard while nothing has focus.
+            self.keys.alt.set(false);
+            self.keys.lone_alt.set(false);
+        }
         let held = window.is_window_active()
             && window.focused(cx).is_some()
             && is_alt(window.modifiers(), cx);
@@ -850,12 +1158,16 @@ impl AccessKeyListeners {
             self.keys.shown.set(true);
             window.defer(cx, |window, _| window.refresh());
         }
-        let modal_layer = self.keys.max_modal_layer();
-        self.keys.modal_layer.set(modal_layer);
+        let modal = self.keys.modal_place();
+        self.keys.modal.replace(modal.clone());
+        if self.keys.shown.get() && self.keys.lone_alt.get() {
+            // One that a modal surface was over when Alt was pressed.
+            self.keys.keep_underlined();
+        }
         if self.keys.shown.get() || always_show_access_keys(cx) {
             let keys = self.keys.clone();
             window.defer(cx, move |window, _| {
-                if keys.max_modal_layer() != modal_layer {
+                if keys.modal_place() != modal {
                     window.refresh();
                 }
             });
@@ -869,7 +1181,11 @@ impl AccessKeys {
         let keys = self.clone();
         window.on_key_event(move |event: &ModifiersChangedEvent, phase, window, cx| {
             if phase == DispatchPhase::Capture {
-                if is_alt(event.modifiers, cx) && window.is_window_active() {
+                let is_alone = is_alt(event.modifiers, cx) && window.is_window_active();
+                let was_held = keys.alt.replace(event.modifiers.alt);
+                let was_alone = keys.lone_alt.get();
+                keys.lone_alt.set(is_alone && (was_alone || !was_held));
+                if is_alone {
                     keys.show(window);
                 } else {
                     keys.hide(window);
@@ -927,7 +1243,23 @@ impl AccessKeys {
         self.targets.borrow().iter().any(|t| t.strong_count() > 0)
     }
 
+    /// Underlines the letters of the open surfaces until they close, but for
+    /// those behind a modal one.
+    fn keep_underlined(&self) {
+        let surfaces = live(&self.surfaces);
+        let modal = top_modal(&surfaces).map(|modal| &modal.owner);
+        for surface in &surfaces {
+            if modal.is_none_or(|modal| surface.owner >= *modal) {
+                surface.scope.opening.underlined.set(true);
+            }
+        }
+    }
+
     fn show(&self, window: &mut Window) {
+        if self.lone_alt.get() {
+            // Now: Alt can be let go of before the next frame.
+            self.keep_underlined();
+        }
         // A window of controls with no access keys is left alone.
         if !self.shown.get() && self.has_targets() {
             self.shown.set(true);
@@ -941,15 +1273,9 @@ impl AccessKeys {
         }
     }
 
-    fn max_modal_layer(&self) -> usize {
-        self.surfaces
-            .borrow()
-            .iter()
-            .filter_map(Weak::upgrade)
-            .filter(|s| s.kind == SurfaceKind::Modal)
-            .map(|s| s.layer)
-            .max()
-            .unwrap_or(0)
+    /// Where the topmost modal surface is. All that is less is behind it.
+    fn modal_place(&self) -> Option<Place> {
+        top_modal(&live(&self.surfaces)).map(|modal| modal.owner.clone())
     }
 
     /// Notes, once what goes on now is done, whether something has focus: from
@@ -1034,7 +1360,7 @@ impl AccessKeys {
     /// of its own for the keystroke. Returns whether it did.
     ///
     /// A surface that leaves the page in reach answers for what is in view in
-    /// it. All else is left for [`search`](Self::search).
+    /// it, while it has focus. All else is left for [`search`](Self::search).
     fn search_surfaces(
         &self,
         event: &KeystrokeEvent,
@@ -1053,12 +1379,11 @@ impl AccessKeys {
         }
         for letter in letters.each() {
             let (layers, trapped) = self.layers(letter, window, cx);
-            let is_closed = layers
-                .last()
-                .and_then(|last| last.surface.as_ref())
-                .is_some_and(|surface| surface.kind != SurfaceKind::Open);
+            // Whether the page is out of reach.
+            let is_closed = layers.iter().all(|layer| layer.surface.is_some());
             let found = layers.iter().find_map(|layer| {
-                let surface = layer.surface.as_ref().filter(|_| layer.is_in_view())?;
+                let is_early = (is_closed || layer.has_focus) && layer.is_in_view();
+                let surface = layer.surface.as_ref().filter(|_| is_early)?;
                 Some((surface, self.matching(layer, window, cx)))
             });
             let found = match found {
@@ -1172,28 +1497,28 @@ impl AccessKeys {
     /// Whether the letter `typed` belongs to something disabled that the
     /// keyboard would reach.
     fn is_claimed(&self, typed: char, window: &Window, cx: &App) -> bool {
-        let modal = self.max_modal_layer();
-        let trap = self.trapping_layer(window, cx);
+        let modal = self.modal_place();
+        let trap = self.trap_place(window, cx);
         self.claims
             .borrow()
             .iter()
             .filter_map(Weak::upgrade)
             .any(|claim| {
                 is_key(claim.key, typed)
-                    && claim.owner >= modal
-                    && trap.is_none_or(|trap| claim.layer >= trap)
+                    && modal.as_ref().is_none_or(|modal| claim.owner >= *modal)
+                    && trap.as_ref().is_none_or(|trap| claim.at >= *trap)
             })
             || live(&self.bars)
                 .iter()
                 .any(|bar| bar.has(typed, window, cx))
     }
 
-    /// The layer of the surface that focus cannot leave, if it is in one.
-    fn trapping_layer(&self, window: &Window, cx: &App) -> Option<usize> {
+    /// Where the surface is that focus cannot leave, if it is in one.
+    fn trap_place(&self, window: &Window, cx: &App) -> Option<Place> {
         live(&self.surfaces)
             .iter()
-            .filter(|s| s.kind == SurfaceKind::Trapping && s.root.contains_focused(window, cx))
-            .map(|s| s.layer)
+            .filter(|s| s.reach == AccessKeyReach::Trapping && s.root.contains_focused(window, cx))
+            .map(|s| s.at.clone())
             .max()
     }
 
@@ -1242,19 +1567,46 @@ impl AccessKeys {
             let around = surfaces.iter().filter(|s| s.root.contains(handle, window));
             around.count()
         };
+        let modal = top_modal(&surfaces);
+        let is_behind = |s: &Rc<Surface>| modal.is_some_and(|modal| s.owner < modal.owner);
+        // A popover that the page beside a modal drawer opened is over the
+        // drawer, and has its keys while it has focus.
         let mut focused: Vec<_> = surfaces
             .iter()
             .filter(|s| s.root.contains_focused(window, cx))
+            .filter(|s| modal.is_none_or(|modal| s.at >= modal.at))
             .collect();
         focused.sort_by_key(|s| Reverse(depth(&s.root)));
-        let end = focused.iter().position(|s| s.kind != SurfaceKind::Open);
+        let end = focused.iter().position(|s| s.reach.is_closed());
         focused.truncate(end.map_or(focused.len(), |end| end + 1));
-        let trapped = focused.last().map(|s| s.kind) == Some(SurfaceKind::Trapping);
+        let trapped = focused.last().map(|s| s.reach) == Some(AccessKeyReach::Trapping);
+        let focused_count = focused.len();
         let mut layers: Vec<_> = focused.into_iter().map(Some).collect();
         if end.is_none() {
             // The page, or in its place the topmost modal surface.
-            let modals = surfaces.iter().filter(|s| s.kind == SurfaceKind::Modal);
-            layers.push(modals.max_by_key(|s| s.layer));
+            layers.push(modal);
+        }
+        // Those that answer without focus do so where what they are drawn over
+        // does: the page, or the surface around them.
+        let mut others: Vec<_> = surfaces
+            .iter()
+            .filter(|s| s.reach == AccessKeyReach::Anywhere && !is_behind(s))
+            .filter(|s| !s.root.contains_focused(window, cx))
+            .collect();
+        others.sort_by_key(|s| (s.owner.path.len(), Reverse(s.owner.clone())));
+        for other in others {
+            let around = other
+                .owner
+                .path
+                .split_last()
+                .map_or(&[][..], |(_, all)| all);
+            let is_reached = layers.iter().any(|layer| {
+                let path = layer.map_or(&[][..], |surface| &surface.owner.path);
+                path == around
+            });
+            if is_reached {
+                layers.push(Some(other));
+            }
         }
 
         let trap = gpui_kit::base::active_focus_trap(window, cx);
@@ -1283,13 +1635,14 @@ impl AccessKeys {
                 (around.max_by_key(|s| depth(&s.root)), target)
             })
             .collect();
-        let layers = layers.into_iter().map(|surface| {
+        let layers = layers.into_iter().enumerate().map(|(index, surface)| {
             let at = surface.map(Rc::as_ptr);
             let inside = targets
                 .iter()
                 .filter(|(home, _)| home.map(Rc::as_ptr) == at);
             Layer {
                 surface: surface.cloned(),
+                has_focus: index < focused_count,
                 targets: inside.map(|(_, target)| target.clone()).collect(),
             }
         });

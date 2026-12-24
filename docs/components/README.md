@@ -56,7 +56,8 @@ window. `Button`, `CompoundButton`, `SplitButton`, `Checkbox`, `Radio`,
 Button::new("replace-all").label("Replace All").access_key('A')
 ```
 
-The letter is underlined in the label while Alt is held. The first one in
+The letter is underlined in the label while Alt is held, and
+[in a dialog that the keyboard opened](#when-the-letters-show). The first one in
 either case is underlined, unless the key is a capital the label has: `'A'`
 above is the second word's. A letter that is not in the label still works
 and is not shown, so add it to a label in another script yourself: "查找(F)".
@@ -107,6 +108,13 @@ The key acts as a click does and takes focus with it. A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 
+A text field of one line that the key of a `Field` or a label focuses has its
+whole text selected, as in a dialog of Windows, so typing replaces it. This goes
+for the field of a `Combobox` and of the other pickers too, for a read-only
+field, whose text can then be copied, and for a field that has the keyboard
+already. A `Textarea` and an `Editor` keep their caret, and Tab, a click and
+`Window::focus` select nothing.
+
 The key acts once, however long it is held, and presses nothing in a dialog it
 opened until it is released and pressed again. While nothing in the window has
 focus the library cannot hear the release. A second press within about a second
@@ -147,6 +155,9 @@ the dialog over it:
 - The key does nothing more until it is released, also if it closed the
   dialog.
 
+A floating window you draw yourself is part of the page until you say
+otherwise: see [below](#access-keys-in-a-surface-of-your-own).
+
 An application that takes Alt and a letter in its own `intercept_keystrokes`
 must not also give a control that letter: every interceptor hears the key, so
 both would act.
@@ -156,14 +167,76 @@ character are left alone. On macOS, Option and a letter type a character.
 Controls ignore `access_key` there. A menu still accepts a letter on its own
 after you enter the menu bar with F10 or Option alone.
 
+### When the letters show
+
+On the page they are underlined while Alt is held. In a `Dialog`, a `Drawer`, a
+`Popover`, a `TeachingPopover` and a [surface of your
+own](#access-keys-in-a-surface-of-your-own) they are underlined as in a dialog of
+Windows:
+
+- If the last input before the surface opened came from the keyboard, its letters
+  are underlined from the start until it closes. This is so for one that your
+  program opens by itself too.
+- If it came from the pointer or by touch, or there was none yet, they are not,
+  until Alt is pressed while the surface is open. Then they stay after Alt is let
+  go of, until it closes. AltGr and Ctrl+Alt do not count.
+- Each opening starts anew, and a surface in or over another goes by how it was
+  opened itself. Alt does nothing for one that a modal surface is over.
+- The letters of the page behind stay as they are. An inline `Drawer` is part of
+  the page.
+
 Call `change_always_show_access_keys(true, cx)` to underline the keys all the
 time, menus included. Windows has a setting for this, which GPUI does not
-report. `always_show_access_keys(cx)` reads the choice.
+report. `always_show_access_keys(cx)` reads the choice. On macOS no control
+underlines its letter.
 
 Access keys need GPUI Kit's `Root` as the window's root. While nothing in the
 window has focus the keys work but holding Alt does not underline them. GPUI
 0.3.0 does not pass the keys to screen readers. See
 [accessibility](../accessibility.md#what-gpui-cannot-express).
+
+### Access keys in a surface of your own
+
+A `Dialog`, a `Drawer`, a `Popover` and a `TeachingPopover` see to their keys
+themselves. Put an `AccessKeySurface` around a floating window that you draw
+yourself, with the focus handle the window tracks:
+
+```rust
+use gpui_fluent_ui::component::{AccessKeyReach, AccessKeySurface, Button};
+
+deferred(
+    AccessKeySurface::new(
+        &self.focus,
+        div()
+            .track_focus(&self.focus)
+            .absolute()
+            .child(Button::new("count").label("Count").access_key('c')),
+    )
+    .with_reach(AccessKeyReach::WhileFocused),
+)
+```
+
+Alt+C now presses Count while the keyboard is in the window, though the
+application has a shortcut on Alt+C. `with_reach` says which letters answer:
+
+| `AccessKeyReach` | With the keyboard in the surface | With the keyboard elsewhere | As |
+| --- | --- | --- | --- |
+| `WhileFocused` (default) | Its letters, before the page's and the application's shortcuts, and then the page's | The page's only | A non-modal `Dialog` or `Drawer`, a `Popover` |
+| `Anywhere` | The same | The page's, then its own, then the menu bar's, all after the application's shortcuts | |
+| `Trapping` | Its letters only | The page's only | A `Popover` that traps focus |
+| `Modal` | Its letters only | Its letters only | A modal `Dialog` or `Drawer` |
+
+The element draws nothing and is about the letters only: Tab, the pointer and the
+order things are painted in stay yours. Draw it while the surface is open and
+leave it out when it is closed, so that the next opening
+[starts anew](#when-the-letters-show). In a `deferred` surface it goes inside, as
+here.
+
+Of two surfaces on the page, the one that opened later counts as over the other. A
+`Dialog` and an overlay `Drawer` count as over both, whatever the priority of a
+`deferred` surface: put one that belongs over them in their content. A `MenuBar`
+in a surface answers its letters from the page too, as one in a non-modal
+`Dialog` does; `window_keys(false)` turns that off.
 
 ## Actions
 

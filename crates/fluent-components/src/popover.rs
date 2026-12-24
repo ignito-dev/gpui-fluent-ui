@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
-use crate::access_key::{self, SurfaceKind};
+use crate::access_key::{AccessKeyReach, AccessKeySurface};
 use crate::paint::border_on;
 use crate::raster::{paint_svg, svg_fill};
 use crate::{FluentSize, Sizable};
@@ -862,10 +862,6 @@ impl RenderOnce for Popover {
                         this.role(Role::Group).aria_label(label)
                     })
                     .test_support()
-                    .child(access_key::surface(
-                        &focus_handle,
-                        SurfaceKind::trapping(trap_focus),
-                    ))
                     .p(style.padding)
                     .rounded(style.shape.radius)
                     .border(style.shape.stroke_width)
@@ -880,14 +876,18 @@ impl RenderOnce for Popover {
                 let surface = elevated(style.shape.clone(), part::ARROW, body, children);
                 let surface = opener.popup(surface, &focus_handle);
                 let surface = entrance(surface, entrance_id, physical, cx);
-                crate::layer::in_base_popup(if trap_focus {
+                let surface = if trap_focus {
                     div()
                         .focus_trap("fluent-popover-trap", &focus_handle)
                         .child(surface)
                         .into_any_element()
                 } else {
                     surface
-                })
+                };
+                crate::layer::in_base_popup(
+                    AccessKeySurface::new(&focus_handle, surface)
+                        .with_reach(AccessKeyReach::trapping(trap_focus)),
+                )
             });
         let popover = match self.trigger {
             Some(trigger) => popover.trigger_with(trigger),

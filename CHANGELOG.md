@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- `AccessKeySurface` says that a floating window you draw yourself is a surface
+  over the page. Its access keys then come before the application's shortcuts
+  while the keyboard is in it, as a `Dialog`'s do. `AccessKeyReach` says whether
+  they answer from elsewhere, and whether the page's do while it is open.
+- **Behaviour change:** the access key of a `Field`, a `Label` or an `InfoLabel`
+  selects the whole text of the one-line field it focuses, as in a dialog of
+  Windows, so typing replaces the text. It moved the keyboard there and left the
+  caret. This goes for `Input`, `SearchBox`, `SpinButton`, `Combobox`,
+  `FontPicker`, `TagPicker`, `AutoSuggestBox` and `DatePicker`. A `Textarea` and
+  an `Editor` keep their caret, and Tab, a click and a program that sets the
+  focus select nothing.
+- **Behaviour change:** a `Dialog`, an overlay `Drawer`, a `Popover` or a
+  `TeachingPopover` that the keyboard opened underlines its access keys from the
+  start until it closes, as Windows does. Alt pressed while one is open does the
+  same, and the underlines stay after Alt is let go of. They showed only while
+  Alt was held. One opened with the pointer shows none until then, the page behind
+  is as it was, and macOS underlines none.
+
 ## 0.3.1-alpha (2026-12-24)
 
 - `MenuItem::secondary_text` shows quiet text at an item's trailing edge, before

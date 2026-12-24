@@ -342,6 +342,8 @@ struct BarState {
     window_keys: bool,
     /// Ambient layer priority where this bar was last rendered.
     owner_layer: usize,
+    /// Its place among the surfaces over the page, as last rendered.
+    place: crate::access_key::Place,
     /// Hitboxes of each enabled menu title drawn this frame, exempt from an
     /// open menu's outside-press dismissal so pressing another title switches
     /// in one press.
@@ -584,6 +586,7 @@ impl Bar {
                     .is_empty()
             })
             && !crate::dialog::is_layer_blocked_by_modal(state.owner_layer, window, cx)
+            && !crate::access_key::is_behind_modal(&state.place, window, cx)
             && !state.scope().is_some_and(|scope| {
                 crate::focus_validation::is_behind_modal_drawer(scope, window, cx)
                     || gpui_kit::base::active_focus_trap(window, cx)
@@ -730,6 +733,7 @@ impl RenderOnce for MenuBar {
                 start_submenu: None,
                 window_keys: true,
                 owner_layer: 0,
+                place: crate::access_key::Place::owner(),
                 title_hitboxes: Rc::default(),
                 bar_hitbox: Rc::default(),
                 _keys: keys,
@@ -792,8 +796,10 @@ impl RenderOnce for MenuBar {
         // has left the bar: it forgets the menu and the underlines, and has
         // nothing to give back.
         let owner_layer = crate::layer::current();
+        let place = crate::access_key::Place::owner();
         let (mut open, mut keyboard, mut start_submenu) = state.update(cx, |state, _| {
             state.owner_layer = owner_layer;
+            state.place = place;
             let remapped_open = if !collapsed {
                 state.open.and_then(|open_idx| {
                     let old = state.slots.get(open_idx)?;

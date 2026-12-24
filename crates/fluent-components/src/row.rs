@@ -533,11 +533,20 @@ fn text_host_context(extra_contexts: &[&str]) -> KeyContext {
 /// its preedit range.
 pub(crate) trait ComposingHost: EntityInputHandler + Focusable + 'static {
     fn is_composing(&self) -> bool;
+    /// Selects the whole text of a field of one line. A text of several lines
+    /// keeps its caret.
+    fn select_line(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) {}
 }
 
 impl ComposingHost for InputState {
     fn is_composing(&self) -> bool {
         InputState::is_composing(self)
+    }
+
+    fn select_line(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) {
+        if !self.is_multi_line() {
+            self.select_all(window, cx);
+        }
     }
 }
 
@@ -558,6 +567,22 @@ impl ComposingHost for EditorState {
 fn is_active_composing<S: ComposingHost>(state: &Entity<S>, window: &Window, cx: &App) -> bool {
     let state = state.read(cx);
     state.focus_handle(cx).is_focused(window) && state.is_composing()
+}
+
+/// The editor of a text host, for the window's access keys.
+struct HostEditor<S>(Entity<S>);
+
+impl<S: ComposingHost> crate::access_key::Editor for HostEditor<S> {
+    fn is_composing(&self, window: &Window, cx: &App) -> bool {
+        is_active_composing(&self.0, window, cx)
+    }
+
+    fn select_line(&self, window: &mut Window, cx: &mut App) {
+        let state = self.0.read(cx);
+        if state.focus_handle(cx).is_focused(window) && !state.is_composing() {
+            self.0.update(cx, |state, cx| state.select_line(window, cx));
+        }
+    }
 }
 
 /// Captures an action while `state` is focused and composing, stopping
@@ -629,14 +654,13 @@ pub(crate) fn guard_composing<E: InteractiveElement, S: ComposingHost>(
     let escape_state = state.clone();
     let cancel_state = state.clone();
     let tab_state = state.clone();
-    let key_state = state.clone();
-    let composing: crate::access_key::Composing =
-        std::rc::Rc::new(move |window, cx| is_active_composing(&key_state, window, cx));
-    crate::access_key::add_editor(&composing, window, cx);
+    let editor: std::rc::Rc<dyn crate::access_key::Editor> =
+        std::rc::Rc::new(HostEditor(state.clone()));
+    crate::access_key::add_editor(&editor, window, cx);
     let element = element
         // Asked for as long as the element is drawn.
         .capture_key_down(move |_, _, _| {
-            let _held = &composing;
+            let _held = &editor;
         })
         .capture_action(move |_: &InputEscape, window, cx| {
             if is_active_composing(&escape_state, window, cx) {

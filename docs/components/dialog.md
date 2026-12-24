@@ -388,6 +388,9 @@ finally the actions. Put the safest action first.
 | Escape | Closes the dialog that holds focus. From the window outside a non-modal dialog it does nothing |
 | Enter, Space | Activate the control that has focus. Plain, unmodified Enter runs the `default_action` button's `on_click` handler (when the button is neither disabled nor loading) from the yielding controls listed under [Default action on Enter](#default-action-on-enter) |
 
+The [access keys](README.md#when-the-letters-show) in it are underlined from the
+start when the keyboard opened it, and otherwise once Alt is pressed.
+
 Under `LayoutDirection::Rtl`, the title sits on the right with the close
 button on the left (including on a titleless closable non-modal dialog), the
 vertical scrollbar moves to the left edge, `start_action` groups sit on the

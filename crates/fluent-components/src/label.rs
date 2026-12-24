@@ -151,7 +151,8 @@ impl Label {
 
     /// The access key: Alt and the key focus the control that
     /// [`for_control`](Self::for_control) names, as a click on the label does.
-    /// The key is underlined in the text while Alt is held. Without
+    /// Unlike a click, they select the text of a field of one line.
+    /// The key is underlined in the text when a Button's is. Without
     /// `for_control` it does nothing and nothing is underlined.
     ///
     /// Use this for a control that shows no text of its own to underline, as a

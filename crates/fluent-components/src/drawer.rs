@@ -39,7 +39,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
-use crate::access_key;
+use crate::access_key::AccessKeyReach;
 use crate::focus_validation::{self, SurfaceGuard, SurfaceKind};
 use crate::icon::{IconSlot, dismiss_icon};
 use crate::layer::in_layer;
@@ -830,15 +830,6 @@ fn drawer_paint_tracker(
             let opener = focus.restore.as_ref().map(|saved| saved.opener.downgrade());
             let root = focus.handle.clone();
             SurfaceGuard::paint(&root, kind, opener, window, cx);
-            // An inline drawer is part of the page.
-            if overlay {
-                let kind = if modal && takes_focus {
-                    access_key::SurfaceKind::Modal
-                } else {
-                    access_key::SurfaceKind::Open
-                };
-                access_key::paint_surface(&root, kind, crate::layer::current(), window, cx);
-            }
             if !crate::menu::has_fluent_root(window, cx) {
                 focus_validation::on_focus_validation_paint(window, cx);
             }
@@ -1364,6 +1355,13 @@ impl RenderOnce for Drawer {
 
         let inside_overlay = crate::layer::in_overlay();
         let priority = crate::layer::drawer();
+        // An inline drawer, above, is part of the page and has none.
+        let reach = if modal && self.takes_focus {
+            AccessKeyReach::Modal
+        } else {
+            AccessKeyReach::WhileFocused
+        };
+        let root = focus_handle.clone();
 
         if modal {
             let backdrop = div()
@@ -1411,12 +1409,11 @@ impl RenderOnce for Drawer {
             // Wrap the whole sheet in `in_layer(priority, ..)` so children see
             // `layer::current() == priority` and a modal above this layer
             // blocks pointer hitboxes on both backdrop and surface.
-            return deferred(in_layer(priority, host))
-                .with_priority(priority)
-                .into_any_element();
+            let host = in_layer(priority, host).with_access_keys(&root, reach);
+            return deferred(host).with_priority(priority).into_any_element();
         }
 
-        deferred(in_layer(
+        let host = in_layer(
             priority,
             anchored().position(point(px(0.), px(0.))).child(
                 // The host takes no input: the page beside the drawer stays
@@ -1429,8 +1426,9 @@ impl RenderOnce for Drawer {
                     .h(region.size.height)
                     .child(surface),
             ),
-        ))
-        .with_priority(priority)
-        .into_any_element()
+        );
+        deferred(host.with_access_keys(&root, reach))
+            .with_priority(priority)
+            .into_any_element()
     }
 }

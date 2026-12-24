@@ -93,6 +93,9 @@ and lets that press reach the underlying target.
 | Tab | Opening moves focus to the surface; the first Tab goes to the first control inside. Without `trap_focus`, Tab goes on out of the surface |
 | Escape | Closes the popover and gives focus back to the trigger, also when `overlay_closable` is off |
 
+The [access keys](README.md#when-the-letters-show) in it are underlined from the
+start when the keyboard opened it, and otherwise once Alt is pressed.
+
 With `trap_focus(false)` in a composite list row or a navigable grid cell,
 Shift+Tab from the first stop returns to the trigger. Tab from the last
 stop continues to the next control after the trigger. The popover stays

@@ -81,7 +81,7 @@ and the label's text.
 | Required | `required(bool)` | A red `*` after the text and before the button |
 | Disabled | `disabled(bool)` | Greys the label and its marker. The button still works |
 | Control | `for_control(&FocusHandle)` | The control the label names, which a click on the label's text focuses, as [Label](label.md#keyboard-and-accessibility)'s does |
-| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control of `for_control`, not the button. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control of `for_control`, not the button, and select the text of a field of one line. See [Access keys](README.md#access-keys) |
 | The button's name | `info_button_label(impl Into<SharedString>)` | What the button is called after the label's text; `"information"` by default, so the button beside "Paper size" is "Paper size information" |
 | Open, controlled | `open(bool)` | The surface shows this, and still reports every change it would like |
 | Open, uncontrolled | `default_open(bool)` | Whether an info label never given `open` starts with its surface open |
