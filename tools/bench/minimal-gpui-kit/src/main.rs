@@ -1,5 +1,5 @@
 //! Minimal bare GPUI Kit application (one window, one root, one label) used
-//! as the size baseline next to [`minimal_fluent`].
+//! as the size baseline next to `minimal-fluent`.
 
 use gpui_kit::base::Root;
 use gpui_kit::{

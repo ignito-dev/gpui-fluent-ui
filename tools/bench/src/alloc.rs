@@ -10,7 +10,7 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static ALLOC_COUNT: AtomicU64 = AtomicU64::new(0);
 static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
 
-/// Wraps [`System`] and counts allocations while [`set_enabled(true)`] is active.
+/// Wraps [`System`] and counts allocations while [`set_enabled`] has them on.
 pub struct CountingAlloc;
 
 unsafe impl GlobalAlloc for CountingAlloc {
