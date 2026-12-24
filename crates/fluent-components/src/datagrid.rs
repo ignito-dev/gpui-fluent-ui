@@ -447,14 +447,16 @@ impl Extent {
         } else {
             Pixels::ZERO
         };
-        let (row, cell) = match height {
+        let (row, cell) = match height.filter(|height| height.to_f64().is_finite()) {
             Some(height) => {
-                let row = height.max(ROW_MIN_HEIGHT).max(text.max(control) + stroke);
+                let row =
+                    window.pixel_snap(height.max(ROW_MIN_HEIGHT).max(text.max(control) + stroke));
                 (row, row - stroke)
             }
             None => {
                 let cell = size.cell_height().max(text);
-                (cell.max(control) + stroke, cell)
+                let row = window.pixel_snap(cell.max(control) + stroke);
+                (row, cell)
             }
         };
         // In a compact application an extra-small grid's header is no taller
@@ -2006,7 +2008,9 @@ impl Frame {
             .bounds()
             .size
             .height;
-        ((viewport / self.extent.row).floor() as usize).max(1)
+        // Both lengths are snapped to device pixels; a tiny slack keeps an
+        // exact quotient from rounding down by one at fractional scales.
+        ((viewport.to_f64() / self.extent.row.to_f64() + 1e-5).floor() as usize).max(1)
     }
 
     /// Moves the keyboard by `rows` and `columns`, staying inside the grid.

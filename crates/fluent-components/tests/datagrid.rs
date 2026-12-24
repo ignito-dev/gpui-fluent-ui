@@ -3334,6 +3334,79 @@ fn paging_and_scrolling_go_by_the_callers_row_height(cx: &mut TestAppContext) {
     }
 }
 
+// At fractional display scales a row height snaps to device pixels, and paging
+// and virtual scrolling go by the snapped row height. Non-finite heights fall
+// back to the grid's size.
+#[gpui_kit::test]
+fn paging_and_scrolling_match_snapped_row_heights_at_fractional_scales(cx: &mut TestAppContext) {
+    for scale in [1.25, 1.5, 1.75] {
+        for (size, asked) in [
+            (DataGridSize::Medium, 27.),
+            (DataGridSize::ExtraSmall, 27.),
+            (DataGridSize::Medium, 33.3),
+        ] {
+            let mounted = mount_grid(
+                cx,
+                Config {
+                    size,
+                    mode: DataGridSelectionMode::None,
+                    row_height: Some(px(asked)),
+                    height: Some(px(303.)),
+                    ..many()
+                },
+            );
+            act(cx, &mounted, |window, _| {
+                window.set_scale_factor(scale);
+                window.refresh();
+            });
+            let (body, actual_page) = on(cx, mounted.window, |window, _| {
+                let body = window.find(part::BODY).bounds();
+                let first = window.find(row(0)).bounds();
+                let page = ((body.size.height.to_f64() / first.size.height.to_f64() + 1e-5).floor()
+                    as usize)
+                    .max(1);
+                (body, page)
+            });
+            let state = mounted.state();
+            let active = |cx: &mut TestAppContext| cx.update(|cx| state.read(cx).active_row());
+            tab_in(cx, &mounted);
+            press(cx, &mounted, &["down", "pagedown"]);
+            assert_eq!(
+                active(cx),
+                Some(actual_page),
+                "scale={scale} {size:?} {asked}"
+            );
+            for wanted in [5_000, 9_999, 0] {
+                cx.update(|cx| state.read(cx).scroll_to_row(wanted));
+                act(cx, &mounted, |window, _| window.refresh());
+                on(cx, mounted.window, |window, _| {
+                    let bounds = window.find(row(wanted)).bounds();
+                    let eps = px(1. / scale + 0.05);
+                    assert!(
+                        bounds.top() >= body.top() - eps && bounds.bottom() <= body.bottom() + eps,
+                        "scale={scale} {size:?} {asked} row={wanted}: {bounds:?} in {body:?}"
+                    );
+                });
+            }
+        }
+    }
+
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size: DataGridSize::Medium,
+                mode: DataGridSelectionMode::None,
+                row_height: Some(px(bad)),
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            assert_eq!(window.find(row(0)).bounds().size.height, px(45.));
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn page_down_and_page_up_move_by_the_rows_in_view(cx: &mut TestAppContext) {
     let mounted = mount_grid(cx, many());
