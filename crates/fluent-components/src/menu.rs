@@ -3888,6 +3888,9 @@ impl OpenPopups {
         let window_id = window.window_handle().window_id();
         crate::focus_validation::mark_window_live(window_id);
         Self::ensure_rootless_observer(window, cx);
+        if entry.modal_dismiss_only {
+            Self::forget_closed(window_id, cx);
+        }
         let registry = cx.default_global::<Self>();
         registry.prune();
         let win = registry.windows.entry(window_id).or_default();
@@ -3906,13 +3909,32 @@ impl OpenPopups {
             }
         }
         win.popups.push(Rc::downgrade(entry));
+        let nested = entry.nested.take();
         // A command palette has a text field, whose own context menu Base
-        // leaves out while a popup is open.
-        let nested = entry.nested.take().or_else(|| {
-            (!entry.modal_dismiss_only && cx.has_global::<GlobalState>())
-                .then(|| GlobalState::register_deferred_popover(cx))
+        // leaves out while a popup is open. So a palette counts as one only
+        // over another, where Base leaves that menu out in any case.
+        let nested = nested.filter(|_| !entry.modal_dismiss_only).or_else(|| {
+            (cx.has_global::<GlobalState>()
+                && (!entry.modal_dismiss_only || GlobalState::is_in_deferred_context(cx)))
+            .then(|| GlobalState::register_deferred_popover(cx))
         });
         entry.nested.set(nested);
+    }
+
+    /// Tells Base that the popups that closed since the last frame are not
+    /// open. That frame holds on to them until the next one is drawn.
+    fn forget_closed(window_id: WindowId, cx: &App) {
+        let window = cx
+            .try_global::<Self>()
+            .and_then(|registry| registry.windows.get(&window_id));
+        for popup in window
+            .into_iter()
+            .flat_map(|window| &window.popups)
+            .filter_map(Weak::upgrade)
+            .filter(|popup| !(popup.is_open)(cx))
+        {
+            popup.nested.take();
+        }
     }
 
     fn live_entries(window: &Window, cx: &mut App) -> Vec<Rc<PopupEntry>> {
