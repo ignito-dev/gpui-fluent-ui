@@ -430,14 +430,28 @@ double-clicking the trailing `DRAG_AREA` does what double-clicking the title
 bar does on the platform: it maximises or restores the window on Windows and
 Linux, and on macOS follows the user's title-bar setting). Clicking a tab's close button or
 middle-clicking the tab closes it (`on_close`) if it is
-closable and not pinned. Clicking the close button stops the press so it
+closable and not pinned, unless the strip's edge cuts the start of its title
+(see below). Clicking the close button stops the press so it
 never selects the tab or starts a drag. By default
 (`DocumentTabsCloseButtonOverlayMode::OnPointerOver`), the close button is
 shown on the selected tab and revealed on hover, keyboard focus or press on
 unselected tabs; `DocumentTabsCloseButtonOverlayMode::Always` keeps it visible
-on every closable tab without changing tab widths, truncation or overflow.
+on every closable tab, apart from the cut tabs below, without changing tab
+widths, truncation or overflow.
 Modified Connected tabs always show the unsaved dot at rest and swap it for the
 close button on hover.
+
+**Tabs cut by the edge.** Scrolling can leave a tab with the start of its title
+out of view, on the side the strip reads from. Its close button or pin is then
+neither drawn nor under the pointer, and its room stays empty, so nothing moves:
+a press cannot close a document whose name is out of view. A press there selects
+the tab like a press anywhere else on it, which scrolls it into view.
+Middle-clicking such a tab scrolls it into view instead of closing it. An
+unsaved dot stays, also on hover. A tab cut at its other end, with the start of
+its title in view, keeps its button. So does a tab in a strip too narrow to show
+any of its title. The keyboard, `CloseTab` and a screen reader close a cut tab
+as they close any other. The tab's context menu does not change either: what an
+item in it does is up to the application.
 
 **Pinned tabs.** Pinned tabs are always laid out before unpinned tabs while
 keeping each group's relative order. Reordering keeps pinned tabs within the
@@ -499,7 +513,8 @@ trailing `DRAG_AREA` stays draggable and double-clicks to maximise.
   the title.
 - Each close button is `Role::Button` named `"Close <title>"` and is not a
   tab stop (keyboard users close the focused tab with `Delete`—or `Backspace`
-  on macOS—or `CloseTab`).
+  on macOS—or `CloseTab`). A screen reader finds it, and can press it, also
+  where the strip's edge leaves it undrawn or the tab is scrolled out of view.
 - **Keys while a tab is focused:**
   - `Left` / `Right` move focus and select (automatic activation, mirroring
     reading direction in RTL) and wrap at the ends;

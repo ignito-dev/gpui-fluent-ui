@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Behaviour change:** when the edge of a scrolled `DocumentTabs` strip, or of
+  a `Dock`'s tabs, hides the start of a tab's title, the tab's close button or
+  pin is no longer drawn and cannot be pressed. Its room stays, so nothing
+  moves. A press there selects the tab, and a middle-click scrolls it into view
+  instead of closing it, so a press never closes a document whose name is out of
+  view. The keyboard and screen readers close such a tab as before.
+- A screen reader can press the close button of a tab that is scrolled out of
+  view.
+
 ## 0.3.0-alpha (2026-12-24)
 
 - **Breaking change:** the library is built on GPUI Kit 1.1.0 and pins `gpui-kit`

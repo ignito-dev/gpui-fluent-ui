@@ -3754,6 +3754,7 @@ struct Owner {
     /// Whether it takes over the selection the strip reports.
     follows: bool,
     chosen: Vec<SharedString>,
+    closed: Vec<SharedString>,
     configure: fn(DocumentTabs) -> DocumentTabs,
 }
 
@@ -3770,6 +3771,10 @@ impl Render for Owner {
                         this.active = id.clone();
                         cx.notify();
                     }
+                }))
+                // Every tab stays, so that a test can go on with it.
+                .on_close(cx.listener(|this, id: &SharedString, _, _| {
+                    this.closed.push(id.clone());
                 })),
         )
     }
@@ -3821,6 +3826,7 @@ impl Owned {
                     active: active.to_owned().into(),
                     follows: true,
                     chosen: Vec::new(),
+                    closed: Vec::new(),
                     configure,
                 })
             })
@@ -3870,7 +3876,7 @@ impl Owned {
         self.settle(cx);
     }
 
-    fn click(&self, cx: &mut TestAppContext, position: Point<Pixels>) {
+    fn hover(&self, cx: &mut TestAppContext, position: Point<Pixels>) {
         self.send(
             cx,
             MouseMoveEvent {
@@ -3879,10 +3885,18 @@ impl Owned {
                 modifiers: Default::default(),
             },
         );
+    }
+
+    fn click(&self, cx: &mut TestAppContext, position: Point<Pixels>) {
+        self.click_with(cx, MouseButton::Left, position);
+    }
+
+    fn click_with(&self, cx: &mut TestAppContext, button: MouseButton, position: Point<Pixels>) {
+        self.hover(cx, position);
         self.send(
             cx,
             MouseDownEvent {
-                button: MouseButton::Left,
+                button,
                 position,
                 modifiers: Default::default(),
                 click_count: 1,
@@ -3892,7 +3906,7 @@ impl Owned {
         self.send(
             cx,
             MouseUpEvent {
-                button: MouseButton::Left,
+                button,
                 position,
                 modifiers: Default::default(),
                 click_count: 1,
@@ -5735,4 +5749,389 @@ fn the_all_tabs_menu_is_gapless_in_a_compact_application(cx: &mut TestAppContext
     assert_eq!(gap(cx, later.window), px(0.));
     cx.update(|cx| change_control_size(FluentSize::Medium, cx));
     assert_eq!(gap(cx, unset.window), px(2.));
+}
+
+// --- Tabs cut by the edge of the strip ---------------------------------------
+
+/// What a test sees of the tab "t5" of the strip "one".
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    list: gpui_kit::Bounds<Pixels>,
+    tab: gpui_kit::Bounds<Pixels>,
+    title: gpui_kit::Bounds<Pixels>,
+    trailing: gpui_kit::Bounds<Pixels>,
+    /// Whether the trailing part is drawn.
+    drawn: bool,
+}
+
+fn seen(cx: &mut TestAppContext, strips: &Owned, trailing: fn(&str) -> SharedString) -> Seen {
+    on(cx, strips.window, |window, _| {
+        let trailing = window.find(trailing("t5"));
+        Seen {
+            list: bounds_of(window, part::LIST),
+            tab: bounds_of(window, part::tab("t5")),
+            title: window.within(part::tab("t5")).find(part::TITLE).bounds(),
+            trailing: trailing.bounds(),
+            drawn: trailing.visible(),
+        }
+    })
+}
+
+/// Scrolls so that the box of "t5"'s title starts `by` outside the strip.
+fn cut_title(
+    cx: &mut TestAppContext,
+    strips: &Owned,
+    rtl: bool,
+    by: Pixels,
+    trailing: fn(&str) -> SharedString,
+) -> Seen {
+    let now = seen(cx, strips, trailing);
+    let step = if rtl {
+        now.list.right() + by - now.title.right()
+    } else {
+        now.list.left() - by - now.title.left()
+    };
+    let offset = strips.handle(cx, 0).offset().x;
+    strips.scroll_to(cx, 0, offset + step);
+    seen(cx, strips, trailing)
+}
+
+/// Scrolls so that the strip's end goes through the middle of the trailing
+/// part of "t5", whose title is in view.
+fn cut_trailing(
+    cx: &mut TestAppContext,
+    strips: &Owned,
+    rtl: bool,
+    trailing: fn(&str) -> SharedString,
+) -> Seen {
+    let now = seen(cx, strips, trailing);
+    let edge = if rtl {
+        now.list.left()
+    } else {
+        now.list.right()
+    };
+    let offset = strips.handle(cx, 0).offset().x;
+    strips.scroll_to(cx, 0, offset + edge - now.trailing.center().x);
+    seen(cx, strips, trailing)
+}
+
+fn take_log(cx: &mut TestAppContext, strips: &Owned) -> (Vec<SharedString>, Vec<SharedString>) {
+    strips.owners[0].update(cx, |owner, _| {
+        (
+            std::mem::take(&mut owner.chosen),
+            std::mem::take(&mut owner.closed),
+        )
+    })
+}
+
+const CUT: Pixels = px(4.);
+
+/// The looks of a strip, each with the tab that is selected: "t5" where only
+/// that one shows its close button.
+const CUT_LOOKS: [(Look, &str); 7] = [
+    (LOOKS[0], "t5"),
+    (LOOKS[1], "t5"),
+    (LOOKS[2], "t5"),
+    (LOOKS[3], "t5"),
+    (("Connected, always", 470., always), "t0"),
+    (
+        ("Underline, always", 470., |s| {
+            always(s).with_appearance(DocumentTabsAppearance::Underline)
+        }),
+        "t0",
+    ),
+    (
+        ("title bar, always", 470., |s| always(s).in_title_bar()),
+        "t0",
+    ),
+];
+
+fn always(strip: DocumentTabs) -> DocumentTabs {
+    strip.with_close_button_overlay_mode(DocumentTabsCloseButtonOverlayMode::Always)
+}
+
+#[gpui_kit::test]
+fn a_tab_without_the_start_of_its_title_has_no_close_button(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for rtl in [false, true] {
+        for scale in [1., 2.] {
+            for ((look, width, configure), active) in CUT_LOOKS {
+                let case = format!("{look}, rtl {rtl}, {scale}x text");
+                set_rtl(cx, rtl);
+                let strips = Owned::new(cx, &["one"], width, &twelve_docs(), active, configure);
+                scale_text(cx, scale);
+                strips.settle(cx);
+
+                let whole = cut_title(cx, &strips, rtl, px(0.), part::close);
+                if !whole.drawn {
+                    wrong.push(format!("{case}: gone with its title in view"));
+                }
+                let cut = cut_title(cx, &strips, rtl, CUT, part::close);
+                if cut.drawn {
+                    wrong.push(format!("{case}: drawn without the start of the title"));
+                }
+                // Nothing moves in the tab.
+                assert_eq!(cut.tab.size, whole.tab.size, "{case}");
+                assert_eq!(
+                    cut.trailing.origin - cut.tab.origin,
+                    whole.trailing.origin - whole.tab.origin,
+                    "{case}"
+                );
+                // A press there selects the tab, which scrolls it into view.
+                take_log(cx, &strips);
+                strips.click(cx, cut.trailing.center());
+                let (chosen, closed) = take_log(cx, &strips);
+                if chosen != ["t5"] || !closed.is_empty() {
+                    wrong.push(format!("{case}: chose {chosen:?}, closed {closed:?}"));
+                }
+                if !strips.shows(cx, 0, "t5") || !seen(cx, &strips, part::close).drawn {
+                    wrong.push(format!("{case}: not whole after the press"));
+                }
+
+                // Cut at its other end, the tab keeps the button.
+                let cut = cut_trailing(cx, &strips, rtl, part::close);
+                assert!(cut.drawn, "{case}: gone at the other end");
+                let inside = if rtl { px(4.) } else { px(-4.) };
+                strips.click(cx, cut.trailing.center() + point(inside, px(0.)));
+                let (chosen, closed) = take_log(cx, &strips);
+                assert_eq!((chosen.len(), closed), (0, vec!["t5".into()]), "{case}");
+
+                scale_text(cx, 1.);
+                strips.close(cx);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+#[gpui_kit::test]
+fn a_cut_tab_keeps_its_marks_but_no_pin_and_no_button_under_the_pointer(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+
+        let pinned: Vec<Doc> = twelve_docs()
+            .into_iter()
+            .map(|doc| Doc {
+                pinned: true,
+                status: Some("Read-only"),
+                ..doc
+            })
+            .collect();
+        let strips = Owned::new(cx, &["one"], 470., &pinned, "t0", |s| s);
+        let whole = cut_title(cx, &strips, rtl, px(0.), part::pin);
+        assert!(whole.drawn, "rtl {rtl}: the pin beside its title");
+        let cut = cut_title(cx, &strips, rtl, CUT, part::pin);
+        assert!(!cut.drawn, "rtl {rtl}: a pin without its title");
+        assert_eq!(cut.tab.size, whole.tab.size);
+        on(cx, strips.window, |window, _| {
+            let status = window.within(part::tab("t5")).find(part::STATUS_ICON);
+            assert!(status.visible(), "rtl {rtl}: the status icon stays");
+        });
+        strips.close(cx);
+
+        // Under the pointer an unselected tab has its button only with its
+        // title, and a modified one keeps its dot without.
+        for modified in [false, true] {
+            let docs: Vec<Doc> = twelve_docs()
+                .into_iter()
+                .map(|doc| Doc { modified, ..doc })
+                .collect();
+            let strips = Owned::new(cx, &["one"], 470., &docs, "t0", |s| s);
+            let (tab, _) = strips.boxes(cx, 0, "t5");
+            let rest = if modified { part::unsaved } else { part::close };
+            let place = cut_title(cx, &strips, rtl, CUT, rest);
+            assert_eq!(place.drawn, modified, "rtl {rtl}: at rest");
+            strips.hover(cx, place.trailing.center());
+            assert!(!seen(cx, &strips, part::close).drawn, "rtl {rtl}: hovered");
+            if modified {
+                let dot = seen(cx, &strips, part::unsaved);
+                assert!(dot.drawn, "rtl {rtl}: the dot stays");
+                assert_eq!(dot.trailing, place.trailing);
+            }
+            let whole = cut_title(cx, &strips, rtl, px(0.), rest);
+            strips.hover(cx, whole.trailing.center());
+            assert!(seen(cx, &strips, part::close).drawn, "rtl {rtl}: hovered");
+            assert_eq!(whole.tab.size, tab.size);
+            strips.close(cx);
+        }
+    }
+}
+
+/// The tabs that show a close button without the start of their title.
+fn unread(cx: &mut TestAppContext, strips: &Owned, rtl: bool) -> Vec<String> {
+    on(cx, strips.window, |window, _| {
+        let list = bounds_of(window, part::LIST);
+        (0..12)
+            .map(|ix| format!("t{ix}"))
+            .filter(|id| {
+                let title = window.within(part::tab(id)).find(part::TITLE).bounds();
+                let cut = if rtl {
+                    title.right() > list.right() + px(0.5)
+                } else {
+                    title.left() < list.left() - px(0.5)
+                };
+                cut && window.find(part::close(id)).visible()
+            })
+            .collect()
+    })
+}
+
+#[gpui_kit::test]
+fn no_frame_shows_a_close_button_without_its_title(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 600., &twelve_docs(), "", always);
+
+        // Every frame of a scroll, and the first after each step of it.
+        let handle = strips.handle(cx, 0);
+        let end = if rtl { px(0.) } else { -handle.max_offset().x };
+        strips.scroll_to(cx, 0, -handle.max_offset().x - end);
+        while handle.offset().x != end {
+            on(cx, strips.window, |window, cx| {
+                let event = ScrollEvent {
+                    position: handle.bounds().center(),
+                    delta: ScrollDelta::Pixels(point(px(if rtl { 13. } else { -13. }), px(0.))),
+                    ..Default::default()
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(unread(cx, &strips, rtl), [""; 0], "rtl {rtl}, scrolling");
+        }
+
+        // Every frame while the window narrows and widens again.
+        cut_title(cx, &strips, rtl, CUT, part::close);
+        for step in 0..80 {
+            let narrower = if step < 40 { step } else { 80 - step };
+            strips.width.set(600. - narrower as f32 * 9.);
+            on(cx, strips.window, |window, _| window.refresh());
+            for _ in 0..12 {
+                cx.run_until_parked();
+                let width = strips.width.get();
+                assert_eq!(unread(cx, &strips, rtl), [""; 0], "rtl {rtl}, {width}");
+                if on(cx, strips.window, |window, cx| {
+                    window.simulate_next_frame(cx)
+                }) == 0
+                {
+                    break;
+                }
+            }
+        }
+        strips.close(cx);
+    }
+}
+
+/// Without room for any title there is none to bring into view, and the
+/// button is all a pointer has to close the tab with.
+#[gpui_kit::test]
+fn a_tab_wider_than_the_strip_can_be_closed_by_pointer(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        for (width, button) in [
+            (120., MouseButton::Left),
+            (140., MouseButton::Left),
+            (140., MouseButton::Middle),
+        ] {
+            set_rtl(cx, rtl);
+            let strips = Owned::new(cx, &["one"], width, &twelve_docs(), "t5", always);
+            let now = seen(cx, &strips, part::close);
+            assert!(now.tab.size.width > now.list.size.width, "{now:?}");
+            // As far as the button stays in view, and the title does not.
+            let step = if rtl {
+                now.list.right() - now.trailing.right()
+            } else {
+                now.list.left() - now.trailing.left()
+            };
+            let offset = strips.handle(cx, 0).offset().x;
+            strips.scroll_to(cx, 0, offset + step);
+            let now = seen(cx, &strips, part::close);
+            assert!(now.drawn, "rtl {rtl}, {width}");
+            strips.click_with(cx, button, now.trailing.center());
+            let closed = take_log(cx, &strips).1;
+            assert_eq!(closed, ["t5"], "rtl {rtl}, {width}, {button:?}");
+            strips.close(cx);
+        }
+
+        // With a little more, choosing the tab shows title and button.
+        let strips = Owned::new(cx, &["one"], 170., &twelve_docs(), "t5", always);
+        let cut = cut_title(cx, &strips, rtl, CUT, part::close);
+        assert!(cut.tab.size.width <= cut.list.size.width, "{cut:?}");
+        assert!(!cut.drawn, "rtl {rtl}");
+        strips.click(cx, cut.trailing.center());
+        assert!(strips.shows(cx, 0, "t5"));
+        let now = seen(cx, &strips, part::close);
+        assert!(now.drawn, "rtl {rtl}");
+        strips.click(cx, now.trailing.center());
+        assert_eq!(take_log(cx, &strips).1, ["t5"], "rtl {rtl}");
+        strips.close(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_middle_press_shows_a_cut_tab_before_it_closes_it(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t0", |s| s);
+        let cut = cut_title(cx, &strips, rtl, CUT, part::close);
+        strips.click_with(cx, MouseButton::Middle, cut.tab.center());
+        assert_eq!(take_log(cx, &strips), (vec![], vec![]), "rtl {rtl}");
+        assert!(strips.shows(cx, 0, "t5"), "rtl {rtl}");
+        let (tab, _) = strips.boxes(cx, 0, "t5");
+        strips.click_with(cx, MouseButton::Middle, tab.center());
+        assert_eq!(take_log(cx, &strips), (vec![], vec!["t5".into()]));
+
+        // At the other end an icon alone does not tell which tab it is.
+        let now = seen(cx, &strips, part::close);
+        let (step, icon) = if rtl {
+            (now.list.left() - now.title.right(), px(-8.))
+        } else {
+            (now.list.right() - now.title.left(), px(8.))
+        };
+        let offset = strips.handle(cx, 0).offset().x;
+        strips.scroll_to(cx, 0, offset + step);
+        let now = seen(cx, &strips, part::close);
+        let edge = if rtl { now.tab.right() } else { now.tab.left() };
+        strips.click_with(
+            cx,
+            MouseButton::Middle,
+            point(edge + icon, now.tab.center().y),
+        );
+        assert_eq!(take_log(cx, &strips), (vec![], vec![]), "rtl {rtl}");
+        assert!(strips.shows(cx, 0, "t5"), "rtl {rtl}");
+        strips.close(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_cut_tab_closes_by_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
+    for rtl in [false, true] {
+        set_rtl(cx, rtl);
+        let strips = Owned::new(cx, &["one"], 470., &twelve_docs(), "t5", |s| s);
+        on(cx, strips.window, |window, cx| {
+            let state = strips.owners[0].read(cx).state.clone();
+            state.focus_handle(cx).focus(window, cx);
+        });
+        strips.settle(cx);
+        cut_title(cx, &strips, rtl, CUT, part::close);
+        strips.key(cx, "delete");
+        assert_eq!(take_log(cx, &strips).1, ["t5"], "rtl {rtl}, Delete");
+        strips.owners[0].update(cx, |owner, _| owner.active = "t5".into());
+
+        cut_title(cx, &strips, rtl, CUT, part::close);
+        on(cx, strips.window, |window, cx| {
+            let state = strips.owners[0].read(cx).state.clone();
+            state.focus_handle(cx).focus(window, cx);
+            window.dispatch_action(Box::new(CloseTab), cx);
+        });
+        strips.settle(cx);
+        assert_eq!(take_log(cx, &strips).1.len(), 1, "rtl {rtl}, CloseTab");
+
+        cut_title(cx, &strips, rtl, CUT, part::close);
+        let nodes = common::announced(cx, strips.window);
+        let close = common::announced_node(&nodes, &part::close("t5"));
+        assert_eq!(close["role"], "Button", "{close}");
+        assert_eq!(close["label"], "Close Project 5", "{close}");
+        assert!(close.to_string().contains("Click"), "{close}");
+        assert!(!seen(cx, &strips, part::close).drawn);
+        strips.close(cx);
+    }
 }
