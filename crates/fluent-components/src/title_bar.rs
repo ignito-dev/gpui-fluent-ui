@@ -1547,6 +1547,8 @@ mod tests {
         let hidden_close = point(close_x, TITLE_BAR_HEIGHT * 0.75);
         cx.update_window(h.into(), |_, w, cx| {
             let colors = ControlColors::new(cx);
+            // On macOS the system draws the buttons.
+            let drawn = |color| (!cfg!(target_os = "macos")).then_some(color);
             // Move over hidden lower half: not chrome, Close stays unhovered.
             GLYPHS.with_borrow_mut(|g| g.clear());
             w.pointer_move(hidden_close, None, cx);
@@ -1555,7 +1557,7 @@ mod tests {
             assert!(!crate::chrome::is_window_chrome(hidden_close, w));
             assert_eq!(
                 GLYPHS.with_borrow(|g| g.get("window-control-end-2").copied()),
-                Some(colors.foreground),
+                drawn(colors.foreground),
                 "hidden half of Close must not hover"
             );
             // Move over visible upper half: is chrome, Close hovers and clicks.
@@ -1565,7 +1567,7 @@ mod tests {
             assert!(crate::chrome::is_window_chrome(visible_close, w));
             assert_eq!(
                 GLYPHS.with_borrow(|g| g.get("window-control-end-2").copied()),
-                Some(colors.on_close),
+                drawn(colors.on_close),
                 "visible half of Close must hover"
             );
             w.pointer_down(visible_close, MouseButton::Left, cx);
