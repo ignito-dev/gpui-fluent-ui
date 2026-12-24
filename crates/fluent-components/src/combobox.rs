@@ -617,6 +617,8 @@ impl RenderOnce for Combobox {
                             .w_full()
                             .whitespace_nowrap()
                             .overflow_hidden()
+                            // A hint ends in an ellipsis, a value is cut.
+                            .when(field_text.is_empty(), |line| line.text_ellipsis())
                             .when_some(text_align, crate::input::apply_text_align)
                             .text_color(look.disabled_foreground)
                             .child(shown),

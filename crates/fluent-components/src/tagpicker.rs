@@ -1352,6 +1352,7 @@ impl RenderOnce for TagPicker {
                             div()
                                 .whitespace_nowrap()
                                 .overflow_hidden()
+                                .text_ellipsis()
                                 .when_some(text_align, |this, align| {
                                     crate::input::apply_text_align(this.w_full(), align)
                                 })

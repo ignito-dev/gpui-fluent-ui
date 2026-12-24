@@ -51,7 +51,8 @@
   and takes no press while a modal dialog is open. The window buttons were drawn
   whole over the dialog's scrim, and a press on the hidden part moved the window,
   or maximized it when it was a double click.
-- A placeholder that is wider than a disabled `Input` ends in an ellipsis.
+- A placeholder that is wider than a disabled `Input`, `Combobox`, `FontPicker` or
+  `TagPicker` ends in an ellipsis.
 
 ## 0.3.0-alpha (2026-12-24)
 

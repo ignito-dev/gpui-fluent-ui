@@ -779,6 +779,8 @@ impl RenderOnce for FontPicker {
                         div()
                             .whitespace_nowrap()
                             .overflow_hidden()
+                            // A hint ends in an ellipsis, a value is cut.
+                            .when(field_text.is_empty(), |line| line.text_ellipsis())
                             .when_some(text_align, |this, align| {
                                 crate::input::apply_text_align(this.w_full(), align)
                             })

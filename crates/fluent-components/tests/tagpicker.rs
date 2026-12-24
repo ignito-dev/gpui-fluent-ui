@@ -1801,3 +1801,33 @@ fn live_status_isolates_two_tag_pickers_in_one_window(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(active_texts, ["Bob, 1 of 2"]);
 }
+
+// A disabled field is drawn as its text alone. A hint that does not fit ends
+// in an ellipsis instead of being cut in the middle of a letter.
+#[gpui_kit::test]
+fn a_disabled_fields_long_hint_ends_in_an_ellipsis(cx: &mut TestAppContext) {
+    use gpui_kit::base::LayoutDirection;
+    const LONG: &str = "Everything that can be chosen here, with a hint much longer than the field";
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        cx.update(|cx| direction.set_global(cx));
+        let mounted = mount_picker(cx, &[], |field| {
+            field
+                .placeholder(LONG)
+                .disabled(true)
+                .w(px(240.))
+                .underline()
+        });
+        on(cx, mounted.window, |window, cx| {
+            window.render_frame(cx);
+            // The line under the text is as wide as the text that is painted.
+            let lines = window.painted_underlines();
+            assert_eq!(lines.len(), 1, "one line of text");
+            let cut = px(lines[0].bounds.size.width.as_f32() / window.scale_factor());
+            assert!(
+                cut > px(120.) && cut < px(240.),
+                "{direction:?}: {cut:?} of the hint is drawn"
+            );
+        });
+    }
+    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}
