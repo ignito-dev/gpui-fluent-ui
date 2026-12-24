@@ -5093,8 +5093,9 @@ fn draw_item_row(
         ..
     } = item;
     // The second half of a split item draws its chevron and none of its text.
-    let secondary_text = secondary_text.filter(|_| shape != Shape::SplitTrigger);
-    let sub_text = sub_text.filter(|_| shape != Shape::SplitTrigger);
+    let secondary_text =
+        secondary_text.filter(|text| shape != Shape::SplitTrigger && !text.is_empty());
+    let sub_text = sub_text.filter(|text| shape != Shape::SplitTrigger && !text.is_empty());
     let name = accessibility_label.unwrap_or_else(|| match &secondary_text {
         Some(text) => format!("{label}, {text}").into(),
         None => label.clone(),
@@ -5695,7 +5696,8 @@ fn secondary_text_floor(text: &SharedString, look: &Look, window: &Window) -> Le
         .text_system()
         .layout_line(text, look.secondary_size, &[run], None);
     let whole = line.width.ceil() + look.hair * 2.;
-    if whole > look.item_max_width / 3. {
+    let inner = (look.item_max_width - look.inset_x * 2.).max(Pixels::ZERO);
+    if whole > inner / 3. {
         relative(1. / 3.).into()
     } else {
         whole.into()

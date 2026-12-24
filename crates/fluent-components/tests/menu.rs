@@ -2088,27 +2088,79 @@ mod secondary_text {
                         .sub_text("unseen")
                         .submenu(MenuList::new().entry(MenuItem::new("child", "Child"))),
                 ))
+                .entry(
+                    MenuItem::new("empty", "Empty")
+                        .secondary_text("")
+                        .sub_text(""),
+                )
+                .entry(
+                    MenuItem::new("check", "Word wrap")
+                        .checkbox(true)
+                        .sub_text("Wrap long lines"),
+                )
+                .entry(
+                    MenuItem::new("radio", "Spaces")
+                        .radio(false)
+                        .sub_text("Indent with spaces"),
+                )
+                .entry(
+                    MenuItem::new("disabled", "Format")
+                        .disabled(true)
+                        .sub_text("Unavailable for plain text"),
+                )
+                .entry(
+                    MenuItem::new("sub", "Encoding")
+                        .sub_text("Character set")
+                        .submenu(MenuList::new().entry(MenuItem::new("utf8", "UTF-8"))),
+                )
         });
         on(cx, window, |window, _| {
-            for (id, name, description) in [
-                ("plain", "Plain", None),
-                ("file", "File name, notes.txt", Some("The open document")),
-                ("line", "Line number 12", None),
-                ("main", "Column, 4", None),
-                ("more", "More about the column", None),
+            for (id, role, name, description) in [
+                ("plain", Role::MenuItem, "Plain", None),
+                (
+                    "file",
+                    Role::MenuItem,
+                    "File name, notes.txt",
+                    Some("The open document"),
+                ),
+                ("line", Role::MenuItem, "Line number 12", None),
+                ("main", Role::MenuItem, "Column, 4", None),
+                ("more", Role::MenuItem, "More about the column", None),
+                ("empty", Role::MenuItem, "Empty", None),
+                (
+                    "check",
+                    Role::MenuItemCheckBox,
+                    "Word wrap",
+                    Some("Wrap long lines"),
+                ),
+                (
+                    "radio",
+                    Role::MenuItemRadio,
+                    "Spaces",
+                    Some("Indent with spaces"),
+                ),
+                (
+                    "disabled",
+                    Role::MenuItem,
+                    "Format",
+                    Some("Unavailable for plain text"),
+                ),
+                ("sub", Role::MenuItem, "Encoding", Some("Character set")),
             ] {
                 let item = window.find(id);
-                assert_eq!(item.role(), Some(Role::MenuItem), "{id}");
+                assert_eq!(item.role(), Some(role), "{id}");
                 assert_eq!(item.label(), Some(name), "{id}");
                 assert_eq!(item.description(), description, "{id}");
             }
-            // The second half of a split item draws none of its text.
-            assert!(
-                window
-                    .within("more")
-                    .try_find(part::SECONDARY_TEXT)
-                    .is_none()
-            );
+            // The second half of a split item, and empty secondary text, draw
+            // no secondary text slot.
+            for id in ["more", "empty"] {
+                assert!(
+                    window.within(id).try_find(part::SECONDARY_TEXT).is_none(),
+                    "{id}"
+                );
+            }
+            assert!(window.within("empty").try_find(part::SUB_TEXT).is_none());
         });
         // What a screen reader is sent.
         let nodes = announced(cx, window);
@@ -2725,6 +2777,23 @@ mod placement {
                 assert!(!is_open(window), "{kind}");
             });
             assert_eq!(taken(&log), ["click copy"], "{kind}");
+        }
+    }
+
+    // Once open and settled, a menu asks for no further frames.
+    #[gpui_kit::test]
+    fn an_open_idle_menu_requests_no_extra_frames(cx: &mut TestAppContext) {
+        for top in [40., 420.] {
+            let window = mount_at(cx, (300., top), || button_menu(4).into_any_element());
+            on(cx, window, |window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(window.simulate_next_frame(cx), 0, "closed top={top}");
+                window.click("trigger", cx);
+                window.draw(cx).clear(cx);
+                let _ = window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+                assert_eq!(window.simulate_next_frame(cx), 0, "open top={top}");
+            });
         }
     }
 }
