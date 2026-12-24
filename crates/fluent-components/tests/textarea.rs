@@ -1793,3 +1793,51 @@ fn caller_height_combinations_and_contradictory_limits_stay_inside_the_frame(
         assert_inside("2x_min24_drag_up", w, &state, None);
     });
 }
+
+// The limits can move away from the height the textarea has: the caller gives
+// another height after a drag, or the text grows.
+#[gpui_kit::test]
+fn the_grip_starts_from_the_height_it_has_when_the_limits_move(cx: &mut TestAppContext) {
+    for (first, then) in [(400., 300.), (400., 100.), (40., 200.)] {
+        let given = Rc::new(Cell::new(first));
+        let (window, state) = mount_textarea(cx, {
+            let given = given.clone();
+            move |area| {
+                area.h(px(given.get()))
+                    .with_resize(TextareaResize::Vertical)
+            }
+        });
+        drag_grip(cx, window, &state, (0., 5.));
+        drag_grip(cx, window, &state, (0., -10.));
+        given.set(then);
+        let before = on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            frame_height(window, &state)
+        });
+        for by in [-6., 5.] {
+            drag_grip(cx, window, &state, (0., by));
+        }
+        on(cx, window, |window, _| {
+            // Towards the limits, and not away from them again.
+            let expected = if first < then { px(5.) } else { px(-6.) };
+            assert_eq!(
+                frame_height(window, &state) - before,
+                expected,
+                "{first} to {then}"
+            );
+        });
+    }
+
+    let (window, state) = mount_textarea(cx, |area| {
+        area.h(px(40.)).with_resize(TextareaResize::Vertical)
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(frame_height(window, &state), px(40.));
+    });
+    drag_grip(cx, window, &state, (0., 5.));
+    on(cx, window, |window, _| {
+        assert_eq!(frame_height(window, &state), px(45.));
+    });
+}

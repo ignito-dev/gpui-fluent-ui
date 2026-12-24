@@ -825,7 +825,11 @@ impl RenderOnce for Textarea {
                 state.width = Some((from.width + dx).max(min_width));
             }
             if resize.vertical() {
-                state.height = Some((from.height + delta.y).clamp(min_height, max_height));
+                // The height it has may be outside the limits: text can grow,
+                // and the caller can change them after a drag.
+                let least = min_height.min(from.height);
+                let most = max_height.max(from.height);
+                state.height = Some((from.height + delta.y).clamp(least, most));
             }
         };
 
