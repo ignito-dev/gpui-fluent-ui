@@ -335,6 +335,11 @@ const HEADER_HEIGHT: Pixels = px(32.);
 /// The least height of an extra-small grid's header cell in a compact
 /// application, where Fluent's 32px would stand over rows of 24px.
 const HEADER_HEIGHT_COMPACT: Pixels = px(24.);
+/// The height of the medium checkbox or radio in a selection column.
+const SELECTION_HEIGHT: Pixels = px(32.);
+/// The least height of a row an application sets one for: the extra-small
+/// tier's cell.
+const ROW_MIN_HEIGHT: Pixels = px(24.);
 /// The edge of the sort glyph: the header's `fontSize: 12px`.
 const SORT_GLYPH: Pixels = px(12.);
 /// The width a resizable column starts at, and the least a user can drag it
@@ -389,28 +394,6 @@ impl DataGridSize {
         }
     }
 
-    /// The selection control sets a 32px floor only in a grid that shows it.
-    fn row_height(self, selection_column: bool, stroke: Pixels) -> Pixels {
-        let height = self.cell_height();
-        let content = if selection_column {
-            height.max(HEADER_HEIGHT)
-        } else {
-            height
-        };
-        content + self.row_stroke(stroke)
-    }
-
-    /// The least height of a header cell over rows as tall as `row`. In a
-    /// compact application an extra-small grid's header is no taller than its
-    /// rows; every other is Fluent's.
-    fn header_height(self, row: Pixels, cx: &App) -> Pixels {
-        if self == Self::ExtraSmall && crate::size::control_size(cx) == FluentSize::Small {
-            row.clamp(HEADER_HEIGHT_COMPACT, HEADER_HEIGHT)
-        } else {
-            HEADER_HEIGHT
-        }
-    }
-
     fn row_stroke(self, stroke: Pixels) -> Pixels {
         if self.has_lines() {
             stroke
@@ -430,6 +413,59 @@ impl DataGridSize {
             Self::ExtraSmall => px(16.),
             Self::Small | Self::Medium => px(20.),
         }
+    }
+}
+
+/// The heights a grid's lines are drawn with: the rows, their cells, the page
+/// keys and the header all go by this one reckoning.
+#[derive(Clone, Copy)]
+struct Extent {
+    /// A row of the body, the line under it included.
+    row: Pixels,
+    /// The least height of a body cell.
+    cell: Pixels,
+    /// The least height of a header cell.
+    header: Pixels,
+}
+
+impl Extent {
+    /// The heights at `size`, or of rows `height` tall where the application
+    /// set that. A row is never too short for one line of its text or for the
+    /// control in its selection column.
+    fn new(
+        size: DataGridSize,
+        height: Option<Pixels>,
+        selection_column: bool,
+        window: &Window,
+        cx: &App,
+    ) -> Self {
+        let theme = cx.fluent();
+        let stroke = size.row_stroke(theme.stroke.thin);
+        let text = window.pixel_snap(theme.typography.body_1.line_height);
+        let control = if selection_column {
+            SELECTION_HEIGHT
+        } else {
+            Pixels::ZERO
+        };
+        let (row, cell) = match height {
+            Some(height) => {
+                let row = height.max(ROW_MIN_HEIGHT).max(text.max(control) + stroke);
+                (row, row - stroke)
+            }
+            None => {
+                let cell = size.cell_height().max(text);
+                (cell.max(control) + stroke, cell)
+            }
+        };
+        // In a compact application an extra-small grid's header is no taller
+        // than its rows; every other is Fluent's.
+        let compact = crate::size::control_size(cx) == FluentSize::Small;
+        let header = if size == DataGridSize::ExtraSmall && compact {
+            row.clamp(HEADER_HEIGHT_COMPACT, HEADER_HEIGHT)
+        } else {
+            HEADER_HEIGHT
+        };
+        Self { row, cell, header }
     }
 }
 
@@ -1305,6 +1341,7 @@ pub struct DataGrid {
     cell: Option<CellRenderer>,
     row_id: Option<RowId>,
     size: Option<DataGridSize>,
+    row_height: Option<Pixels>,
     selection_mode: DataGridSelectionMode,
     selection_column: bool,
     selection_appearance: DataGridSelectionAppearance,
@@ -1339,6 +1376,7 @@ impl DataGrid {
             cell: None,
             row_id: None,
             size: None,
+            row_height: None,
             selection_mode: DataGridSelectionMode::default(),
             selection_column: true,
             selection_appearance: DataGridSelectionAppearance::default(),
@@ -1422,6 +1460,26 @@ impl DataGrid {
     /// [`control_size`](crate::control_size).
     pub fn grid_size(&self) -> Option<DataGridSize> {
         self.size
+    }
+
+    /// Sets how tall each row is, the line under it included, in place of the
+    /// height its [size](Self::with_grid_size) gives it. The size still sets
+    /// the text, the glyphs and whether there is a line.
+    ///
+    /// A row is at least 24px, tall enough for one line of the grid's text at
+    /// the theme's text scale, and tall enough for the 32px control and the
+    /// line under it where there is a selection column. Every row has this one
+    /// height and what is taller overflows it: for two lines of text, set a
+    /// height for them, multiplied by the text scale.
+    pub fn with_row_height(mut self, height: Pixels) -> Self {
+        self.row_height = Some(height);
+        self
+    }
+
+    /// The height set with [`with_row_height`](Self::with_row_height), as it
+    /// was given; `None` when the size sets it.
+    pub fn row_height(&self) -> Option<Pixels> {
+        self.row_height
     }
 
     /// Sets how many rows can be selected.
@@ -1688,6 +1746,7 @@ struct Frame {
     cell: Option<CellRenderer>,
     row_id: Option<RowId>,
     size: DataGridSize,
+    extent: Extent,
     selection_mode: DataGridSelectionMode,
     selection_column: bool,
     selection_appearance: DataGridSelectionAppearance,
@@ -1937,9 +1996,6 @@ impl Frame {
 
     /// How many rows fit in the body, for Page Up and Page Down.
     fn page(&self, cx: &App) -> usize {
-        let row = self
-            .size
-            .row_height(self.has_selection_column(), cx.fluent().stroke.thin);
         let viewport = self
             .state
             .read(cx)
@@ -1950,7 +2006,7 @@ impl Frame {
             .bounds()
             .size
             .height;
-        ((viewport / row).floor() as usize).max(1)
+        ((viewport / self.extent.row).floor() as usize).max(1)
     }
 
     /// Moves the keyboard by `rows` and `columns`, staying inside the grid.
@@ -2296,8 +2352,6 @@ struct Resolved {
     line: Hsla,
     handle: Hsla,
     stroke: Pixels,
-    /// The least height of a header cell.
-    header_height: Pixels,
     /// The inline padding of a cell.
     inset: Pixels,
     /// The gap between a header's title and its sort glyph.
@@ -2314,8 +2368,7 @@ struct Resolved {
 }
 
 impl Resolved {
-    fn new(size: DataGridSize, selection_column: bool, window: &Window, cx: &App) -> Self {
-        let theme = cx.fluent();
+    fn new(theme: &FluentTheme, size: DataGridSize, window: &Window) -> Self {
         let c = &theme.colors;
         let body = &theme.typography.body_1;
         // The smallest tier sets the size of its text and leaves the line
@@ -2338,8 +2391,6 @@ impl Resolved {
             line: c.neutral_stroke_2,
             handle: c.neutral_stroke_1,
             stroke: theme.stroke.thin,
-            header_height: size
-                .header_height(size.row_height(selection_column, theme.stroke.thin), cx),
             inset: theme.spacing.horizontal.s,
             sort_gap: theme.spacing.horizontal.xs,
             sort_lift: theme.spacing.vertical.xxs,
@@ -2668,7 +2719,7 @@ impl Frame {
                     .flex_row_dir(cx)
                     .flex_1()
                     .min_w_0()
-                    .min_h(style.header_height)
+                    .min_h(self.extent.header)
                     .items_center()
                     .gap(style.sort_gap)
                     .child(
@@ -2961,7 +3012,7 @@ impl Frame {
                     .flex_row_dir(cx)
                     .items_center()
                     .when(rtl, |this| this.text_right())
-                    .min_h(self.size.cell_height())
+                    .min_h(self.extent.cell)
                     .px(style.inset)
                     .when_some(group, |this, handle| this.track_focus(&handle))
                     .when_some(scope, |this, scope| this.key_context(scope))
@@ -3017,9 +3068,7 @@ impl Frame {
             .group(ROW_GROUP)
             .relative()
             .w_full()
-            .h(self
-                .size
-                .row_height(self.has_selection_column(), style.stroke))
+            .h(self.extent.row)
             .items_center()
             .border_b(stroke)
             .border_color(palette.line)
@@ -3137,7 +3186,14 @@ impl RenderOnce for DataGrid {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size =
             crate::size::resolve_size(self.size, DataGridSize::default(), grid_size_from_tier, cx);
-        let style = Resolved::new(size, self.has_selection_column(), window, cx);
+        let style = Resolved::new(cx.fluent(), size, window);
+        let extent = Extent::new(
+            size,
+            self.row_height,
+            self.has_selection_column(),
+            window,
+            cx,
+        );
         let navigable = self.focus_mode != DataGridFocusMode::None;
         let (tab_index, tab_stop) = (self.tab_index, self.tab_stop);
         let (focus, kept, widths, resizing) = {
@@ -3197,6 +3253,7 @@ impl RenderOnce for DataGrid {
             cell: self.cell,
             row_id: self.row_id,
             size,
+            extent,
             selection_mode: self.selection_mode,
             selection_column: self.selection_column,
             selection_appearance: self.selection_appearance,

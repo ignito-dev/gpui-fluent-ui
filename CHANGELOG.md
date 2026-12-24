@@ -18,6 +18,10 @@
   `FluentSize::Small`, the header of an extra-small `DataGrid` or `Table` is 24px
   tall instead of 32px. It stays 32px with a grid's selection column, or with a
   checkbox in a table's header, and in every other application.
+- `DataGrid::with_row_height` sets how tall each row is, the line under it
+  included. The page keys and `DataGridState::scroll_to_row` go by it.
+- **Behaviour change:** a row of a `DataGrid` is always tall enough for one line
+  of its text. At a large text scale an extra-small or small grid cut it off.
 
 ## 0.3.0-alpha (2026-12-24)
 
