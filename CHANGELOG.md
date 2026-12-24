@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2-alpha (2026-12-24)
 
 - `AccessKeySurface` says that a floating window you draw yourself is a surface
   over the page. Its access keys then come before the application's shortcuts
