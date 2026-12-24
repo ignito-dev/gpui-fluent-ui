@@ -83,6 +83,9 @@ pub mod part {
 const SELECTION_WIDTH: Pixels = px(44.);
 /// The least height of a header cell: `TableHeaderCell`'s button.
 const HEADER_HEIGHT: Pixels = px(32.);
+/// The least height of an extra-small table's header cell in a compact
+/// application, where Fluent's 32px would stand over rows of 24px.
+const HEADER_HEIGHT_COMPACT: Pixels = px(24.);
 /// The edge of the sort glyph: `TableHeaderCell`'s `fontSize: 12`.
 const SORT_GLYPH: Pixels = px(12.);
 
@@ -114,6 +117,16 @@ impl TableSize {
             Self::ExtraSmall => px(24.),
             Self::Small => px(34.),
             Self::Medium => px(44.),
+        }
+    }
+
+    /// The least height of a header cell. A checkbox in the header is 32px and
+    /// holds its row to that.
+    fn header_height(self, cx: &App) -> Pixels {
+        if self == Self::ExtraSmall && crate::size::control_size(cx) == FluentSize::Small {
+            HEADER_HEIGHT_COMPACT
+        } else {
+            HEADER_HEIGHT
         }
     }
 
@@ -867,7 +880,9 @@ impl Table {
         self
     }
 
-    /// The extra-small rows.
+    /// The extra-small rows, which no [`FluentSize`] tier reaches. In an
+    /// application whose control size is [`FluentSize::Small`] the header is
+    /// 24px, or 32px with a checkbox in it, instead of 32px.
     pub fn xsmall(self) -> Self {
         self.with_table_size(TableSize::ExtraSmall)
     }
@@ -979,6 +994,8 @@ struct Resolved {
     header_pressed: Tone,
     line: Hsla,
     stroke: Pixels,
+    /// The least height of a header cell.
+    header_height: Pixels,
     /// The inline padding of a cell.
     inset: Pixels,
     /// The gap between a header's title and its sort glyph.
@@ -992,7 +1009,8 @@ struct Resolved {
 }
 
 impl Resolved {
-    fn new(theme: &FluentTheme, size: TableSize, window: &Window) -> Self {
+    fn new(size: TableSize, window: &Window, cx: &App) -> Self {
+        let theme = cx.fluent();
         let c = &theme.colors;
         let body = &theme.typography.body_1;
         // The smallest tier sets the size of its text and leaves the line
@@ -1018,6 +1036,7 @@ impl Resolved {
             } else {
                 px(0.)
             },
+            header_height: size.header_height(cx),
             inset: theme.spacing.horizontal.s,
             sort_gap: theme.spacing.horizontal.xs,
             sort_lift: theme.spacing.vertical.xxs,
@@ -1274,7 +1293,7 @@ impl Table {
             .flex_row_dir(cx)
             .flex_1()
             .min_w_0()
-            .min_h(HEADER_HEIGHT)
+            .min_h(style.header_height)
             .gap(style.sort_gap)
             .child(
                 div()
@@ -1521,7 +1540,7 @@ impl RenderOnce for Table {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size =
             crate::size::resolve_size(self.size, TableSize::default(), table_size_from_tier, cx);
-        let style = Resolved::new(cx.fluent(), size, window);
+        let style = Resolved::new(size, window, cx);
         let ids = window.use_keyed_state((self.id.clone(), "fluent-table-ids"), cx, |_, _| {
             TableIds::default()
         });

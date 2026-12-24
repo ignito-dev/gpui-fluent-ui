@@ -214,7 +214,7 @@ and `DataGridSortDirection::reversed()` gives the other direction.
 | Selection column | `selection_column(bool)` | On by default in Single and Multiselect. Without the column, rows still show selection by their fill and announce it to assistive technology. None and Extended always omit the column |
 | Selected row fill | `with_selection_appearance(DataGridSelectionAppearance)` | `Brand` (default): the brand's tint. `Neutral`: a neutral tint. `None`: the check box or radio alone says the row is selected. Without a selection column, `None` uses the neutral selected fill and foreground |
 | Subtle selection | `subtle_selection(bool)` | A row's check box or radio shows only while the row is selected, under the pointer, or the one the keyboard is on |
-| Row height | `with_grid_size(DataGridSize)`, `small()`, `medium()`, `xsmall()` | `Medium` (default): 44px cells. `Small`: 34px. `ExtraSmall`, reached only through `xsmall()` or `with_grid_size`: 24px rows in 12px text with no lines between rows. A visible selection column raises these rows to 32px. `large()` is medium |
+| Row height | `with_grid_size(DataGridSize)`, `small()`, `medium()`, `xsmall()` | `Medium` (default): 44px cells. `Small`: 34px. `ExtraSmall`, reached only through `xsmall()` or `with_grid_size`: 24px rows in 12px text with no lines between rows. A visible selection column raises these rows to 32px. `large()` is medium. See [Compact applications](#compact-applications) for the header |
 | Keyboard movement | `with_focus_mode(DataGridFocusMode)` | `Cell` (default): the arrows move over cells. `Row`: over whole rows. `Composite`: over rows, and Right goes into the cells of the row. `None`: the grid is not a tab stop, and its selection controls and sortable headers are tab stops themselves |
 | Resizable columns | `resizable_columns(bool)` | Each column but the last has a handle at its end edge, and the last takes what is left. Columns with no width of their own start at 150px |
 | Row ids | `row_id(impl Fn(usize) -> ElementId + 'static)` | Names a row's element by its index. An id that follows the row's data keeps a row's pointer state with it when the rows are sorted. Without it a row is `(part::ROW, index)` |
@@ -250,6 +250,14 @@ It has:
 While focus stays on the grid, moving the active cell or revealing its
 row redraws the view that contains the grid. Dragging a column handle
 does the same. Other cached views can keep their contents.
+
+## Compact applications
+
+In an application whose control size is `FluentSize::Small`, a grid with no size
+of its own is `Small`: 34px cells under a 32px header. For the densest rows ask
+for them with `xsmall()`; no control size reaches them. In a compact application
+the header of an extra-small grid is as tall as its rows: 24px, or 32px with a
+visible selection column. In any other application it keeps Fluent's 32px.
 
 ## Extended selection
 

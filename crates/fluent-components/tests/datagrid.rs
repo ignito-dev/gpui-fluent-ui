@@ -18,7 +18,8 @@ use fluent_components::{
     Button, Checkbox, CheckboxState, ContextMenu, DataGrid, DataGridActive, DataGridCell,
     DataGridCellFocusMode, DataGridColumn, DataGridFocusMode, DataGridRowActivation,
     DataGridSelectionAppearance, DataGridSelectionMode, DataGridSize, DataGridSort,
-    DataGridSortDirection, DataGridState, MenuItem, MenuList, RowActivationSource, Sizable as _,
+    DataGridSortDirection, DataGridState, FluentSize, MenuItem, MenuList, RowActivationSource,
+    Sizable as _, change_control_size,
 };
 use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use gpui_kit::base::TestSupportExt as _;
@@ -846,6 +847,80 @@ fn extra_small_rows_without_selection_controls_are_24px(cx: &mut TestAppContext)
             assert_eq!(window.find(row(0)).bounds().size.height, px(24.));
             assert_eq!(window.find(part::HEADER).bounds().size.height, px(32.));
             assert_eq!(window.find("grid").bounds().size.height, px(104.));
+        });
+    }
+}
+
+// Only an extra-small grid of a compact application has a shorter header, and
+// a selection column's controls keep it as tall as the rows.
+#[gpui_kit::test]
+fn a_compact_applications_extra_small_header_is_as_tall_as_its_rows(cx: &mut TestAppContext) {
+    for (tier, size, mode, header, body_row) in [
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "none",
+            24.,
+            24.,
+        ),
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "extended",
+            24.,
+            24.,
+        ),
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "single",
+            32.,
+            32.,
+        ),
+        (
+            FluentSize::Small,
+            DataGridSize::ExtraSmall,
+            "many",
+            32.,
+            32.,
+        ),
+        (FluentSize::Small, DataGridSize::Small, "none", 33., 35.),
+        (FluentSize::Small, DataGridSize::Medium, "none", 33., 45.),
+        (
+            FluentSize::Medium,
+            DataGridSize::ExtraSmall,
+            "none",
+            32.,
+            24.,
+        ),
+        (
+            FluentSize::Large,
+            DataGridSize::ExtraSmall,
+            "none",
+            32.,
+            24.,
+        ),
+    ] {
+        cx.update(|cx| change_control_size(tier, cx));
+        let mounted = mount_grid(
+            cx,
+            Config {
+                size,
+                mode: match mode {
+                    "none" => DataGridSelectionMode::None,
+                    "extended" => DataGridSelectionMode::Extended,
+                    "single" => DataGridSelectionMode::Single,
+                    _ => DataGridSelectionMode::Multiselect,
+                },
+                ..Config::default()
+            },
+        );
+        on(cx, mounted.window, |window, _| {
+            let shown = window.find(part::HEADER).bounds();
+            assert_eq!(shown.size.height, px(header), "{tier:?} {size:?} {mode}");
+            let first = window.find(row(0)).bounds();
+            assert_eq!(first.size.height, px(body_row), "{tier:?} {size:?} {mode}");
+            assert_eq!(first.top(), shown.bottom());
         });
     }
 }

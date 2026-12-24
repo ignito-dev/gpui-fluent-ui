@@ -14,6 +14,10 @@
   `ContextMenu` and `Menu::at`, which open upwards from their place, and for the
   menus of a `MenuBar` and a `SplitButton`. A `StatusBar`'s menu, which opens
   above, turns downwards. A menu that has room is where it was.
+- **Behaviour change:** in an application whose control size is
+  `FluentSize::Small`, the header of an extra-small `DataGrid` or `Table` is 24px
+  tall instead of 32px. It stays 32px with a grid's selection column, or with a
+  checkbox in a table's header, and in every other application.
 
 ## 0.3.0-alpha (2026-12-24)
 
