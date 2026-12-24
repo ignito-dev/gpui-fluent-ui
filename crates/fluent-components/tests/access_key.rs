@@ -5324,7 +5324,9 @@ fn of_two_surfaces_the_one_with_focus_or_the_modal_one_comes_first(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_surface_of_the_applications_own_works_in_a_dialog(cx: &mut TestAppContext) {
-    for reach in REACHES {
+    // One that is deferred is painted once the dialog's layer is done.
+    let cases = REACHES.map(|reach| [(reach, false), (reach, true)]);
+    for (reach, is_deferred) in cases.into_iter().flatten() {
         let focus = cx.update(|cx| cx.focus_handle());
         let dialog = DialogHandle::new(true);
         let (window, log) = mount_app(cx, move |log, _, _| {
@@ -5333,6 +5335,11 @@ fn a_surface_of_the_applications_own_works_in_a_dialog(cx: &mut TestAppContext) 
                 .child(button(log, "inner", "Save", 's'))
                 .child(button(log, "inner-only", "Keep", 'k'));
             let inner = AccessKeySurface::new(&focus, inner).with_reach(reach);
+            let inner = if is_deferred {
+                deferred(inner).with_priority(5000).into_any_element()
+            } else {
+                inner.into_any_element()
+            };
             vec![
                 button(log, "page", "Zoom", 'z').into_any_element(),
                 Dialog::new("dialog", &dialog)
@@ -5371,17 +5378,192 @@ fn a_surface_of_the_applications_own_works_in_a_dialog(cx: &mut TestAppContext) 
                     key(window, typed, cx);
                     taken(&log).join("+")
                 });
-                assert_eq!(pressed, expected, "{reach:?} from {from}");
+                assert_eq!(
+                    pressed, expected,
+                    "{reach:?}, deferred: {is_deferred}, from {from}"
+                );
             });
         }
         on(cx, window, |window, cx| {
             hold_alt(window, true, cx);
             let count = if reach == AccessKeyReach::Modal { 2 } else { 4 };
-            assert_eq!(underlines(window), count, "{reach:?}");
+            assert_eq!(
+                underlines(window),
+                count,
+                "{reach:?}, deferred: {is_deferred}"
+            );
             hold_alt(window, false, cx);
         });
         cx.update(|cx| cx.clear_key_bindings());
     }
+}
+
+#[gpui_kit::test]
+fn a_disabled_control_in_a_deferred_surface_in_a_dialog_keeps_its_letter(cx: &mut TestAppContext) {
+    let focus = cx.update(|cx| cx.focus_handle());
+    let dialog = DialogHandle::new(true);
+    let (window, log) = mount_app(cx, move |log, _, _| {
+        let inner = floating(
+            &focus,
+            AccessKeyReach::WhileFocused,
+            0.,
+            [button(log, "off", "Найти", 'н')
+                .disabled(true)
+                .into_any_element()],
+        );
+        let children = vec![button(log, "yes", "Yes", 'y').into_any_element(), inner];
+        vec![Over::Modal.with(&dialog, children)]
+    });
+    on(cx, window, |window, cx| {
+        window.click("yes", cx);
+        taken(&log);
+        type_key(window, "y", "н", ALT, cx);
+        assert_eq!(taken(&log), [""; 0]);
+        let_go(window, "y", cx);
+        key(window, "alt-y", cx);
+        assert_eq!(taken(&log), ["yes"]);
+    });
+}
+
+#[gpui_kit::test]
+fn a_surface_changes_nothing_but_the_letters_of_what_it_is_around(cx: &mut TestAppContext) {
+    let mut found = Vec::new();
+    for is_wrapped in [false, true] {
+        let focus = cx.update(|cx| cx.focus_handle());
+        let (window, _) = mount_page(cx, move |log, _, _| {
+            // A flex item, whose place is up to the row around it.
+            let surface = div()
+                .id("surface")
+                .test_support()
+                .role(Role::Group)
+                .track_focus(&focus)
+                .flex_1()
+                .mt(px(7.))
+                .child(button(log, "one", "One", 'o'))
+                .child(Button::new("two").label("Two"));
+            let surface = if is_wrapped {
+                AccessKeySurface::new(&focus, surface).into_any_element()
+            } else {
+                surface.into_any_element()
+            };
+            let row = div().flex().w(px(300.)).h(px(100.)).child(surface);
+            vec![row.child(div().w(px(40.))).into_any_element()]
+        });
+        common::enable_a11y(cx, window);
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            let bounds = ["surface", "one", "two"].map(|id| bounds_of(window, id));
+            let mut stops = Vec::new();
+            for _ in 0..3 {
+                key(window, "tab", cx);
+                stops.push(["one", "two"].map(|id| is_focused(window, id)));
+            }
+            let tree = window.debug_a11y_tree_json().unwrap();
+            let mut tree: Value = serde_json::from_str(&tree).unwrap();
+            // The window's own number is in the ids, and the time in the frame.
+            tree["frame"].take();
+            for node in tree["nodes"].as_object_mut().unwrap().values_mut() {
+                node["accesskit_id"].take();
+            }
+            found.push((bounds, stops, tree));
+        });
+    }
+    assert_eq!(found[0], found[1]);
+}
+
+/// A menu bar in a surface has the window's keys, as one in a non-modal dialog
+/// does.
+#[gpui_kit::test]
+fn a_menu_bar_in_a_surface_answers_unless_something_hides_it(cx: &mut TestAppContext) {
+    let kinds = Kind::all().filter(|kind| {
+        // The drawer covers the page, and with it the click below.
+        !matches!(kind, Kind::Fluent(Over::ModalDrawer | Over::AlertDrawer))
+    });
+    for kind in kinds {
+        let focus = cx.update(|cx| cx.focus_handle());
+        let dialog = DialogHandle::new(true);
+        let (window, _) = mount_app(cx, move |log, _, _| {
+            let children = vec![
+                bar().into_any_element(),
+                button(log, "in", "In", 'i').into_any_element(),
+            ];
+            vec![match kind {
+                Kind::Fluent(over) => over.with(&dialog, children),
+                Kind::Own(reach) => floating(&focus, reach, 200., children),
+            }]
+        });
+        // One that traps focus has only its controls' letters.
+        let is_open = !matches!(
+            kind,
+            Kind::Fluent(Over::TrappingPopover | Over::TrappingTeaching)
+                | Kind::Own(AccessKeyReach::Trapping)
+        );
+        on(cx, window, |window, cx| {
+            window.click("in", cx);
+            settle(window, cx);
+            key(window, "alt-f", cx);
+            assert_eq!(is_file_open(window), is_open, "{kind:?}");
+        });
+        if matches!(kind, Kind::Own(_)) {
+            on(cx, window, |window, cx| {
+                key(window, "escape", cx);
+                key(window, "escape", cx);
+                window.click("document", cx);
+                settle(window, cx);
+                key(window, "alt-f", cx);
+                assert!(is_file_open(window), "{kind:?} from the page");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_that_answers_from_anywhere_comes_before_the_menu_bar(cx: &mut TestAppContext) {
+    for reach in REACHES {
+        let focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, move |log, _, _| {
+            let children = [button(log, "forward", "Forward", 'f').into_any_element()];
+            vec![
+                bar().into_any_element(),
+                floating(&focus, reach, 200., children),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            key(window, "alt-f", cx);
+            let answers = matches!(reach, AccessKeyReach::Anywhere | AccessKeyReach::Modal);
+            let pressed: &[&str] = if answers { &["forward"] } else { &[] };
+            assert_eq!(taken(&log), pressed, "{reach:?}");
+            assert_eq!(is_file_open(window), !answers, "{reach:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_popover_beside_a_modal_drawer_has_its_keys_while_it_has_focus(cx: &mut TestAppContext) {
+    let (window, log) = mount_app(cx, |log, _, _| {
+        let half =
+            gpui_kit::Bounds::new(point(px(320.), px(0.)), gpui_kit::size(px(320.), px(480.)));
+        vec![
+            Popover::new("popover")
+                .trigger(Button::new("details").label("Details"))
+                .child(button(log, "in-popover", "Save", 's'))
+                .into_any_element(),
+            Drawer::new("drawer")
+                .open(true)
+                .within(half)
+                .child(button(log, "in-drawer", "Send", 's'))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        key(window, "alt-s", cx);
+        assert_eq!(taken(&log), ["in-drawer"]);
+        window.click("details", cx);
+        settle(window, cx);
+        key(window, "alt-s", cx);
+        assert_eq!(taken(&log), ["in-popover"]);
+    });
 }
 
 #[gpui_kit::test]
@@ -5654,6 +5836,113 @@ fn alt_pressed_and_let_go_between_two_frames_counts(cx: &mut TestAppContext) {
             assert_eq!(underlines(window), IN_SURFACE, "{kind:?}");
         });
     }
+}
+
+#[gpui_kit::test]
+fn alt_that_was_not_pressed_alone_does_not_stay_underlined(cx: &mut TestAppContext) {
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    let both = Modifiers {
+        alt: true,
+        ..control
+    };
+    for kind in Kind::all() {
+        let what = format!("{kind:?}");
+        let (window, _) = mount_opening(cx, kind, false);
+        on(cx, window, |window, cx| {
+            window.click("open", cx);
+            draw_opening(window, 0, &what, cx);
+            window.click("send", cx);
+            // AltGr on Windows, which lets go of its Ctrl first, with and
+            // without a frame in between.
+            for is_drawn in [false, true] {
+                for modifiers in [control, both, ALT, Modifiers::default()] {
+                    window.change_modifiers(modifiers, cx);
+                    if is_drawn {
+                        settle(window, cx);
+                    }
+                }
+                settle(window, cx);
+                assert_eq!(underlines(window), 0, "{what}, AltGr, drawn: {is_drawn}");
+            }
+        });
+        // Alt was pressed in another window and is held on the way here.
+        let other = mount(cx, SMALL_WINDOW, |_, _| Vec::new());
+        activate(cx, other);
+        on(cx, window, |window, cx| {
+            window.change_modifiers(ALT, cx);
+        });
+        activate(cx, window);
+        on(cx, window, |window, cx| {
+            let moved = gpui_kit::MouseMoveEvent {
+                position: point(px(1.), px(1.)),
+                modifiers: ALT,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+            settle(window, cx);
+            hold_alt(window, false, cx);
+            assert_eq!(underlines(window), 0, "{what}, from another window");
+            // Pressed here it counts.
+            tap_alt(window, cx);
+            assert_eq!(underlines(window), IN_SURFACE, "{what}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn alt_with_nothing_focused_underlines_nothing(cx: &mut TestAppContext) {
+    let (window, _) = mount_opening(cx, Kind::Own(AccessKeyReach::WhileFocused), false);
+    on(cx, window, |window, cx| {
+        window.click("open", cx);
+        settle(window, cx);
+        window.click("send", cx);
+        window.blur(cx);
+        settle(window, cx);
+    });
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        settle(window, cx);
+        assert!(window.focused(cx).is_none());
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 0);
+        // Given focus while it is held, as the letters of the page they show.
+        window.click("send", cx);
+        settle(window, cx);
+        hold_alt(window, false, cx);
+        tap_alt(window, cx);
+        assert_eq!(underlines(window), IN_SURFACE);
+    });
+}
+
+#[gpui_kit::test]
+fn a_surface_in_one_window_leaves_the_underlines_of_another(cx: &mut TestAppContext) {
+    let kind = Kind::Own(AccessKeyReach::Modal);
+    let (first, _) = mount_opening(cx, kind, false);
+    let (second, _) = mount_opening(cx, kind, false);
+    on(cx, first, |window, cx| {
+        tab_to(window, "open", cx);
+        key(window, "enter", cx);
+        assert_eq!(underlines(window), IN_SURFACE);
+    });
+    on(cx, second, |window, cx| {
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+        window.click("open", cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+        tap_alt(window, cx);
+        assert_eq!(underlines(window), IN_SURFACE);
+        window.click("leave", cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+    });
+    on(cx, first, |window, cx| {
+        settle(window, cx);
+        assert_eq!(underlines(window), IN_SURFACE);
+    });
 }
 
 #[gpui_kit::test]
