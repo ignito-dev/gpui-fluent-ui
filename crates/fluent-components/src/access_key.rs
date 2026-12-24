@@ -1023,7 +1023,13 @@ impl AccessKeys {
                 self.go_to(&event.keystroke.key, letter, &matching, window, cx);
                 return true;
             }
-            let has_it = !is_closed && layers.iter().any(|layer| !layer.targets.is_empty());
+            let has_it = !is_closed
+                && layers.iter().any(|layer| {
+                    layer
+                        .targets
+                        .iter()
+                        .any(|target| target.in_view || !target.way(window, cx).is_empty())
+                });
             if has_it || self.is_claimed(letter, window, cx) {
                 return false;
             }

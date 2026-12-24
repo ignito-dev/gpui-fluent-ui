@@ -4579,3 +4579,26 @@ fn a_click_clears_a_missed_release_so_typing_and_keys_work(cx: &mut TestAppConte
         assert_eq!(taken(&log), ["save"]);
     });
 }
+
+#[gpui_kit::test]
+fn an_unreachable_control_behind_an_open_surface_does_not_block_its_key(cx: &mut TestAppContext) {
+    let (window, log) = mount_app(cx, |log, _, _| {
+        let hidden = div()
+            .h_0()
+            .overflow_hidden()
+            .child(button(log, "hidden", "Найти", 'н'))
+            .into_any_element();
+        let children = vec![button(log, "yes", "Yes", 'y').into_any_element()];
+        vec![
+            hidden,
+            Over::NonModal.with(&DialogHandle::new(true), children),
+        ]
+    });
+    bind(cx, "alt-y", Some("App"));
+    on(cx, window, |window, cx| {
+        window.click("yes", cx);
+        taken(&log);
+        type_key(window, "y", "н", ALT, cx);
+    });
+    assert_eq!(taken(&log), ["yes"]);
+}
