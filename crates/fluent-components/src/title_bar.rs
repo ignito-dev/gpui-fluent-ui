@@ -1475,4 +1475,288 @@ mod tests {
             }
         }
     }
+
+    #[cfg(feature = "drawer")]
+    #[gpui_kit::test]
+    fn a_cut_or_scrolled_title_bar_keeps_its_clip_across_hover_cache_and_idle(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::ScrollHandle;
+
+        const WIDTH: Pixels = px(960.);
+        let close_x = WIDTH - CONTROL_WIDTH / 2.;
+        let own_controls = !cfg!(any(target_os = "windows", target_os = "macos"));
+
+        cx.update(crate::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+
+        // 1. Single top-level modal (round 1): half-cut bar answers on visible
+        //    upper half (click + hover) and not on hidden lower half; idle does
+        //    not schedule extra renders.
+        struct SingleHalf {
+            dialog: crate::DialogHandle,
+            closes: Rc<Cell<usize>>,
+            renders: Rc<Cell<usize>>,
+        }
+        impl Render for SingleHalf {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.renders.set(self.renders.get() + 1);
+                let closes = self.closes.clone();
+                div()
+                    .size_full()
+                    .child(
+                        div().h(TITLE_BAR_HEIGHT / 2.).overflow_hidden().child(
+                            crate::TitleBar::new()
+                                .w_full()
+                                .title("Title")
+                                .on_close_window(move |_, _, _| closes.set(closes.get() + 1)),
+                        ),
+                    )
+                    .child(crate::Dialog::new("single", &self.dialog).title("Modal"))
+            }
+        }
+        let dialog = crate::DialogHandle::new(true);
+        let closes = Rc::new(Cell::new(0));
+        let renders = Rc::new(Cell::new(0));
+        let h = cx.open_window(size(WIDTH, px(640.)), {
+            let (dialog, closes, renders) = (dialog.clone(), closes.clone(), renders.clone());
+            move |window, cx| {
+                let view = cx.new(|_| SingleHalf {
+                    dialog,
+                    closes,
+                    renders,
+                });
+                gpui_kit::base::Root::new(view, window, cx)
+            }
+        });
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update_window(h.into(), |_, w, cx| w.render_frame(cx))
+                .unwrap();
+        }
+        cx.run_until_parked();
+        let settled_renders = renders.get();
+        cx.run_until_parked();
+        assert_eq!(
+            renders.get(),
+            settled_renders,
+            "idle clipped bar must not keep scheduling renders"
+        );
+
+        let visible_close = point(close_x, TITLE_BAR_HEIGHT / 4.);
+        let hidden_close = point(close_x, TITLE_BAR_HEIGHT * 0.75);
+        cx.update_window(h.into(), |_, w, cx| {
+            let colors = ControlColors::new(cx);
+            // Move over hidden lower half: not chrome, Close stays unhovered.
+            GLYPHS.with_borrow_mut(|g| g.clear());
+            w.pointer_move(hidden_close, None, cx);
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert!(!crate::chrome::is_window_chrome(hidden_close, w));
+            assert_eq!(
+                GLYPHS.with_borrow(|g| g.get("window-control-end-2").copied()),
+                Some(colors.foreground),
+                "hidden half of Close must not hover"
+            );
+            // Move over visible upper half: is chrome, Close hovers and clicks.
+            w.pointer_move(visible_close, None, cx);
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert!(crate::chrome::is_window_chrome(visible_close, w));
+            assert_eq!(
+                GLYPHS.with_borrow(|g| g.get("window-control-end-2").copied()),
+                Some(colors.on_close),
+                "visible half of Close must hover"
+            );
+            w.pointer_down(visible_close, MouseButton::Left, cx);
+            w.pointer_up(visible_close, MouseButton::Left, cx);
+            assert_eq!(closes.get(), usize::from(own_controls));
+            assert!(dialog.is_open(), "visible Close keeps modal open");
+
+            // Clicking hidden lower half dismisses the modal scrim instead.
+            w.pointer_move(hidden_close, None, cx);
+            w.pointer_down(hidden_close, MouseButton::Left, cx);
+            w.pointer_up(hidden_close, MouseButton::Left, cx);
+            assert_eq!(closes.get(), usize::from(own_controls));
+            assert!(!dialog.is_open(), "hidden half must reach scrim");
+        })
+        .unwrap();
+
+        // 2. Scrolled bar: scrolled up halfway in a scroll container at y=20..84.
+        struct ScrolledBar {
+            scroll: ScrollHandle,
+            dialog: crate::DialogHandle,
+            closes: Rc<Cell<usize>>,
+        }
+        impl Render for ScrolledBar {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let closes = self.closes.clone();
+                div()
+                    .size_full()
+                    .pt(px(20.))
+                    .child(
+                        div()
+                            .id("bar-scroll")
+                            .h(px(64.))
+                            .w_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        crate::TitleBar::new()
+                                            .w_full()
+                                            .title("Scrolled")
+                                            .on_close_window(move |_, _, _| {
+                                                closes.set(closes.get() + 1)
+                                            }),
+                                    )
+                                    .child(div().h(px(300.))),
+                            ),
+                    )
+                    .child(crate::Dialog::new("dlg", &self.dialog).title("Modal"))
+            }
+        }
+        let scroll = ScrollHandle::new();
+        let dialog = crate::DialogHandle::new(true);
+        let closes = Rc::new(Cell::new(0));
+        let h = cx.open_window(size(WIDTH, px(640.)), {
+            let (scroll, dialog, closes) = (scroll.clone(), dialog.clone(), closes.clone());
+            move |window, cx| {
+                let view = cx.new(|_| ScrolledBar {
+                    scroll,
+                    dialog,
+                    closes,
+                });
+                gpui_kit::base::Root::new(view, window, cx)
+            }
+        });
+        cx.update_window(h.into(), |_, w, cx| {
+            w.render_frame(cx);
+            scroll.set_offset(point(px(0.), -(TITLE_BAR_HEIGHT / 2.)));
+            w.refresh();
+            w.render_frame(cx);
+            w.render_frame(cx);
+            // Bar originally at y=20..52, scrolled up 16px -> y=4..36, clipped to y=20..84.
+            let hidden_top = point(close_x, px(12.));
+            let visible_bot = point(close_x, px(28.));
+            w.pointer_move(hidden_top, None, cx);
+            assert!(
+                !crate::chrome::is_window_chrome(hidden_top, w),
+                "scrolled-off top half must not be chrome"
+            );
+            w.pointer_move(visible_bot, None, cx);
+            assert!(
+                crate::chrome::is_window_chrome(visible_bot, w),
+                "visible bottom half of scrolled bar must be chrome"
+            );
+            w.pointer_down(visible_bot, MouseButton::Left, cx);
+            w.pointer_up(visible_bot, MouseButton::Left, cx);
+            assert_eq!(closes.get(), usize::from(own_controls));
+            assert!(dialog.is_open());
+        })
+        .unwrap();
+
+        // 3. Cached bar view inside a parent whose strip height changes without
+        //    notifying the child view.
+        struct CachedBar {
+            renders: Rc<Cell<usize>>,
+        }
+        impl Render for CachedBar {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.renders.set(self.renders.get() + 1);
+                crate::TitleBar::new().w_full().title("Cached")
+            }
+        }
+        struct CachedHost {
+            strip: Rc<Cell<Pixels>>,
+            bar: gpui_kit::Entity<CachedBar>,
+            dialog: crate::DialogHandle,
+        }
+        impl Render for CachedHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(
+                        div().h(self.strip.get()).overflow_hidden().child(
+                            self.bar
+                                .clone()
+                                .cached(StyleRefinement::default().w_full().h(TITLE_BAR_HEIGHT)),
+                        ),
+                    )
+                    .child(crate::Dialog::new("dlg", &self.dialog).title("Modal"))
+            }
+        }
+        let strip = Rc::new(Cell::new(TITLE_BAR_HEIGHT / 2.));
+        let bar_renders = Rc::new(Cell::new(0));
+        let dialog = crate::DialogHandle::new(true);
+        let host_entity: Rc<RefCell<Option<gpui_kit::Entity<CachedHost>>>> = Rc::default();
+        let h = cx.open_window(size(WIDTH, px(640.)), {
+            let (strip, bar_renders, dialog, host_entity) = (
+                strip.clone(),
+                bar_renders.clone(),
+                dialog.clone(),
+                host_entity.clone(),
+            );
+            move |window, cx| {
+                let bar = cx.new(|_| CachedBar {
+                    renders: bar_renders,
+                });
+                let host = cx.new(|_| CachedHost { strip, bar, dialog });
+                *host_entity.borrow_mut() = Some(host.clone());
+                gpui_kit::base::Root::new(host, window, cx)
+            }
+        });
+        let host = host_entity.borrow().clone().unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let before_reuse = bar_renders.get();
+        // Same strip height, notify only host: cached bar view is reused
+        // without calling `window.refresh()`, and its lifted chrome clip holds.
+        cx.update(|cx| host.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+        assert_eq!(
+            bar_renders.get(),
+            before_reuse,
+            "bar view should be reused from cache when clip is unchanged"
+        );
+        cx.update_window(h.into(), |_, w, _| {
+            assert!(crate::chrome::is_window_chrome(
+                point(close_x, TITLE_BAR_HEIGHT / 4.),
+                w
+            ));
+            assert!(!crate::chrome::is_window_chrome(
+                point(close_x, TITLE_BAR_HEIGHT * 0.75),
+                w
+            ));
+        })
+        .unwrap();
+        // Collapse strip to 0 without notifying bar: content mask change
+        // invalidates the cached bar and drops all chrome.
+        strip.set(px(0.));
+        cx.update(|cx| host.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+        assert!(
+            bar_renders.get() > before_reuse,
+            "mask change must invalidate cached bar"
+        );
+        cx.update_window(h.into(), |_, w, _| {
+            assert!(!crate::chrome::is_window_chrome(
+                point(close_x, TITLE_BAR_HEIGHT / 4.),
+                w
+            ));
+            assert!(!crate::chrome::is_window_chrome(
+                point(WIDTH / 2., TITLE_BAR_HEIGHT / 4.),
+                w
+            ));
+        })
+        .unwrap();
+    }
 }

@@ -13038,3 +13038,106 @@ fn a_tight_compact_dialog_leaves_room_for_a_focused_control(cx: &mut TestAppCont
         assert!(bounds_of(window, part::ACTIONS).bottom() <= window.viewport_size().height);
     });
 }
+
+#[gpui_kit::test]
+fn custom_title_live_density_change_and_first_and_last_focus_rings(cx: &mut TestAppContext) {
+    // 1. Custom title element (no .title), no close button: ordinary vs compact,
+    //    switching global control size while the dialog is already open.
+    let dialog = DialogHandle::new(true);
+    let window = mount(cx, VIEWPORT, {
+        let dialog = dialog.clone();
+        move |_, _| {
+            vec![
+                Dialog::new("custom", &dialog)
+                    .accessibility_label("Custom")
+                    .child(
+                        div()
+                            .id("own-title")
+                            .test_support()
+                            .h(px(28.))
+                            .child("Own title"),
+                    )
+                    .child(Button::new("inside").label("Inside"))
+                    .action(Button::new("ok").label("OK"))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        let theme = cx.fluent();
+        let surface = bounds_of(window, part::SURFACE);
+        let body = bounds_of(window, part::BODY);
+        assert_eq!(
+            body.top() - surface.top(),
+            theme.stroke.thin + theme.spacing.vertical.xxl
+        );
+        assert_eq!(
+            bounds_of(window, "inside").top() - bounds_of(window, "own-title").bottom(),
+            theme.spacing.vertical.m
+        );
+    });
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let theme = cx.fluent();
+        let surface = bounds_of(window, part::SURFACE);
+        let body = bounds_of(window, part::BODY);
+        assert_eq!(
+            body.top() - surface.top(),
+            theme.stroke.thin + theme.spacing.vertical.l
+        );
+        assert_eq!(
+            bounds_of(window, "inside").top() - bounds_of(window, "own-title").bottom(),
+            theme.spacing.vertical.s
+        );
+    });
+
+    // 2. Focus rings of both the first and last control inside a compact dialog
+    //    stay uncut, and switching explicit density while open updates layout.
+    let density = Rc::new(Cell::new(None::<FluentSize>));
+    let dialog2 = DialogHandle::new(true);
+    let window2 = mount(cx, size(px(360.), px(260.)), {
+        let density = density.clone();
+        move |_, _| {
+            let dlg = Dialog::new("live", &dialog2)
+                .title("Live density")
+                .closable(true)
+                .child(Button::new("first").label("First").w_full())
+                .child(Button::new("last").label("Last").w_full())
+                .action(Button::new("done").label("Done"));
+            vec![
+                match density.get() {
+                    Some(d) => dlg.with_density(d),
+                    None => dlg,
+                }
+                .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window2, |window, cx| {
+        window.render_frame(cx);
+        let content = bounds_of(window, part::CONTENT);
+        let thick = cx.fluent().stroke.thick;
+        for id in ["first", "last"] {
+            let ring = bounds_of(window, id).dilate(thick);
+            assert!(
+                ring.top() >= content.top()
+                    && ring.bottom() <= content.bottom()
+                    && ring.left() >= content.left()
+                    && ring.right() <= content.right(),
+                "{id} ring {ring:?} cut by {content:?}"
+            );
+        }
+
+        // Switch to explicit Medium while still open.
+        density.set(Some(FluentSize::Medium));
+        window.refresh();
+        window.render_frame(cx);
+        let theme = cx.fluent();
+        assert_eq!(
+            bounds_of(window, part::BODY).top() - bounds_of(window, part::SURFACE).top(),
+            theme.stroke.thin + theme.spacing.vertical.xxl
+        );
+        assert_eq!(bounds_of(window, part::CLOSE).size, size(px(32.), px(32.)));
+    });
+}
