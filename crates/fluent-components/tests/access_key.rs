@@ -724,6 +724,7 @@ fn a_keystroke_that_types_a_character_is_left_to_the_text_field(cx: &mut TestApp
             window.dispatch_event(PlatformInput::KeyDown(typed), cx);
             settle(window, cx);
             assert_eq!(taken(&log).len(), opened);
+            release(window, "alt-o", cx);
         }
     });
 }
@@ -3930,6 +3931,259 @@ fn a_letter_held_before_alt_does_not_press(cx: &mut TestAppContext) {
             assert_eq!(taken(&log), ["save"], "{says_held}");
         });
     }
+}
+
+// --- keys held where the platform does not say so -----------------------------------
+
+/// Presses `keys` as X11 has it, where the presses of a held key all look new.
+fn press_down(cx: &mut TestAppContext, window: AnyWindowHandle, keys: &str) {
+    on(cx, window, |window, cx| {
+        window.key_down(keys, false, cx);
+        settle(window, cx);
+    });
+    cx.run_until_parked();
+    on(cx, window, settle);
+}
+
+fn let_up(cx: &mut TestAppContext, window: AnyWindowHandle, keys: &str) {
+    on(cx, window, |window, cx| {
+        window.key_up(keys, cx);
+        settle(window, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn wait(cx: &mut TestAppContext, millis: u64) {
+    cx.executor().advance_clock(Duration::from_millis(millis));
+}
+
+/// Lets a key that is down repeat, first after `delay` milliseconds.
+fn repeat(cx: &mut TestAppContext, window: AnyWindowHandle, keys: &str, delay: u64) {
+    wait(cx, delay);
+    for _ in 0..5 {
+        press_down(cx, window, keys);
+        wait(cx, 30);
+    }
+}
+
+#[gpui_kit::test]
+fn a_held_key_that_looks_new_each_time_presses_once(cx: &mut TestAppContext) {
+    for takes_focus in [true, false] {
+        for starts_focused in [true, false] {
+            let case = format!("takes focus: {takes_focus}, starts focused: {starts_focused}");
+            let (window, log) = mount_page(cx, move |log, _, _| {
+                let play = button(log, "play", "Play", 'p').focus_on_press(takes_focus);
+                vec![play.into_any_element()]
+            });
+            if !starts_focused {
+                on(cx, window, |window, cx| {
+                    window.blur(cx);
+                    settle(window, cx);
+                });
+            }
+            press_down(cx, window, "alt-p");
+            repeat(cx, window, "alt-p", 660);
+            assert_eq!(taken(&log), ["play"], "{case}");
+            if !starts_focused && !takes_focus {
+                continue;
+            }
+            // Someone who holds keys long has a slow repeat, or none.
+            repeat(cx, window, "alt-p", 2000);
+            assert_eq!(taken(&log), [""; 0], "{case}");
+            // Let go of, it counts again at once, and so does the press after.
+            for _ in 0..2 {
+                let_up(cx, window, "alt-p");
+                press_down(cx, window, "alt-p");
+                assert_eq!(taken(&log), ["play"], "{case}");
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_held_key_that_opened_a_dialog_presses_nothing_in_it(cx: &mut TestAppContext) {
+    for starts_focused in [true, false] {
+        for by_binding in [true, false] {
+            let case = format!("starts focused: {starts_focused}, by a binding: {by_binding}");
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_page(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    let (open, heard) = (dialog.clone(), log.clone());
+                    let opens =
+                        Button::new("opens")
+                            .label("Go to")
+                            .on_click(move |_, window, cx| {
+                                heard.borrow_mut().push("opens".into());
+                                open.open(window, cx);
+                            });
+                    let opens = if by_binding {
+                        opens
+                    } else {
+                        opens.access_key('g')
+                    };
+                    vec![
+                        opens.into_any_element(),
+                        Dialog::new("dialog", &dialog)
+                            .title("Dialog")
+                            .action(button(log, "go", "Go", 'g'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            if by_binding {
+                let dialog = dialog.clone();
+                cx.update(|cx| {
+                    cx.bind_keys([KeyBinding::new("alt-g", Shortcut, None)]);
+                    cx.on_action(move |_: &Shortcut, cx| {
+                        let dialog = dialog.clone();
+                        cx.defer(move |cx| {
+                            window
+                                .update(cx, |_, window, cx| dialog.open(window, cx))
+                                .unwrap();
+                        });
+                    });
+                });
+            }
+            if !starts_focused {
+                on(cx, window, |window, cx| {
+                    window.blur(cx);
+                    settle(window, cx);
+                });
+            }
+            press_down(cx, window, "alt-g");
+            assert!(dialog.is_open(), "{case}");
+            cx.update(|cx| cx.clear_key_bindings());
+            repeat(cx, window, "alt-g", 660);
+            let opened: &[&str] = if by_binding { &[] } else { &["opens"] };
+            assert_eq!(taken(&log), opened, "{case}");
+            let_up(cx, window, "alt-g");
+            press_down(cx, window, "alt-g");
+            assert_eq!(taken(&log), ["go"], "{case}");
+        }
+    }
+}
+
+/// A page whose button is another one after each press, as in a wizard, and which
+/// takes the focus back when the button that had it is gone.
+struct Steps {
+    step: usize,
+    home: FocusHandle,
+    _lost: gpui_kit::Subscription,
+}
+
+#[gpui_kit::test]
+fn a_held_key_goes_one_step_when_its_control_is_replaced(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, window, cx| {
+        let heard = log.clone();
+        let steps = window.use_keyed_state("steps", cx, |window, cx| Steps {
+            step: 0,
+            home: cx.focus_handle(),
+            _lost: cx.on_focus_lost(window, move |steps: &mut Steps, window, cx| {
+                heard.borrow_mut().push("lost".into());
+                steps.home.focus(window, cx);
+            }),
+        });
+        let (step, home) = (steps.read(cx).step, steps.read(cx).home.clone());
+        let log = log.clone();
+        let next = Button::new(("next", step))
+            .label("Next")
+            .access_key('n')
+            .on_click(move |_, _, cx| {
+                log.borrow_mut().push(format!("next {step}"));
+                steps.update(cx, |steps, cx| {
+                    steps.step += 1;
+                    cx.notify();
+                });
+            });
+        vec![div().track_focus(&home).child(next).into_any_element()]
+    });
+    // The next frame, which has another button, comes after the key is done with.
+    on(cx, window, |window, cx| {
+        let down = KeyDownEvent {
+            keystroke: Keystroke::parse("alt-n").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        window.dispatch_event(down.to_platform_input(), cx);
+    });
+    on(cx, window, settle);
+    repeat(cx, window, "alt-n", 660);
+    assert_eq!(taken(&log), ["next 0", "lost"]);
+    let_up(cx, window, "alt-n");
+    press_down(cx, window, "alt-n");
+    assert_eq!(taken(&log), ["next 1", "lost"]);
+}
+
+#[gpui_kit::test]
+fn the_release_of_another_key_does_not_end_a_held_one(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        vec![
+            button(log, "open", "Open", 'o').into_any_element(),
+            button(log, "play", "Play", 'p').into_any_element(),
+        ]
+    });
+    press_down(cx, window, "alt-o");
+    press_down(cx, window, "alt-p");
+    let_up(cx, window, "alt-o");
+    repeat(cx, window, "alt-p", 660);
+    assert_eq!(taken(&log), ["open", "play"]);
+    let_up(cx, window, "alt-p");
+    // The platform can name a key otherwise when it is released: here Shift was
+    // let go of first.
+    on(cx, window, |window, cx| {
+        let shift = Modifiers { shift: true, ..ALT };
+        for _ in 0..2 {
+            type_key(window, ":", "o", shift, cx);
+            assert_eq!(taken(&log), ["open"]);
+            let_go(window, ";", cx);
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn a_release_that_nothing_heard_does_not_stop_the_next_press(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let play = button(log, "play", "Play", 'p').focus_on_press(false);
+        vec![play.into_any_element()]
+    });
+    for blurs_first in [true, false] {
+        for millis in [100, 5000] {
+            let case = format!("blurs first: {blurs_first}, after {millis} ms");
+            let blur = |window: &mut Window, cx: &mut App| {
+                window.blur(cx);
+                settle(window, cx);
+            };
+            if blurs_first {
+                on(cx, window, blur);
+            }
+            press_down(cx, window, "alt-p");
+            assert_eq!(taken(&log), ["play"], "{case}");
+            on(cx, window, blur);
+            let_up(cx, window, "alt-p");
+            // Something gets focus, and Alt is pressed for itself.
+            on(cx, window, |window, cx| {
+                window.click("document", cx);
+                settle(window, cx);
+                assert!(is_focused(window, "document"));
+            });
+            on(cx, window, tap_alt);
+            wait(cx, millis);
+            press_down(cx, window, "alt-p");
+            assert_eq!(taken(&log), ["play"], "{case}");
+            let_up(cx, window, "alt-p");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_platform_that_says_what_is_held_is_believed(cx: &mut TestAppContext) {
+    let (window, log) = mount_page(cx, save_row);
+    set_os(cx, OperatingSystem::Windows);
+    // A release can get lost. This is a new press.
+    press_down(cx, window, "alt-s");
+    press_down(cx, window, "alt-s");
+    assert_eq!(taken(&log), ["save", "save"]);
 }
 
 #[gpui_kit::test]

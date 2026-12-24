@@ -114,6 +114,9 @@
   names. A label without `for_control` is unchanged.
 - Fix a held access key that closes a dialog and then works a control or a
   shortcut of the page behind it.
+- Fix a held access key on X11, which worked its control again and again, and
+  could press a button with the same letter in a dialog it had opened. It now
+  acts once until it is released, as on Windows and Wayland.
 
 ## 0.2.3-alpha (2026-12-23)
 

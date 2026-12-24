@@ -107,6 +107,11 @@ The key acts as a click does and takes focus with it. A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 
+The key acts once, however long it is held, and presses nothing in a dialog it
+opened until it is released and pressed again. Only while nothing in the window
+has focus can the library not hear the release. A second press within about a
+second may then not count.
+
 The key also works for a control that is scrolled out of view in a `Page`, a
 `Dialog`, a `Drawer` or a region with
 [`reveal_tab_focus`](../layout.md#keyboard). It first scrolls the control into

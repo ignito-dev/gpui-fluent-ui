@@ -403,10 +403,13 @@ struct Pressed {
     key: String,
     /// When it was pressed, or last repeated.
     at: Instant,
-    /// Whether it repeated since the first press.
+    /// Whether it was pressed again with no release heard in between.
     repeated: bool,
-    /// Whether Alt was held at the first press.
-    alt: bool,
+    /// Whether something has had focus since it was pressed, so that the window
+    /// would have heard its release.
+    heard: bool,
+    /// The key pressed before it, if that is still held.
+    over: Option<String>,
     /// Whether it was answered before the application's bindings. The window
     /// hears nothing more of it until it is released.
     early: bool,
@@ -430,9 +433,10 @@ pub(crate) trait Bar {
 }
 
 /// How long after one press of a key with nothing focused the next press of
-/// it is the same one, still held. GPUI tells a held key only to a focused
-/// element's ancestors. With no such event, two quick presses and a slow
-/// repeat cannot be distinguished. Never override a real key-down event.
+/// it is the same one, still held. GPUI tells a held key, and the release of
+/// one, only to a focused element's ancestors. With no such event, two quick
+/// presses and a slow repeat cannot be distinguished. Never override a real
+/// key-down event for this alone.
 const HELD: Duration = Duration::from_millis(1100);
 
 /// The access keys of one window. Everything drawn is held by the painted
@@ -753,7 +757,12 @@ impl AccessKeyListeners {
                         if !alt {
                             keys.hide(window);
                         }
-                        if keys.answer_early(event, window, cx) {
+                        let answered = keys.answer_early(event, window, cx);
+                        // Alt alone comes here too, long after another key.
+                        if !event.keystroke.is_modifier_key() {
+                            keys.hear_release(window, cx);
+                        }
+                        if answered {
                             // Last: what the control did may have let it on.
                             cx.stop_propagation();
                         }
@@ -790,6 +799,13 @@ impl AccessKeyListeners {
         // held. In another window the release is not heard.
         if !window.is_window_active() {
             self.keys.pressed.take();
+        }
+        let pressed = self.keys.pressed.borrow_mut().as_mut().map(|pressed| {
+            // Whoever hears of the loss may give something focus at once.
+            std::mem::take(&mut pressed.heard)
+        });
+        if pressed == Some(true) {
+            self.keys.hear_release(window, cx);
         }
         self.let_go(window, cx);
     }
@@ -861,8 +877,12 @@ impl AccessKeys {
         window.on_key_event(move |event: &KeyUpEvent, phase, _, _| {
             if phase == DispatchPhase::Capture {
                 keys.answered.take();
+                // Any key but the one held before it: with Shift let go of or
+                // the layout changed, the platform has another name for a key.
                 let key = &event.keystroke.key;
-                keys.pressed.borrow_mut().take_if(|last| last.key == *key);
+                keys.pressed
+                    .borrow_mut()
+                    .take_if(|last| last.over.take_if(|over| over == key).is_none());
             }
         });
         let keys = self.clone();
@@ -911,6 +931,17 @@ impl AccessKeys {
             .unwrap_or(0)
     }
 
+    /// Notes, once what goes on now is done, whether something has focus: from
+    /// then on the window hears the release of the key that is held.
+    fn hear_release(self: &Rc<Self>, window: &mut Window, cx: &mut App) {
+        let keys = self.clone();
+        window.defer(cx, move |window, cx| {
+            if let Some(pressed) = keys.pressed.borrow_mut().as_mut() {
+                pressed.heard |= window.focused(cx).is_some();
+            }
+        });
+    }
+
     /// Notes that `keystroke` was pressed or repeats. Returns whether it is a key
     /// answered early that is still held.
     fn press(&self, keystroke: &Keystroke, cx: &App) -> bool {
@@ -919,7 +950,9 @@ impl AccessKeys {
         }
         let now = cx.background_executor().now();
         let mut pressed = self.pressed.borrow_mut();
-        let last = pressed.take_if(|last| last.key == keystroke.key && now - last.at < HELD);
+        let last = pressed
+            .take_if(|last| last.key == keystroke.key && (last.heard || now - last.at < HELD));
+        let over = pressed.take().map(|last| last.key);
         let last = pressed.insert(match last {
             Some(last) => Pressed {
                 at: now,
@@ -930,7 +963,8 @@ impl AccessKeys {
                 key: keystroke.key.clone(),
                 at: now,
                 repeated: false,
-                alt: keystroke.modifiers.alt,
+                heard: false,
+                over: over.filter(|over| *over != keystroke.key),
                 early: false,
             },
         });
@@ -1035,12 +1069,7 @@ impl AccessKeys {
         let last = self.answered.borrow().as_ref().map(|(_, at)| *at);
         let held = match self.repeat.take() {
             Some(true) => true,
-            // X11 does not say that a key repeats. One that was pressed
-            // before Alt was is not for a control.
-            Some(false) => {
-                let pressed = self.pressed.borrow();
-                pressed.as_ref().is_some_and(|p| p.repeated && !p.alt)
-            }
+            Some(false) => self.is_repeat(window, cx),
             None => last.is_some_and(|at| now - at < HELD),
         };
         let answered = if held {
@@ -1053,6 +1082,32 @@ impl AccessKeys {
             // Handled: Windows beeps for an Alt keystroke nothing wants.
             cx.stop_propagation();
         }
+    }
+
+    /// Whether the key-down event on its way, which does not say that it is a
+    /// repeat, is one.
+    ///
+    /// For a held key an X server sends a release and a press at the same time,
+    /// again and again. GPUI drops the releases and passes the presses on as new
+    /// ones. So a press is a repeat if no release came before it and the window
+    /// would have heard one.
+    fn is_repeat(&self, window: &Window, cx: &App) -> bool {
+        if matches!(
+            cx.platform_info().os,
+            OperatingSystem::Windows | OperatingSystem::Mac
+        ) {
+            return false;
+        }
+        let pressed = self.pressed.borrow();
+        let Some(pressed) = pressed.as_ref().filter(|pressed| pressed.repeated) else {
+            return false;
+        };
+        pressed.heard
+            // Pressed while nothing had focus, it opened what has it now, or it
+            // was pressed twice. Do not work a control of a new surface unasked.
+            || live(&self.surfaces)
+                .iter()
+                .any(|surface| surface.root.contains_focused(window, cx))
     }
 
     /// Finds what the letters of the key `key` are for, everywhere for the
