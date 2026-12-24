@@ -13,6 +13,12 @@
   `FontPicker`, `TagPicker`, `AutoSuggestBox` and `DatePicker`. A `Textarea` and
   an `Editor` keep their caret, and Tab, a click and a program that sets the
   focus select nothing.
+- **Behaviour change:** a `Dialog`, an overlay `Drawer`, a `Popover` or a
+  `TeachingPopover` that the keyboard opened underlines its access keys from the
+  start until it closes, as Windows does. Alt pressed while one is open does the
+  same, and the underlines stay after Alt is let go of. They showed only while
+  Alt was held. One opened with the pointer shows none until then, the page behind
+  is as it was, and macOS underlines none.
 
 ## 0.3.1-alpha (2026-12-24)
 

@@ -56,7 +56,8 @@ window. `Button`, `CompoundButton`, `SplitButton`, `Checkbox`, `Radio`,
 Button::new("replace-all").label("Replace All").access_key('A')
 ```
 
-The letter is underlined in the label while Alt is held. The first one in
+The letter is underlined in the label while Alt is held, and
+[in a dialog that the keyboard opened](#when-the-letters-show). The first one in
 either case is underlined, unless the key is a capital the label has: `'A'`
 above is the second word's. A letter that is not in the label still works
 and is not shown, so add it to a label in another script yourself: "查找(F)".
@@ -166,9 +167,28 @@ character are left alone. On macOS, Option and a letter type a character.
 Controls ignore `access_key` there. A menu still accepts a letter on its own
 after you enter the menu bar with F10 or Option alone.
 
+### When the letters show
+
+On the page they are underlined while Alt is held. In a `Dialog`, a `Drawer`, a
+`Popover`, a `TeachingPopover` and a [surface of your
+own](#access-keys-in-a-surface-of-your-own) they are underlined as in a dialog of
+Windows:
+
+- If the last input before the surface opened came from the keyboard, its letters
+  are underlined from the start until it closes. This is so for one that your
+  program opens by itself too.
+- If it came from the pointer or by touch, or there was none yet, they are not,
+  until Alt is pressed while the surface is open. Then they stay after Alt is let
+  go of, until it closes.
+- Each opening starts anew, and a surface in or over another goes by how it was
+  opened itself. Alt does nothing for one that a modal surface is over.
+- The letters of the page behind stay as they are. An inline `Drawer` is part of
+  the page.
+
 Call `change_always_show_access_keys(true, cx)` to underline the keys all the
 time, menus included. Windows has a setting for this, which GPUI does not
-report. `always_show_access_keys(cx)` reads the choice.
+report. `always_show_access_keys(cx)` reads the choice. On macOS no control
+underlines its letter.
 
 Access keys need GPUI Kit's `Root` as the window's root. While nothing in the
 window has focus the keys work but holding Alt does not underline them. GPUI
@@ -208,7 +228,8 @@ application has a shortcut on Alt+C. `with_reach` says which letters answer:
 
 The element draws nothing and is about the letters only: Tab, the pointer and the
 order things are painted in stay yours. Draw it while the surface is open and
-leave it out when it is closed. In a `deferred` surface it goes inside, as here.
+leave it out when it is closed, so that the next opening
+[starts anew](#when-the-letters-show). In a `deferred` surface it goes inside, as here.
 Of two surfaces in the same layer, the one that opened later is over the other.
 
 ## Actions

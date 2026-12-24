@@ -120,6 +120,9 @@ the page shown selected, each named "Page 1" and so on.
 | Left, Right | On the dots, move between them (in visual direction under RTL) |
 | Escape | Closes the popover and gives focus back to the trigger |
 
+The [access keys](README.md#when-the-letters-show) in it are underlined from the
+start when the keyboard opened it, and otherwise once Alt is pressed.
+
 With `trap_focus(false)` in a composite list row or a navigable grid cell,
 Shift+Tab from the first stop returns to the trigger. Tab from the last
 stop continues to the next control after the trigger. The popover stays

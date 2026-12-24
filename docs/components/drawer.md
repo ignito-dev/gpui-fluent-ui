@@ -182,6 +182,10 @@ than the viewport, wrap each row in `layout::KeptInView` so the body can show
 the focused row. A nested scroll region can opt in with
 [`layout::reveal_tab_focus`](../layout.md#keyboard).
 
+The [access keys](README.md#when-the-letters-show) in an overlay drawer are
+underlined from the start when the keyboard opened it, and otherwise once Alt is
+pressed.
+
 A drawer that closes or reports a close request on Escape stops the key.
 If the caller keeps the drawer open, the next press reports once again.
 

@@ -589,7 +589,8 @@ impl Button {
 
     /// The access key: Alt and the key press the button from anywhere in the
     /// window, as a click does. It is underlined in the label while Alt is
-    /// held.
+    /// held, and in a dialog, drawer or popover that the keyboard opened or
+    /// Alt was pressed in, until that closes.
     ///
     /// Choose a character of the label, one no other control nearby has:
     /// where several have it, the key moves between them and presses none.
@@ -603,9 +604,9 @@ impl Button {
     /// handles the binding itself.
     ///
     /// It needs GPUI Kit's `Root` as the window's root, and does nothing on
-    /// macOS, where Option and a letter type a character. Nothing is
-    /// underlined while nothing in the window has focus, though the key
-    /// works.
+    /// macOS, where Option and a letter type a character. Holding Alt
+    /// underlines nothing while nothing in the window has focus, though the
+    /// key works.
     pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
         self.access_key = Some(key.into());
         self

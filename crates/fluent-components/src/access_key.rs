@@ -387,6 +387,8 @@ impl Place {
 struct Opening {
     /// Higher than that of every surface that opened before.
     number: u64,
+    /// Whether the letters in it are underlined until it closes.
+    underlined: Cell<bool>,
 }
 
 /// The surface that what is being drawn is in.
@@ -631,7 +633,8 @@ struct AlwaysShown(bool);
 impl Global for AlwaysShown {}
 
 /// Whether access keys are underlined all the time, rather than while Alt is
-/// held, the keyboard is in a menu bar or a menu was opened by the keyboard. They are not until
+/// held, the keyboard is in a menu bar, or in a menu or a surface over the page
+/// that the keyboard opened. They are not until
 /// [`change_always_show_access_keys`] says so.
 pub fn always_show_access_keys(cx: &App) -> bool {
     cx.try_global::<AlwaysShown>()
@@ -653,8 +656,13 @@ pub fn change_always_show_access_keys(show: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Whether the underlines of access keys show in `window`.
+/// Whether the underlines of access keys show in `window`, in what is being
+/// drawn.
 pub(crate) fn is_shown(window: &Window, cx: &App) -> bool {
+    // Until the surface closes, also while a modal one is over it.
+    if scope().is_some_and(|scope| scope.opening.underlined.get()) {
+        return true;
+    }
     let keys = of(window, cx);
     if !(always_show_access_keys(cx) || keys.as_ref().is_some_and(|keys| keys.shown.get())) {
         return false;
@@ -856,8 +864,11 @@ pub(crate) fn claim(key: AccessKey) -> impl IntoElement + use<> {
 /// # }
 /// ```
 ///
+/// The letters in the surface are underlined from the start if the keyboard
+/// opened it, and otherwise once Alt is pressed, until it closes.
+///
 /// It draws nothing, takes no room and moves no focus. Draw it only while the
-/// surface is open. If the surface is `deferred`, put this inside, as above, so
+/// surface is open: one that was not drawn for a frame opens anew. If the surface is `deferred`, put this inside, as above, so
 /// that it is around the surface when that is drawn. It does nothing in a window
 /// that has no access keys, and on macOS.
 #[must_use]
@@ -908,11 +919,18 @@ impl AccessKeySurface {
         });
         let opening = drawn.map_or_else(
             || {
-                let number = keys.map_or(0, |keys| {
+                let number = keys.as_ref().map_or(0, |keys| {
                     keys.openings.set(keys.openings.get() + 1);
                     keys.openings.get()
                 });
-                Rc::new(Opening { number })
+                // As Windows does: what the keyboard opened shows its letters.
+                let underlined = cx.platform_info().os != OperatingSystem::Mac
+                    && keys
+                        .is_some_and(|keys| keys.shown.get() || window.last_input_was_keyboard());
+                Rc::new(Opening {
+                    number,
+                    underlined: Cell::new(underlined),
+                })
             },
             |surface| surface.scope.opening.clone(),
         );
@@ -1117,6 +1135,10 @@ impl AccessKeyListeners {
         }
         let modal = self.keys.modal_place();
         self.keys.modal.replace(modal.clone());
+        if self.keys.shown.get() {
+            // One that a modal surface was over when Alt was pressed.
+            self.keys.keep_underlined();
+        }
         if self.keys.shown.get() || always_show_access_keys(cx) {
             let keys = self.keys.clone();
             window.defer(cx, move |window, _| {
@@ -1192,7 +1214,21 @@ impl AccessKeys {
         self.targets.borrow().iter().any(|t| t.strong_count() > 0)
     }
 
+    /// Underlines the letters of the open surfaces until they close, but for
+    /// those behind a modal one.
+    fn keep_underlined(&self) {
+        let surfaces = live(&self.surfaces);
+        let modal = top_modal(&surfaces).map(|modal| &modal.owner);
+        for surface in &surfaces {
+            if modal.is_none_or(|modal| surface.owner >= *modal) {
+                surface.scope.opening.underlined.set(true);
+            }
+        }
+    }
+
     fn show(&self, window: &mut Window) {
+        // Now: Alt can be let go of before the next frame.
+        self.keep_underlined();
         // A window of controls with no access keys is left alone.
         if !self.shown.get() && self.has_targets() {
             self.shown.set(true);

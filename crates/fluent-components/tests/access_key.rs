@@ -5471,6 +5471,458 @@ fn a_surface_of_the_applications_own_does_nothing_on_macos(cx: &mut TestAppConte
     }
 }
 
+// --- the underlines of a surface ----------------------------------------------------
+
+/// A surface over the page: one of the library's or the application's own.
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Fluent(Over),
+    Own(AccessKeyReach),
+}
+
+impl Kind {
+    fn all() -> impl Iterator<Item = Self> {
+        let fluent = Over::ALL.map(Self::Fluent).into_iter();
+        fluent.chain(REACHES.map(Self::Own))
+    }
+
+    fn hides_the_page(self) -> bool {
+        match self {
+            Self::Fluent(over) => over.is_modal(),
+            Self::Own(reach) => reach == AccessKeyReach::Modal,
+        }
+    }
+}
+
+/// How many letters the page of [`mount_opening`] has, and its surface.
+const ON_PAGE: usize = 2;
+const IN_SURFACE: usize = 3;
+
+/// A page with Zoom on Alt+Z and Open on Alt+O, which opens the surface. That
+/// has a label on Alt+N, Send on Alt+S and Leave on Alt+L, which closes it. It is
+/// open while the cell says so.
+fn mount_opening(
+    cx: &mut TestAppContext,
+    kind: Kind,
+    is_open: bool,
+) -> (AnyWindowHandle, Rc<std::cell::Cell<bool>>) {
+    let is_open = Rc::new(std::cell::Cell::new(is_open));
+    let dialog = DialogHandle::new(true);
+    let (focus, name) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
+    let (window, _) = mount_page(cx, {
+        let is_open = is_open.clone();
+        move |log, _, _| {
+            let turn = |id: &'static str, label: &'static str, key: char, to: bool| {
+                let is_open = is_open.clone();
+                Button::new(id)
+                    .label(label)
+                    .access_key(key)
+                    .on_click(move |_, window, _| {
+                        is_open.set(to);
+                        window.refresh();
+                    })
+                    .into_any_element()
+            };
+            let mut all = vec![
+                button(log, "zoom", "Zoom", 'z').into_any_element(),
+                turn("open", "Open", 'o', true),
+            ];
+            if is_open.get() {
+                let children = vec![
+                    Label::new("Name")
+                        .access_key('n')
+                        .for_control(&name)
+                        .into_any_element(),
+                    div().size(px(10.)).track_focus(&name).into_any_element(),
+                    button(log, "send", "Send", 's').into_any_element(),
+                    turn("leave", "Leave", 'l', false),
+                ];
+                all.push(match kind {
+                    Kind::Fluent(over) => over.with(&dialog, children),
+                    Kind::Own(reach) => floating(&focus, reach, 200., children),
+                });
+            }
+            all
+        }
+    });
+    (window, is_open)
+}
+
+/// A button that opens `dialog`.
+fn open_button(id: &'static str, label: &'static str, dialog: &DialogHandle) -> Button {
+    let dialog = dialog.clone();
+    Button::new(id)
+        .label(label)
+        .on_click(move |_, window, cx| dialog.open(window, cx))
+}
+
+/// Draws the frames of a surface that opens. Each that has it has `count`
+/// underlines.
+fn draw_opening(window: &mut Window, count: usize, what: &str, cx: &mut App) {
+    let mut frames = 0;
+    for _ in 0..4 {
+        window.render_frame(cx);
+        if window.try_find("send").is_some() {
+            frames += 1;
+            assert_eq!(underlines(window), count, "{what}, frame {frames}");
+        }
+    }
+    assert!(frames > 0, "{what} is open");
+}
+
+#[gpui_kit::test]
+fn a_surface_the_keyboard_opened_underlines_its_letters_until_it_closes(cx: &mut TestAppContext) {
+    for os in PLATFORMS {
+        for kind in Kind::all() {
+            for typed in ["enter", "alt-o"] {
+                let what = format!("{kind:?} with {typed} on {os:?}");
+                let (window, _) = mount_opening(cx, kind, false);
+                set_os(cx, os);
+                on(cx, window, |window, cx| {
+                    tab_to(window, "open", cx);
+                    assert_eq!(underlines(window), 0, "{what}");
+                    window.press(typed, cx);
+                    draw_opening(window, IN_SURFACE, &what, cx);
+                    // Whatever is done in it, and with Alt pressed and let go.
+                    window.click("send", cx);
+                    settle(window, cx);
+                    assert_eq!(underlines(window), IN_SURFACE, "{what}, clicked in");
+                    let page = if kind.hides_the_page() { 0 } else { ON_PAGE };
+                    hold_alt(window, true, cx);
+                    assert_eq!(underlines(window), IN_SURFACE + page, "{what}, Alt held");
+                    hold_alt(window, false, cx);
+                    assert_eq!(underlines(window), IN_SURFACE, "{what}, Alt let go");
+                    // The next opening is one of its own.
+                    window.click("leave", cx);
+                    settle(window, cx);
+                    assert_eq!(underlines(window), 0, "{what}, closed");
+                    window.click("open", cx);
+                    draw_opening(window, 0, &format!("{what}, then clicked"), cx);
+                });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_the_pointer_opened_underlines_its_letters_once_alt_is_pressed(
+    cx: &mut TestAppContext,
+) {
+    for kind in Kind::all() {
+        let what = format!("{kind:?}");
+        let (window, _) = mount_opening(cx, kind, false);
+        on(cx, window, |window, cx| {
+            window.click("open", cx);
+            draw_opening(window, 0, &what, cx);
+            // Other keys do not count, once it is open.
+            window.click("send", cx);
+            key(window, "tab", cx);
+            assert_eq!(underlines(window), 0, "{what}, Tab");
+            let page = if kind.hides_the_page() { 0 } else { ON_PAGE };
+            hold_alt(window, true, cx);
+            assert_eq!(underlines(window), IN_SURFACE + page, "{what}, Alt held");
+            hold_alt(window, false, cx);
+            assert_eq!(underlines(window), IN_SURFACE, "{what}, Alt let go");
+            window.click("send", cx);
+            settle(window, cx);
+            assert_eq!(underlines(window), IN_SURFACE, "{what}, clicked in");
+            window.click("leave", cx);
+            settle(window, cx);
+            assert_eq!(underlines(window), 0, "{what}, closed");
+            window.click("open", cx);
+            draw_opening(window, 0, &format!("{what}, again"), cx);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn alt_pressed_and_let_go_between_two_frames_counts(cx: &mut TestAppContext) {
+    for kind in Kind::all() {
+        let (window, _) = mount_opening(cx, kind, false);
+        on(cx, window, |window, cx| {
+            window.click("open", cx);
+            draw_opening(window, 0, &format!("{kind:?}"), cx);
+            window.click("send", cx);
+            for modifiers in [ALT, Modifiers::default()] {
+                let event = ModifiersChangedEvent {
+                    modifiers,
+                    capslock: Default::default(),
+                };
+                window.dispatch_event(PlatformInput::ModifiersChanged(event), cx);
+            }
+            settle(window, cx);
+            assert_eq!(underlines(window), IN_SURFACE, "{kind:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_the_program_opened_goes_by_the_last_input(cx: &mut TestAppContext) {
+    for kind in Kind::all() {
+        let what = format!("{kind:?}");
+        // In the window's first frame there was no input yet.
+        let (window, is_open) = mount_opening(cx, kind, true);
+        on(cx, window, |window, cx| {
+            assert_eq!(underlines(window), 0, "{what} from the start");
+            for typed in [true, false] {
+                is_open.set(false);
+                settle(window, cx);
+                if typed {
+                    key(window, "a", cx);
+                } else {
+                    window.click("zoom", cx);
+                }
+                // Its first frame is one of those looked at.
+                is_open.set(true);
+                let count = if typed { IN_SURFACE } else { 0 };
+                draw_opening(window, count, &format!("{what}, typed: {typed}"), cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_that_opens_while_alt_is_held_keeps_its_underlines(cx: &mut TestAppContext) {
+    for kind in Kind::all() {
+        let what = format!("{kind:?}");
+        let (window, _) = mount_opening(cx, kind, false);
+        on(cx, window, |window, cx| {
+            hold_alt(window, true, cx);
+            assert_eq!(underlines(window), ON_PAGE, "{what}");
+            window.click("open", cx);
+            settle(window, cx);
+            window.click("send", cx);
+            hold_alt(window, false, cx);
+            assert_eq!(underlines(window), IN_SURFACE, "{what}");
+        });
+    }
+}
+
+/// A dialog `outer` with Keep on Alt+K, a popover that Details on Alt+D opens,
+/// with Inside on Alt+I, and More on Alt+M, which opens the dialog `inner` with
+/// Accept on Alt+A.
+fn mount_nested(cx: &mut TestAppContext) -> (AnyWindowHandle, DialogHandle, DialogHandle) {
+    let outer = DialogHandle::new(false);
+    let inner = DialogHandle::new(false);
+    let (window, _) = mount_page(cx, {
+        let (outer, inner) = (outer.clone(), inner.clone());
+        move |log, _, _| {
+            vec![
+                open_button("first", "First", &outer)
+                    .access_key('f')
+                    .into_any_element(),
+                Dialog::new("outer", &outer)
+                    .title("Outer")
+                    .child(button(log, "keep", "Keep", 'k'))
+                    .child(
+                        Popover::new("popover")
+                            .trigger(Button::new("details").label("Details").access_key('d'))
+                            .child(button(log, "inside", "Inside", 'i')),
+                    )
+                    .child(open_button("more", "More", &inner).access_key('m'))
+                    .into_any_element(),
+                Dialog::new("inner", &inner)
+                    .title("Inner")
+                    .child(button(log, "accept", "Accept", 'a'))
+                    .into_any_element(),
+            ]
+        }
+    });
+    (window, outer, inner)
+}
+
+#[gpui_kit::test]
+fn each_of_two_surfaces_goes_by_how_it_was_opened_itself(cx: &mut TestAppContext) {
+    // The letters of the outer dialog. The popover and the inner one have one.
+    const OUTER: usize = 3;
+    let press = |window: &mut Window, id: &'static str, by_key: bool, cx: &mut App| {
+        if by_key {
+            tab_to(window, id, cx);
+            key(window, "enter", cx);
+        } else {
+            window.click(id, cx);
+            settle(window, cx);
+        }
+    };
+    for (outer_by_key, inner_by_key) in [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let what = format!("outer by key: {outer_by_key}, inner by key: {inner_by_key}");
+        let outer_shown = if outer_by_key { OUTER } else { 0 };
+        for (opener, inside) in [("details", "inside"), ("more", "accept")] {
+            let (window, _, inner) = mount_nested(cx);
+            on(cx, window, |window, cx| {
+                press(window, "first", outer_by_key, cx);
+                assert_eq!(underlines(window), outer_shown, "{what}");
+                press(window, opener, inner_by_key, cx);
+                assert!(window.try_find(inside).is_some(), "{what}, {opener}");
+                let shown = outer_shown + usize::from(inner_by_key);
+                assert_eq!(underlines(window), shown, "{what}, {opener}");
+                if opener == "more" {
+                    // Alt shows nothing behind a modal dialog.
+                    tap_alt(window, cx);
+                    assert_eq!(underlines(window), outer_shown + 1, "{what}, Alt");
+                    inner.close(window, cx);
+                } else {
+                    tap_alt(window, cx);
+                    assert_eq!(underlines(window), OUTER + 1, "{what}, Alt");
+                    key(window, "escape", cx);
+                }
+                settle(window, cx);
+                assert!(window.try_find(inside).is_none(), "{what}, {opener}");
+                let outer_shown = if opener == "more" { outer_shown } else { OUTER };
+                assert_eq!(underlines(window), outer_shown, "{what}, {opener} closed");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn alt_held_while_a_dialog_closes_counts_for_the_one_behind_it(cx: &mut TestAppContext) {
+    let (window, outer, inner) = mount_nested(cx);
+    on(cx, window, |window, cx| {
+        window.click("first", cx);
+        settle(window, cx);
+        window.click("more", cx);
+        settle(window, cx);
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 1);
+        inner.close(window, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 3);
+        hold_alt(window, false, cx);
+        assert_eq!(underlines(window), 3);
+        outer.close(window, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn every_control_in_a_surface_the_keyboard_opened_is_underlined(cx: &mut TestAppContext) {
+    for by_key in [true, false] {
+        let focus = cx.update(|cx| cx.focus_handle());
+        let is_open = Rc::new(std::cell::Cell::new(false));
+        let (window, _) = mount_page(cx, {
+            let is_open = is_open.clone();
+            move |_, _, _| {
+                let surface = is_open.get().then(|| {
+                    let controls = every_control('c'.into());
+                    floating(&focus, AccessKeyReach::WhileFocused, 0., controls)
+                });
+                surface.into_iter().collect()
+            }
+        });
+        on(cx, window, |window, cx| {
+            if by_key {
+                key(window, "a", cx);
+            } else {
+                window.click("document", cx);
+            }
+            is_open.set(true);
+            settle(window, cx);
+            assert!(window.try_find("compound").is_some());
+            let count = if by_key { 11 } else { 0 };
+            assert_eq!(underlines(window), count, "by key: {by_key}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn letters_shown_all_the_time_do_not_stay_in_an_open_surface(cx: &mut TestAppContext) {
+    for kind in Kind::all() {
+        let (window, _) = mount_opening(cx, kind, false);
+        cx.update(|cx| change_always_show_access_keys(true, cx));
+        on(cx, window, |window, cx| {
+            window.click("open", cx);
+            settle(window, cx);
+        });
+        cx.run_until_parked();
+        let page = if kind.hides_the_page() { 0 } else { ON_PAGE };
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            assert_eq!(underlines(window), IN_SURFACE + page, "{kind:?}");
+        });
+        cx.update(|cx| change_always_show_access_keys(false, cx));
+        on(cx, window, |window, cx| {
+            settle(window, cx);
+            assert_eq!(underlines(window), 0, "{kind:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_the_keyboard_opened_underlines_nothing_on_macos(cx: &mut TestAppContext) {
+    for kind in Kind::all() {
+        let what = format!("{kind:?} on macOS");
+        let (window, _) = mount_opening(cx, kind, false);
+        set_os(cx, OperatingSystem::Mac);
+        on(cx, window, |window, cx| {
+            tab_to(window, "open", cx);
+            window.press("enter", cx);
+            draw_opening(window, 0, &what, cx);
+            tap_alt(window, cx);
+            assert_eq!(underlines(window), 0, "{what}");
+        });
+    }
+}
+
+/// A view drawn from its cache, with a dialog in it.
+struct CachedDialog {
+    dialog: DialogHandle,
+    draws: usize,
+}
+
+impl Render for CachedDialog {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.draws += 1;
+        div()
+            .child(open_button("open", "Open", &self.dialog))
+            .child(
+                Dialog::new("dialog", &self.dialog)
+                    .title("Send")
+                    .child(Button::new("send").label("Send").access_key('s')),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn a_surface_in_a_cached_view_keeps_its_underlines(cx: &mut TestAppContext) {
+    for by_key in [true, false] {
+        let view = cx.new(|_| CachedDialog {
+            dialog: DialogHandle::new(false),
+            draws: 0,
+        });
+        let (window, _) = mount_page(cx, {
+            let view = view.clone();
+            move |_, _, _| {
+                let style = StyleRefinement::default().w(px(200.)).h(px(40.));
+                let view = gpui_kit::AnyView::from(view.clone()).cached(style);
+                vec![view.into_any_element()]
+            }
+        });
+        on(cx, window, |window, cx| {
+            if by_key {
+                tab_to(window, "open", cx);
+                key(window, "enter", cx);
+            } else {
+                window.click("open", cx);
+                settle(window, cx);
+                assert_eq!(underlines(window), 0);
+                tap_alt(window, cx);
+            }
+            assert_eq!(underlines(window), 1, "by key: {by_key}");
+            let draws = view.read(cx).draws;
+            for _ in 0..3 {
+                // Not `render_frame`, which draws every view afresh.
+                window.draw(cx).clear(cx);
+            }
+            assert_eq!(view.read(cx).draws, draws, "the view came from its cache");
+            settle(window, cx);
+            assert_eq!(underlines(window), 1, "by key: {by_key}, drawn afresh");
+        });
+    }
+}
+
 // --- the text of a field ---------------------------------------------------------
 
 /// The text fields of one line, and the editor in each.
