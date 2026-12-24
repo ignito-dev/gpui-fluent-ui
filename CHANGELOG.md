@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- **Behaviour change:** a `Dialog` follows `change_control_size`. In an
+  application whose size is small it keeps 16px around its content in place of
+  24px, puts 8px between the description and the children in place of 12px, and
+  has a title of 16px (`Subtitle2`) in place of 20px. A dialog with a close
+  button is about 24px shorter. Nothing changes in any other application.
+  Add `Dialog::with_density`: `.with_density(FluentSize::Medium)` gives one
+  dialog Fluent's sizes back. An application that sets `spacing.vertical.xxl` to
+  zero to remove a dialog's padding needs it too, because a small dialog uses
+  `spacing.vertical.l`.
+- **Behaviour change:** the title of a `Drawer` at Small density is `Subtitle2`
+  in an application whose size is small.
+- A `Textarea` takes a height in pixels or rems that is under Fluent's least or
+  over its most: `.min_h(control_size(cx).control_height())` on a state with
+  `auto_grow(1, rows)` is one row as high as the controls beside it, and grows
+  with its text. It never got lower than 44, 56 or 68px, and `.h(px(400.))` left
+  the lower part of the box empty. The resize grip keeps to the textarea's own
+  `min_h` and `max_h`.
+- What an application cuts off a `TitleBar` with `overflow_hidden` is not drawn
+  and takes no press while a modal dialog is open. The window buttons were drawn
+  whole over the dialog's scrim, and a press on the hidden part moved the window,
+  or maximized it when it was a double click.
+- A placeholder that is wider than a disabled `Input` ends in an ellipsis.
+
 ## 0.3.0-alpha (2026-12-24)
 
 - **Breaking change:** the library is built on GPUI Kit 1.1.0 and pins `gpui-kit`

@@ -558,6 +558,9 @@ store the subscription returned by `FluentTheme::follow_text_scale(1.5, cx)`
 on a long-lived owner. This example uses 150% as the minimum, including when
 the backend only reports 100%. Use `1.0` for the platform setting alone.
 Dropping the subscription stops updates and leaves the current size in place.
+On Windows, GPUI 0.3.0 does not read the system's Text size setting, so `1.0`
+stays at 100% there until the first GPUI release that contains
+[zed-industries/gpui#774](https://github.com/zed-industries/gpui/pull/774).
 Wayland forwards changes. The pinned Windows and macOS backends lack
 equivalent live notifications. X11 can already include the desktop text
 scale in `Xft.dpi`. An explicit application minimum can compound that scale.
