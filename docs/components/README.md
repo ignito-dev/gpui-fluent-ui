@@ -108,9 +108,9 @@ control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 
 The key acts once, however long it is held, and presses nothing in a dialog it
-opened until it is released and pressed again. Only while nothing in the window
-has focus can the library not hear the release. A second press within about a
-second may then not count.
+opened until it is released and pressed again. While nothing in the window has
+focus the library cannot hear the release. A second press within about a second
+of the first may then not count.
 
 The key also works for a control that is scrolled out of view in a `Page`, a
 `Dialog`, a `Drawer` or a region with
@@ -135,9 +135,9 @@ keystroke comes before all of these. In an open dialog, drawer or popover it
 comes after them, so a shortcut of the main window does not take a letter from
 the dialog over it:
 
-- A modal surface, or one that traps focus, answers for all its controls. One
-  that leaves the page in reach answers while it has focus, for its controls in
-  view.
+- A modal surface answers for all its controls while it is open, and one that
+  traps focus, as a popover can, while it has the focus. One that leaves the page
+  in reach answers while it has the focus too, for its controls in view.
 - The binding still comes first if it belongs to what has focus in the surface:
   if only that handles its action, or if its key context is found only there. So
   Alt+C remains Match case in a `FindBar` in a dialog.

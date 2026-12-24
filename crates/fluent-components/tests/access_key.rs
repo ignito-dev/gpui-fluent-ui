@@ -759,9 +759,10 @@ fn a_held_key_presses_once_with_or_without_focus(cx: &mut TestAppContext) {
         window.key_down("alt-p", false, cx);
         assert_eq!(taken(&log), ["play"]);
     });
-    for _ in 0..3 {
-        cx.executor().advance_clock(Duration::from_millis(500));
+    cx.executor().advance_clock(Duration::from_millis(500));
+    for _ in 0..50 {
         on(cx, window, |window, cx| window.key_down("alt-p", true, cx));
+        cx.executor().advance_clock(Duration::from_millis(40));
     }
     assert_eq!(taken(&log), [""; 0]);
     cx.executor().advance_clock(Duration::from_millis(1500));
@@ -3888,12 +3889,13 @@ fn a_held_key_that_closed_a_dialog_does_nothing_more(cx: &mut TestAppContext) {
                     settle(window, cx);
                 }
             });
-            for _ in 0..5 {
-                cx.executor().advance_clock(Duration::from_millis(500));
+            cx.executor().advance_clock(Duration::from_millis(660));
+            for _ in 0..50 {
                 on(cx, window, |window, cx| {
                     window.key_down("alt-g", says_held, cx);
                     settle(window, cx);
                 });
+                cx.executor().advance_clock(Duration::from_millis(40));
             }
             // Alt is let go of before the letter.
             on(cx, window, |window, cx| {
@@ -4174,6 +4176,104 @@ fn a_release_that_nothing_heard_does_not_stop_the_next_press(cx: &mut TestAppCon
             let_up(cx, window, "alt-p");
         }
     }
+}
+
+/// Presses and releases `keys` every `gap` milliseconds, `count` times.
+fn tap(cx: &mut TestAppContext, window: AnyWindowHandle, keys: &str, gap: u64, count: usize) {
+    for _ in 0..count {
+        press_down(cx, window, keys);
+        let_up(cx, window, keys);
+        wait(cx, gap);
+    }
+}
+
+#[gpui_kit::test]
+fn pressing_again_and_again_with_nothing_focused_comes_through(cx: &mut TestAppContext) {
+    // On the page, whose button leaves nothing focused.
+    let (window, log) = mount_page(cx, |log, _, _| {
+        let play = button(log, "play", "Play", 'p').focus_on_press(false);
+        vec![play.into_any_element()]
+    });
+    on(cx, window, |window, cx| {
+        window.blur(cx);
+        settle(window, cx);
+    });
+    tap(cx, window, "alt-p", 200, 13);
+    // At 0, 1200 and 2400 ms.
+    assert_eq!(taken(&log), ["play"; 3]);
+
+    // After a dialog that the key closed.
+    let (window, log, dialog) = mount_closing(cx);
+    press_down(cx, window, "alt-g");
+    assert!(!dialog.is_open());
+    on(cx, window, |window, cx| {
+        window.blur(cx);
+        settle(window, cx);
+    });
+    let_up(cx, window, "alt-g");
+    wait(cx, 200);
+    tap(cx, window, "alt-g", 200, 5);
+    assert_eq!(taken(&log), ["go"]);
+    tap(cx, window, "alt-g", 200, 1);
+    assert_eq!(taken(&log), ["global"]);
+    cx.update(|cx| cx.clear_key_bindings());
+}
+
+#[gpui_kit::test]
+fn focus_that_comes_back_ends_the_wait_for_a_missed_release(cx: &mut TestAppContext) {
+    // Milliseconds from the release to the next press, and whether that counts.
+    for (millis, counts) in [(Some(300), false), (Some(1200), true), (None, false)] {
+        let (window, log, _) = mount_closing(cx);
+        press_down(cx, window, "alt-g");
+        assert_eq!(taken(&log), ["go"]);
+        let back = on(cx, window, |window, cx| {
+            let focus = window.focused(cx).unwrap();
+            window.blur(cx);
+            settle(window, cx);
+            focus
+        });
+        let focus_again = |cx: &mut TestAppContext| {
+            on(cx, window, |window, cx| {
+                back.focus(window, cx);
+                settle(window, cx);
+            });
+        };
+        if let Some(millis) = millis {
+            let_up(cx, window, "alt-g");
+            focus_again(cx);
+            wait(cx, millis);
+            tap(cx, window, "alt-g", 100, 1);
+            assert_eq!(taken(&log).len(), usize::from(counts), "{millis}");
+        } else {
+            // Not released: it is held for as long as it takes.
+            focus_again(cx);
+            repeat(cx, window, "alt-g", 660);
+            repeat(cx, window, "alt-g", 2000);
+            assert_eq!(taken(&log), [""; 0]);
+            let_up(cx, window, "alt-g");
+        }
+        // That release was heard, so every press counts from here on.
+        tap(cx, window, "alt-g", 100, 3);
+        assert_eq!(taken(&log), ["global"; 3], "{millis:?}");
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+}
+
+#[gpui_kit::test]
+fn a_click_does_not_end_a_key_that_is_held(cx: &mut TestAppContext) {
+    let (window, log, _) = mount_closing(cx);
+    press_down(cx, window, "alt-g");
+    repeat(cx, window, "alt-g", 660);
+    on(cx, window, |window, cx| {
+        window.click("document", cx);
+        settle(window, cx);
+    });
+    repeat(cx, window, "alt-g", 30);
+    assert_eq!(taken(&log), ["go"]);
+    let_up(cx, window, "alt-g");
+    tap(cx, window, "alt-g", 100, 1);
+    assert_eq!(taken(&log), ["global"]);
+    cx.update(|cx| cx.clear_key_bindings());
 }
 
 #[gpui_kit::test]

@@ -102,9 +102,9 @@
 - **Behaviour change:** while a dialog, drawer or popover is open, its access keys
   come before the application's key bindings and before `on_key_down` listeners.
   Before, a shortcut of the main window such as Alt+S took the letter from a
-  button in the dialog. This holds in a modal surface and in one that traps
-  focus, and in any other while it has focus and the control is in view. A
-  binding that belongs to what has focus inside the surface still comes first, as
+  button in the dialog. This holds in a modal surface while it is open, in one
+  that traps focus while it has the focus, and in any other while it has the
+  focus and the control is in view. A binding that belongs to what has focus inside the surface still comes first, as
   do marked text and keystrokes that type a character. On the page and in a
   `MenuBar`, bindings still come first. An application that takes Alt and a letter
   in its own `intercept_keystrokes` must not also give a control in a dialog that

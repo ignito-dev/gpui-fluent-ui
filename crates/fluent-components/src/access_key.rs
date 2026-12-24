@@ -401,8 +401,11 @@ impl Layer {
 struct Pressed {
     /// The key as the platform names it.
     key: String,
-    /// When it was pressed, or last repeated.
+    /// When it was last known to be down: when it was pressed, or repeated for
+    /// certain.
     at: Instant,
+    /// When it was last pressed, or repeated.
+    seen: Instant,
     /// Whether it was pressed again with no release heard in between.
     repeated: bool,
     /// Whether something has had focus since it was pressed, so that the window
@@ -437,7 +440,13 @@ pub(crate) trait Bar {
 /// one, only to a focused element's ancestors. With no such event, two quick
 /// presses and a slow repeat cannot be distinguished. Never override a real
 /// key-down event for this alone.
+/// The time runs from when the key was last known to be down, so that it ends
+/// for someone who presses it again and again.
 const HELD: Duration = Duration::from_millis(1100);
+
+/// Presses of one key that are closer than this are a held key's: a finger is
+/// not so fast. Platforms repeat a key every 25 to 40 ms unless told otherwise.
+const RAPID: Duration = Duration::from_millis(75);
 
 /// The access keys of one window. Everything drawn is held by the painted
 /// frame, a cached view's included, so a control answers while it is drawn.
@@ -461,7 +470,7 @@ pub(crate) struct AccessKeys {
     pressed: RefCell<Option<Pressed>>,
     /// The last key answered, as the platform names it, until it is seen to be
     /// released.
-    answered: RefCell<Option<(String, Instant)>>,
+    answered: RefCell<Option<String>>,
     /// Where a control that got focus is left to be scrolled into view.
     reach: Reach,
     /// A control out of view that a key is on its way to.
@@ -753,7 +762,7 @@ impl AccessKeyListeners {
                         let composing = editors.iter().any(|composing| composing(window, cx));
                         keys.composing.set(composing);
                         let key = &event.keystroke.key;
-                        keys.answered.borrow_mut().take_if(|(last, _)| last != key);
+                        keys.answered.borrow_mut().take_if(|last| last != key);
                         if !alt {
                             keys.hide(window);
                         }
@@ -888,8 +897,12 @@ impl AccessKeys {
         let keys = self.clone();
         window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
             if phase == DispatchPhase::Capture {
-                keys.answered.take();
-                keys.pressed.take();
+                // Unless its release would have been heard, a key can be up.
+                let is_held = keys.pressed.borrow().as_ref().is_some_and(|p| p.heard);
+                if !is_held {
+                    keys.answered.take();
+                    keys.pressed.take();
+                }
                 if keys.abort() {
                     window.refresh();
                 }
@@ -959,13 +972,19 @@ impl AccessKeys {
         let over = pressed.take().map(|last| last.key);
         let last = pressed.insert(match last {
             Some(last) => Pressed {
-                at: now,
+                at: if last.heard || now - last.seen < RAPID {
+                    now
+                } else {
+                    last.at
+                },
+                seen: now,
                 repeated: true,
                 ..last
             },
             None => Pressed {
                 key: keystroke.key.clone(),
                 at: now,
+                seen: now,
                 repeated: false,
                 heard: false,
                 over: over.filter(|over| *over != keystroke.key),
@@ -999,8 +1018,7 @@ impl AccessKeys {
             if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
                 pressed.early = true;
             }
-            let now = cx.background_executor().now();
-            self.answered.replace(Some((keystroke.key.clone(), now)));
+            self.answered.replace(Some(keystroke.key.clone()));
         }
         answered
     }
@@ -1074,21 +1092,20 @@ impl AccessKeys {
     /// Answers Alt and the key the platform names `key` once, however long it
     /// is held.
     fn answer(&self, key: &str, letters: Letters, window: &mut Window, cx: &mut App) {
-        let now = cx.background_executor().now();
         // The interceptor dropped another key's.
-        let last = self.answered.borrow().as_ref().map(|(_, at)| *at);
+        let was_answered = self.answered.borrow().is_some();
         let held = match self.repeat.take() {
             Some(true) => true,
             Some(false) => self.is_repeat(window, cx),
-            None => last.is_some_and(|at| now - at < HELD),
+            None => was_answered && self.pressed.borrow().as_ref().is_some_and(|p| p.repeated),
         };
         let answered = if held {
-            last.is_some()
+            was_answered
         } else {
             self.search(key, letters, window, cx)
         };
         if answered {
-            self.answered.replace(Some((key.to_owned(), now)));
+            self.answered.replace(Some(key.to_owned()));
             // Handled: Windows beeps for an Alt keystroke nothing wants.
             cx.stop_propagation();
         }
