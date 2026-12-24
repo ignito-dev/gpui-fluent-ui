@@ -872,6 +872,55 @@ fn a_focus_ring_is_drawn_in_every_menu() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The focus ring of a compact option list, whose rows touch, is drawn over
+/// the list in every surface the list can open from.
+fn a_focus_ring_is_drawn_in_every_compact_option_list() {
+    let mut harness = Harness::new().expect("the harness starts");
+    let mut wrong = Vec::new();
+    for host in HOSTS {
+        let result = with_window(
+            &mut harness,
+            move |states, _, cx| host.draw(Popup::Dropdown.draw(states), states, cx),
+            |session, states| {
+                session.drive(|_, cx, _| change_control_size(FluentSize::Small, cx))?;
+                settle(session)?;
+                Popup::Dropdown.open(session, states)?;
+                settle(session)?;
+                session.key("down")?;
+                settle(session)?;
+                let capture = session.capture()?;
+                keep(&capture, format!("ring-{host:?}-CompactDropdown"))?;
+                let ring = session.read(|_, cx| cx.fluent().colors.stroke_focus_2)?;
+                let ring = fluent_snapshot::rgba8(ring);
+                let surface = Popup::Dropdown.surface();
+                let Some(surface) = boxes(&capture, &surface).next() else {
+                    anyhow::bail!("the list is not drawn");
+                };
+                let first: ElementId = FRUIT[0].into();
+                let second: ElementId = FRUIT[1].into();
+                let Some(first) = boxes(&capture, &first).next() else {
+                    anyhow::bail!("the first option is not drawn");
+                };
+                let Some(second) = boxes(&capture, &second).next() else {
+                    anyhow::bail!("the second option is not drawn");
+                };
+                ensure!(
+                    (second.rect.y - first.rect.bottom()).abs() < 0.5,
+                    "the rows do not touch: {}px apart",
+                    second.rect.y - first.rect.bottom()
+                );
+                let seen = pixels_of(&capture, surface.rect, ring);
+                ensure!(seen > 20, "no ring is drawn: {seen} pixels of its colour");
+                Ok(())
+            },
+        );
+        if let Err(error) = result {
+            wrong.push(format!("CompactDropdown from {host:?}: {error:#}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// How many pixels of `rect` are of `color`.
 fn pixels_of(capture: &Capture, rect: Rect, color: Rgba<u8>) -> u32 {
     let mut count = 0;
@@ -891,5 +940,6 @@ fn main() -> std::process::ExitCode {
         the_window_buttons_are_drawn_over_every_scrim,
         a_focus_ring_is_drawn_in_every_surface,
         a_focus_ring_is_drawn_in_every_menu,
+        a_focus_ring_is_drawn_in_every_compact_option_list,
     ])
 }

@@ -2352,7 +2352,7 @@ fn jump(
         slot.label
             .chars()
             .next()
-            .is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()))
+            .is_some_and(|first| crate::access_key::is_key(first, typed))
     };
     let found = (0..count)
         .map(|offset| (from + offset) % count)

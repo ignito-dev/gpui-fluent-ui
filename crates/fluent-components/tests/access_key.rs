@@ -4774,3 +4774,115 @@ fn only_the_click_on_a_label_works_on_macos(cx: &mut TestAppContext) {
         assert!(labelled.handle("Input", cx).is_focused(window));
     });
 }
+
+#[gpui_kit::test]
+fn a_click_clears_a_missed_release_so_typing_and_keys_work(cx: &mut TestAppContext) {
+    // A dialog closes with nothing focused so key-up is not heard; clicking a
+    // text field and typing the same letter within HELD must not swallow it.
+    let dialog = DialogHandle::new(false);
+    let field: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let dialog = dialog.clone();
+        let field = field.clone();
+        move |log, window, cx| {
+            let input = window.use_keyed_state("text", cx, InputState::new);
+            *field.borrow_mut() = Some(input.clone());
+            let close = dialog.clone();
+            let went = log.clone();
+            vec![
+                Input::new(&input).into_any_element(),
+                button(log, "save", "Save", 's').into_any_element(),
+                Dialog::new("dialog", &dialog)
+                    .title("Dialog")
+                    .action(Button::new("go").label("Go").access_key('g').on_click(
+                        move |_, window, cx| {
+                            went.borrow_mut().push("go".into());
+                            close.close(window, cx);
+                        },
+                    ))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let input = field.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        window.blur(cx);
+        settle(window, cx);
+        dialog.open(window, cx);
+        settle(window, cx);
+        window.blur(cx);
+        settle(window, cx);
+        key(window, "alt-g", cx);
+        assert!(!dialog.is_open());
+        assert_eq!(taken(&log), ["go"]);
+        assert!(window.focused(cx).is_none());
+        window.click(fluent_components::input::part::FIELD, cx);
+        settle(window, cx);
+        window.dispatch_keystroke(Keystroke::parse("g").unwrap(), cx);
+        settle(window, cx);
+        assert_eq!(input.read(cx).value(), "g");
+
+        // A plain letter pressed with nothing focused must not block a fresh
+        // Alt+letter after clicking back into the window.
+        window.blur(cx);
+        settle(window, cx);
+        key(window, "s", cx);
+        window.click("document", cx);
+        settle(window, cx);
+        key(window, "alt-s", cx);
+        assert_eq!(taken(&log), ["save"]);
+    });
+}
+
+#[gpui_kit::test]
+fn an_unreachable_control_behind_an_open_surface_does_not_block_its_key(cx: &mut TestAppContext) {
+    let (window, log) = mount_app(cx, |log, _, _| {
+        let hidden = div()
+            .h_0()
+            .overflow_hidden()
+            .child(button(log, "hidden", "Найти", 'н'))
+            .into_any_element();
+        let children = vec![button(log, "yes", "Yes", 'y').into_any_element()];
+        vec![
+            hidden,
+            Over::NonModal.with(&DialogHandle::new(true), children),
+        ]
+    });
+    bind(cx, "alt-y", Some("App"));
+    on(cx, window, |window, cx| {
+        window.click("yes", cx);
+        taken(&log);
+        type_key(window, "y", "н", ALT, cx);
+    });
+    assert_eq!(taken(&log), ["yes"]);
+}
+
+#[gpui_kit::test]
+fn an_open_menu_jumps_to_turkish_capitals_too(cx: &mut TestAppContext) {
+    let logged = |log: &Log, id: &'static str, text: &'static str| {
+        let log = log.clone();
+        MenuItem::new(id, text).on_click(move |_, _, _| log.borrow_mut().push(id.into()))
+    };
+    let (window, log) = mount_page(cx, move |log, _, _| {
+        vec![
+            Menu::new("menu")
+                .trigger(Button::new("more").label("More").access_key('m'))
+                .item(logged(log, "other", "Aç"))
+                .item(logged(log, "cancel", "İptal"))
+                .item(logged(log, "light", "Işık"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        let none = Modifiers::default();
+        key(window, "alt-m", cx);
+        type_key(window, "i", "i", none, cx);
+        key(window, "enter", cx);
+        assert_eq!(taken(&log), ["cancel"]);
+
+        key(window, "alt-m", cx);
+        type_key(window, "i", "ı", none, cx);
+        key(window, "enter", cx);
+        assert_eq!(taken(&log), ["light"]);
+    });
+}

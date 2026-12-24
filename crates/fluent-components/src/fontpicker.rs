@@ -1217,7 +1217,8 @@ impl Surface {
                         let last = range.end.min(count).saturating_sub(1);
                         let mut ring = ring_on.as_ref().and_then(|active| {
                             let at = range.clone().find(|at| families.get(*at) == Some(active))?;
-                            let up = metrics.row * (last - at) as f32;
+                            let row = window.pixel_snap(metrics.row);
+                            let up = row * (last - at) as f32;
                             let ring = crate::dropdown::option_ring(window, theme);
                             Some(
                                 div()
@@ -1225,7 +1226,7 @@ impl Surface {
                                     .left_0()
                                     .top(-up)
                                     .w_full()
-                                    .h(metrics.row)
+                                    .h(row)
                                     .child(ring),
                             )
                         });
