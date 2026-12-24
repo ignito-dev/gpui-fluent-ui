@@ -7,6 +7,13 @@
   ellipsis where there is no room, and a screen reader reads it after the item's
   text. `MenuItem::accessibility_label` names an item apart from what it shows.
 - A screen reader reads a menu item's `sub_text`, as the item's description.
+- `Menu::with_align(MenuAlign::End)` lines a menu's trailing edge up with its
+  trigger's, for a trigger at the end of a field or a toolbar.
+- **Behaviour change:** a menu with no room under its trigger opens upwards when
+  there is room above it. It was pushed up over the trigger. The same goes for a
+  `ContextMenu` and `Menu::at`, which open upwards from their place, and for the
+  menus of a `MenuBar` and a `SplitButton`. A `StatusBar`'s menu, which opens
+  above, turns downwards. A menu that has room is where it was.
 
 ## 0.3.0-alpha (2026-12-24)
 

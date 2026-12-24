@@ -3,10 +3,10 @@
 //! place, with no trigger and no surface, as Fluent's `MenuList` is.
 //!
 //! GPUI Base has no menu. What a menu is positioned with is Base's
-//! [`Popup`], which anchors a surface to a trigger and keeps it inside the
-//! window; the keys are Base's shared actions (`SelectUp`, `SelectDown`,
-//! `SelectLeft`, `SelectRight`, `SelectFirst`, `SelectLast`, `Cancel`), bound
-//! here in the menu's own key context. Everything else is local to this
+//! [`Positioner`], which puts a surface on the side of its trigger that has
+//! room and keeps it inside the window; the keys are Base's shared actions
+//! (`SelectUp`, `SelectDown`, `SelectLeft`, `SelectRight`, `SelectFirst`,
+//! `SelectLast`, `Cancel`), bound here in the menu's own key context. Everything else is local to this
 //! file: the open state, the items and their focus, the groups, the
 //! submenus and the wait before the pointer opens one, typing to jump to an
 //! item, the press outside that closes it, and the checkbox, radio and switch
@@ -27,17 +27,17 @@ use gpui_kit::base::actions::{
 use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::base::{
     A11yDisabledExt as _, Align, Easing, ElementExt as _, LayoutDirection, LogicalStyledExt as _,
-    Placement, Popup, Positioner, Scrollbar, ScrollbarPlacement, StyledExt as _,
-    TestSupportExt as _, Transition, transition,
+    Placement, Positioner, Scrollbar, ScrollbarPlacement, StyledExt as _, TestSupportExt as _,
+    Transition, transition,
 };
 use gpui_kit::{
-    A11ySubtreeBuilder, AccessibleAction, Anchor, Animation, AnimationExt as _, AnyElement, App,
+    A11ySubtreeBuilder, AccessibleAction, Animation, AnimationExt as _, AnyElement, App,
     AppContext as _, Bounds, BoxShadow, ClickEvent, Context, DispatchPhase, Element, ElementId,
     Entity, EntityId, FocusHandle, FontWeight, Global, GlobalElementId, HighlightStyle, Hitbox,
     HitboxBehavior, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, KeyBinding,
     KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId, Length,
     LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem, ParentElement as _,
-    Pixels, Point, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Pixels, Point, RenderOnce, Role, ScrollHandle, SharedString, Size, StatefulInteractiveElement,
     StyleRefinement, Styled as _, StyledText, Subscription, Task, Toggled, TouchDragEvent,
     TouchPhase, WeakEntity, WeakFocusHandle, Window, WindowId, accesskit, actions, canvas,
     deferred, div, point, prelude::FluentBuilder as _, px, relative, transparent_black,
@@ -50,7 +50,6 @@ use crate::icon::IconSlot;
 use crate::icon::glyph_pair;
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
-use crate::popover::{SurfacePlacement, entrance};
 use crate::tooltip::TooltipTarget;
 use crate::{Button, FluentSize, Icon, Sizable, Tooltip};
 
@@ -1079,11 +1078,38 @@ impl Element for MenuTriggerHost {
     }
 }
 
+/// Which edge of its trigger a [`Menu`]'s surface is in line with.
+///
+/// The edges follow the layout direction: the leading one is on the left in
+/// a left-to-right layout and on the right in a right-to-left one.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MenuAlign {
+    /// The leading edges are in line: Fluent's `below-start`.
+    #[default]
+    Start,
+    /// The trailing edges are in line, for a trigger at the end of a field or
+    /// a toolbar: Fluent's `below-end`.
+    End,
+}
+
+impl MenuAlign {
+    fn base(self) -> Align {
+        match self {
+            Self::Start => Align::Start,
+            Self::End => Align::End,
+        }
+    }
+}
+
 /// A Fluent 2 menu: a trigger, and the list of commands it opens.
 ///
 /// The surface opens under its trigger with their leading edges in line and
-/// no gap. It opens on a click of the trigger, or on Enter, Space or Down
-/// with the trigger focused, and focus moves to its first item. Up and Down
+/// no gap, or with their trailing edges in line under
+/// [`with_align`](Self::with_align). Where there is no room under the trigger
+/// and there is over it, it opens upwards. It opens on a click of the
+/// trigger, or on Enter, Space or Down with the trigger focused, and focus
+/// moves to its first item. Up and Down
 /// move between items, round the ends; Home and End go to the first and the
 /// last; typing a character goes to the next item that starts with it. In LTR,
 /// Right opens a submenu and Left closes it. In RTL, Left opens a submenu
@@ -1116,6 +1142,7 @@ pub struct Menu {
     id: ElementId,
     trigger: Option<BuildTrigger>,
     at: Option<Point<Pixels>>,
+    align: MenuAlign,
     list: MenuList,
     size: Option<FluentSize>,
     open: Option<bool>,
@@ -1136,6 +1163,7 @@ impl Menu {
             id: id.into(),
             trigger: None,
             at: None,
+            align: MenuAlign::default(),
             list: MenuList::new(),
             size: None,
             open: None,
@@ -1186,8 +1214,10 @@ impl Menu {
     /// Opens the menu at a place in the window, in place of under its
     /// trigger: a context menu, at the pointer.
     ///
-    /// The surface's top leading corner is put at `position`, and moved only
-    /// as far as keeps it inside the window. The application says when such
+    /// The surface's top leading corner is put at `position`, or its top
+    /// trailing one under [`MenuAlign::End`]. With no room below `position` and
+    /// enough above, the surface is over it instead, and it is moved as far as
+    /// keeps it inside the window. The application says when such
     /// a menu is open with [`open`](Self::open), and is told when it asks to
     /// close by [`on_open_change`](Self::on_open_change).
     ///
@@ -1198,6 +1228,18 @@ impl Menu {
     pub fn at(mut self, position: Point<Pixels>) -> Self {
         self.at = Some(position);
         self
+    }
+
+    /// Sets which edge of its trigger the surface is in line with, or which of
+    /// its corners is at the place it opens [`at`](Self::at).
+    pub fn with_align(mut self, align: MenuAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// Which edge of its trigger the surface is in line with.
+    pub fn align(&self) -> MenuAlign {
+        self.align
     }
 
     /// The rows of the menu and the columns they keep, in place of any it
@@ -1297,8 +1339,9 @@ impl Menu {
         self
     }
 
-    /// Opens the surface above its trigger instead of below it, for triggers
-    /// anchored along the bottom edge of a window such as a status bar.
+    /// Opens the surface above its trigger where there is room, instead of
+    /// below it, for triggers anchored along the bottom edge of a window such
+    /// as a status bar.
     pub(crate) fn open_above(mut self, above: bool) -> Self {
         self.open_above = above;
         self
@@ -1396,6 +1439,9 @@ pub(crate) struct MenuState {
     /// Hitbox of the trigger (or of an inline list's own rows), written in the
     /// current frame's prepaint.
     trigger: TriggerSlot,
+    /// Where the trigger was last drawn, open or closed, for placing the
+    /// surface. `None` until its first frame.
+    anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where each item was last drawn, by the item's id (for submenu
     /// positioning and keyboard activation event bounds).
     items: Rc<RefCell<HashMap<ElementId, Bounds<Pixels>>>>,
@@ -1500,6 +1546,7 @@ impl MenuState {
             hover: None,
             surfaces: Rc::default(),
             trigger: Rc::default(),
+            anchor: Rc::default(),
             items: Rc::default(),
             items_changed: false,
             activators: HashMap::new(),
@@ -1600,8 +1647,6 @@ pub(crate) struct Host {
     pub(crate) tab: (isize, bool),
     /// Whether the items' access keys are underlined.
     pub(crate) show_access_keys: bool,
-    /// Whether the root surface opens above its trigger.
-    pub(crate) open_above: bool,
     /// Where Left and Right go when they would leave the menu sideways.
     pub(crate) sideways: Option<Sideways>,
     /// Called before an item's command runs and closes the menu.
@@ -1790,7 +1835,6 @@ impl Host {
                         opening,
                         tab: (0, false),
                         show_access_keys: false,
-                        open_above: false,
                         sideways: None,
                         before_command: None,
                         exempt: None,
@@ -4592,7 +4636,6 @@ fn record_surface(host: &Host, level: usize, stroke: Pixels, cx: &App) -> impl I
                         opening,
                         tab: (0, false),
                         show_access_keys: false,
-                        open_above: false,
                         sideways: None,
                         before_command: None,
                         exempt: None,
@@ -4624,19 +4667,18 @@ fn record_surface(host: &Host, level: usize, stroke: Pixels, cx: &App) -> impl I
 
 /// Deferred root surface for a trigger-anchored [`Menu`].
 ///
-/// Base's [`Popup`] discards its `content` on its first frame while it
-/// measures the trigger. Deferring [`surface`] into a [`RenderOnce`] keeps
-/// that discarded frame from building the surface, mutating `levels`, or
-/// scheduling focus hand-off (which happens in [`column`]'s post-row prepaint
-/// tracker so layout-during-prepaint hosts such as cached views and
+/// Deferring [`surface`] into a [`RenderOnce`] builds it inside its layer, as
+/// the surface is laid out. Focus is handed off in [`column`]'s post-row
+/// prepaint tracker, so layout-during-prepaint hosts such as cached views and
 /// virtualized lists never make a second accessibility focus claim in the
-/// same frame).
+/// same frame.
 #[derive(IntoElement)]
 struct MenuSurface {
     host: Host,
     list: MenuList,
     entrance_id: ElementId,
     skip_entrance: bool,
+    side: Rc<Cell<Placement>>,
     size: FluentSize,
 }
 
@@ -4651,7 +4693,7 @@ impl RenderOnce for MenuSurface {
             0,
             self.entrance_id,
             self.skip_entrance,
-            None,
+            self.side,
             look,
             window,
             cx,
@@ -4664,7 +4706,43 @@ impl RenderOnce for MenuSurface {
     }
 }
 
-/// One open surface: the menu's own at level 0, a submenu's below it.
+/// Puts an open surface on `side` of `anchor`, in the window's popup layer.
+///
+/// It goes on the opposite side where only that has room for it. Where
+/// neither has, it goes on the side with more and is moved to stay inside the
+/// window. `resolved` is told the side before the surface is prepainted.
+#[allow(clippy::too_many_arguments)]
+fn hang(
+    anchor: Bounds<Pixels>,
+    side: Placement,
+    align: Align,
+    offset: Pixels,
+    resolved: Rc<Cell<Placement>>,
+    surface: impl IntoElement,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    crate::layer::defer_popup(
+        crate::layer::popup(),
+        Positioner::side(anchor)
+            .placement(side)
+            .align(align)
+            .offset(offset)
+            .margin(WINDOW_MARGIN)
+            .on_position(move |position| {
+                if let Some(side) = position.placement {
+                    resolved.set(side);
+                }
+            })
+            .occlude()
+            .child(surface),
+        window,
+        cx,
+    )
+}
+
+/// One open surface: the menu's own at level 0, a submenu's below it. `side`
+/// is the side of its opener it is on, known once it has been placed.
 #[allow(clippy::too_many_arguments)]
 fn surface(
     host: &Host,
@@ -4672,7 +4750,7 @@ fn surface(
     level: usize,
     entrance_id: ElementId,
     skip_entrance: bool,
-    resolved_side: Option<Rc<Cell<Placement>>>,
+    side: Rc<Cell<Placement>>,
     mut look: Look,
     window: &mut Window,
     cx: &mut App,
@@ -4801,30 +4879,13 @@ fn surface(
     if skip_entrance {
         return div().child(body).into_any_element();
     }
-    if let Some(resolved_side) = resolved_side {
-        return submenu_entrance(body.into_any_element(), entrance_id, resolved_side, cx);
-    }
-    let position = if level == 0 {
-        if host.open_above {
-            SurfacePlacement::Above
-        } else {
-            SurfacePlacement::Below
-        }
-    } else {
-        crate::popover::physical_placement(SurfacePlacement::After, cx)
-    };
-    entrance(div().child(body), entrance_id, position, cx)
+    entrance(body.into_any_element(), entrance_id, side, cx)
 }
 
-/// Entrance motion for a submenu whose horizontal side is resolved during
+/// Entrance motion for a surface whose side is resolved during
 /// `Positioner::prepaint` (including when lack of room flips it to the
 /// opposite side).
-fn submenu_entrance(
-    body: AnyElement,
-    id: ElementId,
-    resolved_side: Rc<Cell<Placement>>,
-    cx: &App,
-) -> AnyElement {
+fn entrance(body: AnyElement, id: ElementId, side: Rc<Cell<Placement>>, cx: &App) -> AnyElement {
     if cx.reduce_motion() {
         return div().child(body).into_any_element();
     }
@@ -4832,10 +4893,11 @@ fn submenu_entrance(
     let curve = theme.curve.decelerate_mid;
     let easing = cubic_bezier(curve.x1, curve.y1, curve.x2, curve.y2);
     let progress = Rc::new(Cell::new(0.0_f32));
-    let slide = SubmenuEntranceSlide {
-        resolved_side,
+    let slide = EntranceSlide {
+        side,
         progress: progress.clone(),
-        distance: theme.spacing.horizontal.m_nudge,
+        horizontal: theme.spacing.horizontal.m_nudge,
+        vertical: theme.spacing.vertical.m_nudge,
         child: body,
     };
     div()
@@ -4851,17 +4913,18 @@ fn submenu_entrance(
         .into_any_element()
 }
 
-/// Applies the horizontal entrance slide during `prepaint`, after the
-/// enclosing `Positioner` has resolved whether the submenu landed on the left
-/// or right side of its opener.
-struct SubmenuEntranceSlide {
-    resolved_side: Rc<Cell<Placement>>,
+/// Applies the entrance slide during `prepaint`, after the enclosing
+/// `Positioner` has resolved which side of its opener the surface landed on.
+struct EntranceSlide {
+    side: Rc<Cell<Placement>>,
     progress: Rc<Cell<f32>>,
-    distance: Pixels,
+    /// How far a surface beside its opener slides, and one over or under it.
+    horizontal: Pixels,
+    vertical: Pixels,
     child: AnyElement,
 }
 
-impl Element for SubmenuEntranceSlide {
+impl Element for EntranceSlide {
     type RequestLayoutState = ();
     type PrepaintState = ();
 
@@ -4892,16 +4955,19 @@ impl Element for SubmenuEntranceSlide {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        // Start nearer the opener and slide outward into place: a submenu on
+        // Start nearer the opener and slide outward into place: a surface on
         // the left slides from +distance to 0; one on the right slides from
         // -distance to 0.
-        let from = match self.resolved_side.get() {
-            Placement::Left => self.distance,
-            _ => -self.distance,
+        let from = match self.side.get() {
+            Placement::Left => point(self.horizontal, px(0.)),
+            Placement::Right => point(-self.horizontal, px(0.)),
+            Placement::Top => point(px(0.), self.vertical),
+            Placement::Bottom => point(px(0.), -self.vertical),
         };
-        let dx = from * (1. - self.progress.get());
-        if dx != px(0.) {
-            window.with_element_offset(point(dx, px(0.)), |window| {
+        let left = 1. - self.progress.get();
+        let offset = from.map(|from| window.pixel_snap(from * left));
+        if offset != Point::default() {
+            window.with_element_offset(offset, |window| {
                 self.child.prepaint(window, cx);
             });
         } else {
@@ -5583,32 +5649,24 @@ fn draw_item_row(
         let submenu_look = Look::new(cx.fluent(), submenu.size.unwrap_or(look.size))
             .with_max_width(submenu.max_width.or(look.max_width))
             .with_row_gap(submenu.row_gap.or(look.row_gap));
-        crate::layer::defer_popup(
-            crate::layer::popup(),
-            Positioner::side(item_bounds)
-                .placement(side)
-                .align(Align::Start)
-                .margin(WINDOW_MARGIN)
-                .on_position({
-                    let resolved_side = resolved_side.clone();
-                    move |pos| {
-                        if let Some(placement) = pos.placement {
-                            resolved_side.set(placement);
-                        }
-                    }
-                })
-                .occlude()
-                .child(surface(
-                    host,
-                    submenu,
-                    level + 1,
-                    entrance_id,
-                    skip_submenu_entrance,
-                    Some(resolved_side),
-                    submenu_look,
-                    window,
-                    cx,
-                )),
+        let surface = surface(
+            host,
+            submenu,
+            level + 1,
+            entrance_id,
+            skip_submenu_entrance,
+            resolved_side.clone(),
+            submenu_look,
+            window,
+            cx,
+        );
+        hang(
+            item_bounds,
+            side,
+            Align::Start,
+            px(0.),
+            resolved_side,
+            surface,
             window,
             cx,
         )
@@ -5846,7 +5904,6 @@ impl RenderOnce for Menu {
             show_access_keys: self
                 .show_access_keys
                 .unwrap_or_else(|| state.read(cx).opened_by_keyboard),
-            open_above: self.open_above,
             sideways: self.sideways,
             before_command: self.before_command,
             exempt: self.exempt,
@@ -5924,13 +5981,14 @@ impl RenderOnce for Menu {
                     .with_max_width(self.list.max_width)
                     .with_row_gap(self.list.row_gap);
                 let entrance_id = ElementId::from((self.id.clone(), "entrance"));
+                let side = Rc::new(Cell::new(Placement::Bottom));
                 let surface_el = surface(
                     &host,
                     self.list,
                     0,
                     entrance_id,
                     skip_entrance,
-                    None,
+                    side.clone(),
                     look,
                     window,
                     cx,
@@ -5939,17 +5997,13 @@ impl RenderOnce for Menu {
                     state.truncate_levels(state.path.len() + 1);
                     state.prune_items();
                 });
-                let corner = if LayoutDirection::global(cx).is_rtl() {
-                    Anchor::TopRight
-                } else {
-                    Anchor::TopLeft
-                };
-                crate::layer::defer_popup(
-                    crate::layer::popup(),
-                    Positioner::corner(corner, position)
-                        .margin(WINDOW_MARGIN)
-                        .occlude()
-                        .child(surface_el),
+                hang(
+                    Bounds::new(position, Size::default()),
+                    Placement::Bottom,
+                    self.align.base(),
+                    px(0.),
+                    side,
+                    surface_el,
                     window,
                     cx,
                 )
@@ -6017,58 +6071,80 @@ impl RenderOnce for Menu {
             .into_any_element(),
             None => div().into_any_element(),
         };
-        let anchor = if self.open_above {
-            Anchor::BottomLeft
-        } else {
-            Anchor::TopLeft
-        };
-        let offset = if self.open_above {
-            cx.fluent().spacing.vertical.xs
-        } else {
-            px(0.)
-        };
-        let popup = Popup::new(self.id.clone(), trigger)
-            .anchor(anchor)
-            .offset(offset)
-            .key_context(TRIGGER_CONTEXT)
-            .on_action({
-                let host = host.clone();
-                move |_: &SelectDown, window, cx| {
-                    let (can_toggle, is_open) = {
-                        let state = host.state.read(cx);
-                        let can_toggle = state
-                            .trigger
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|trigger| trigger.can_toggle);
-                        (can_toggle, state.is_currently_open(false, host.controlled))
-                    };
-                    if can_toggle && !is_open {
-                        host.set_open(true, window, cx);
-                    } else {
-                        cx.propagate();
+        // The surface is placed by where the trigger was in the last frame,
+        // which is noted while the menu is closed too. With no such frame, or
+        // when the trigger has moved, there is another.
+        let anchor = state.read(cx).anchor.clone();
+        let shown = open && !blocked;
+        let measure = canvas(
+            {
+                let anchor = anchor.clone();
+                move |bounds, window, _| {
+                    if anchor.replace(Some(bounds)) != Some(bounds) && shown {
+                        window.request_animation_frame();
                     }
                 }
-            });
-        let popup = if open && !blocked {
-            let entrance_id = ElementId::from((self.id, "entrance"));
-            popup.content(crate::layer::in_base_popup(MenuSurface {
-                host,
-                list: self.list,
-                entrance_id,
-                skip_entrance,
-                size: resolved_size,
-            }))
-        } else {
-            popup
-        };
-        // Base's Popup anchors its surface to its own box, which a block
-        // parent would stretch to its width, and the trigger with it. In a
-        // row of its own the popup is as wide as its trigger and no wider.
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0();
+        let content = anchor.get().filter(|_| shown).map(|anchor| {
+            let (side, offset) = if self.open_above {
+                (Placement::Top, cx.fluent().spacing.vertical.xs)
+            } else {
+                (Placement::Bottom, px(0.))
+            };
+            let resolved = Rc::new(Cell::new(side));
+            hang(
+                anchor,
+                side,
+                self.align.base(),
+                offset,
+                resolved.clone(),
+                MenuSurface {
+                    host: host.clone(),
+                    list: self.list,
+                    entrance_id: ElementId::from((self.id.clone(), "entrance")),
+                    skip_entrance,
+                    side: resolved,
+                    size: resolved_size,
+                },
+                window,
+                cx,
+            )
+        });
+        let anchored = div()
+            .id(self.id)
+            .key_context(TRIGGER_CONTEXT)
+            .on_action(move |_: &SelectDown, window, cx| {
+                let (can_toggle, is_open) = {
+                    let state = host.state.read(cx);
+                    let can_toggle = state
+                        .trigger
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|trigger| trigger.can_toggle);
+                    (can_toggle, state.is_currently_open(false, host.controlled))
+                };
+                if can_toggle && !is_open {
+                    host.set_open(true, window, cx);
+                } else {
+                    cx.propagate();
+                }
+            })
+            .child(trigger)
+            .child(measure)
+            .children(content);
+        // The surface hangs from this box, which a block parent would stretch
+        // to its width, and the trigger with it. In a row of its own the box
+        // is as wide as its trigger and no wider.
         div()
             .flex()
             .items_start()
-            .child(popup)
+            .child(anchored)
             .children(fallback_release_guard(window, cx))
             .into_any_element()
     }
@@ -6095,7 +6171,6 @@ impl RenderOnce for MenuList {
             opening,
             tab: (self.tab_index.unwrap_or(0), self.tab_stop.unwrap_or(true)),
             show_access_keys: false,
-            open_above: false,
             sideways: None,
             before_command: None,
             exempt: None,

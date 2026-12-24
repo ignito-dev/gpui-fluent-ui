@@ -74,7 +74,8 @@ On `Menu`:
 | --- | --- | --- |
 | Trigger | `trigger(impl MenuTrigger)` | What the menu opens from: a `Button`, or any element that takes a click. The click that opens or closes the menu ends at the trigger |
 | Trigger with a tooltip | `trigger_with_tooltip(trigger, Tooltip)` | For an icon-only trigger: the tooltip names or describes it, and is not shown while the menu is open |
-| At a point | `at(Point<Pixels>)` | Opens the menu with its top leading corner at a place in the window, moved only to keep it inside: a context menu. A menu with no trigger takes no room in the layout; one with a trigger keeps it |
+| Alignment | `with_align(MenuAlign)` | `Start` (default): the menu's leading edge is in line with its trigger's. `End`: the trailing edges are in line, for a trigger at the end of a field or a toolbar. The edges follow the layout direction |
+| At a point | `at(Point<Pixels>)` | Opens the menu with its top leading corner at a place in the window: a context menu. With no room below, the menu opens upwards from that place. A menu with no trigger takes no room in the layout; one with a trigger keeps it. `with_align(MenuAlign::End)` puts the trailing corner there |
 | Rows | `item(MenuItem)`, `entry(impl Into<MenuEntry>)`, `entries(..)`, `divider()`, `header(text)`, or `list(MenuList)` in place of them all | |
 | Columns | `has_icons(bool)`, `has_checkmarks(bool)` | Keep the icon or check mark column for every item, so the text of each item lines up |
 | Open, controlled | `open(bool)` | The application owns whether it is open |
@@ -114,9 +115,16 @@ or a group, give back what was built.
 The split item reference follows Fluent's SplitMenuItem story, with the
 submenu owning the split group and its popover.
 
-The surface opens under its trigger with their leading edges in line, and
-fades and slides 10px into place. Submenus slide away from the opening item,
-including when a window edge forces them to open on the opposite side.
+The surface opens under its trigger with their leading edges in line, or
+their trailing edges with `with_align(MenuAlign::End)`. Where there is no room
+under the trigger and there is above it, the menu opens upwards. Where there is
+room on neither side it takes the roomier one and is kept inside the window.
+A menu that opens above its trigger, as a status bar's does, turns downwards in
+the same way.
+
+It fades and slides 10px into place, away from its trigger. Submenus slide away
+from the opening item, including when a window edge forces them to open on the
+opposite side.
 If a controlled menu stays open behind a modal dialog, it and its open
 submenus return in place when the dialog closes. Opening a new submenu or
 reopening a closed one plays its usual animation. Under reduced motion,
@@ -367,8 +375,9 @@ says so. The trigger says whether the menu is open. A group is
 Under `LayoutDirection::Rtl`, menu rows, group headers, split items, and switch
 indicators lay out right to left. Submenu chevrons point left. Submenus
 prefer the left and can open on the right if space is tight. Left opens
-a submenu and Right closes it. `Menu::at` anchors the surface's top-right
-corner so it grows leftward.
+a submenu and Right closes it. `Menu::at` puts the surface's right corner at
+the point so it grows leftward. `MenuAlign::Start` is the right edge and
+`MenuAlign::End` the left one.
 
 Moving the pointer to an item gives it focus and opens its
 submenu once it has rested there for the theme's gentle duration. A primary or
@@ -406,6 +415,8 @@ submenu is a `MenuList` given to its item rather than a nested `Menu`.
 `MenuItemCheckbox`, `MenuItemRadio`, `MenuItemSwitch` and `MenuItemLink` are
 `MenuItem` with `checkbox`, `radio`, `switch` or `link`, and the checked
 values are the application's: `checkedValues` and `onCheckedValueChange` are
-each item's own value and `on_change`. Fluent's `openOnContext` is `at`.
+each item's own value and `on_change`. Fluent's `openOnContext` is `at`. Of its
+`positioning`, `below-start` is the default and `below-end` is
+`with_align(MenuAlign::End)`.
 A `MenuList` drawn by itself is Fluent's `MenuList` outside a `Menu`; its
 `hasIcons` and `hasCheckmarks` are the same builders.

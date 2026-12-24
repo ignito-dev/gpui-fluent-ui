@@ -31,7 +31,7 @@ components! {
     input "input": Input, InputAppearance, InputEnter, InputEvent, InputState;
     popover "popover": Popover, PopoverAppearance, SurfacePlacement;
     tooltip "tooltip"(init): Tooltip, TooltipAppearance, TooltipRelationship, TooltipTarget;
-    menu "menu"(init): Menu, MenuDivider, MenuEntry, MenuGroup, MenuGroupHeader, MenuItem, MenuList, MenuSplitItem, MenuTrigger;
+    menu "menu"(init): Menu, MenuAlign, MenuDivider, MenuEntry, MenuGroup, MenuGroupHeader, MenuItem, MenuList, MenuSplitItem, MenuTrigger;
     spinbutton "spinbutton"(init): SpinButton, SpinButtonAppearance, SpinButtonError;
     textarea "textarea"(init): Textarea, TextareaAppearance, TextareaResize, TextareaState;
     radio "radio": Radio, RadioGroup, RadioGroupLayout, RadioLabelPosition;

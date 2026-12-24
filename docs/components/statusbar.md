@@ -160,6 +160,7 @@ the [`MenuList`](menu.md#sizes) has an explicit size.
   separator is 12px.
 - **A menu opens above its item**, anchored to the trigger's top-start edge
   with a `spacingVerticalXS` (4px) offset so it clears the status bar's top
-  stroke and never obscures the bar or its items.
+  stroke and never obscures the bar or its items. Where there is no room above
+  the bar and there is below it, the menu opens downwards.
 - **The bar keeps nothing.** Counts, zoom level, layout, and sync status are
   the application's, given as each item's text.

@@ -258,7 +258,9 @@ fn a_secondary_press_while_open_opens_it_again_at_the_new_point(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn a_menu_opened_near_the_windows_edge_is_kept_8px_inside_it(cx: &mut TestAppContext) {
+fn a_menu_opened_near_the_windows_corner_opens_upwards_and_is_kept_inside_it(
+    cx: &mut TestAppContext,
+) {
     let log: Log = Rc::default();
     let window = mount(cx, SMALL_WINDOW, {
         let log = log.clone();
@@ -278,8 +280,9 @@ fn a_menu_opened_near_the_windows_edge_is_kept_8px_inside_it(cx: &mut TestAppCon
         right_click_at(window, "area", 595., 435., cx);
         let surface = bounds_of(window, part::SURFACE);
         assert_eq!(surface.right(), px(640. - 8.));
-        assert_eq!(surface.bottom(), px(480. - 8.));
-        // Room enough beside the press: it is not moved at all.
+        // With no room under the press it is over it.
+        assert_eq!(surface.bottom(), px(20. + 435.));
+        // Room enough beside and under the press: it is not moved at all.
         press(window, "escape", cx);
         right_click_at(window, "area", 100., 50., cx);
         assert_eq!(
