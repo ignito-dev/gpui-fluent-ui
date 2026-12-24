@@ -76,7 +76,7 @@ A split button whose second half opens something other than a `Menu` sets
 | Open | `expanded(bool)` | While `true` the menu half takes its appearance's selected colours. A `Menu` sets it |
 | Disabled | `disabled(true)` | Both halves refuse activation and leave the tab order |
 | Disabled, still focusable | `disabled_focusable(true)` | Both halves look and are announced disabled, and refuse activation, but stay tab stops |
-| Access key | `access_key(char)` | Alt and the key do the action, not open the menu. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key do the action, not open the menu. See [Access keys](README.md#access-keys) |
 
 Each half has its own hover, pressed and focus look, and its own focus ring,
 square on the side where the halves meet. `track_focus` and

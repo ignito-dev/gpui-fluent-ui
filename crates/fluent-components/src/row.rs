@@ -622,17 +622,21 @@ pub(crate) fn guard_composing<E: InteractiveElement, S: ComposingHost>(
     element: E,
     state: &Entity<S>,
     extra_contexts: &[&str],
+    window: &Window,
+    cx: &App,
 ) -> E {
     let element = element.key_context(text_host_context(extra_contexts));
     let escape_state = state.clone();
     let cancel_state = state.clone();
     let tab_state = state.clone();
     let key_state = state.clone();
+    let composing: crate::access_key::Composing =
+        std::rc::Rc::new(move |window, cx| is_active_composing(&key_state, window, cx));
+    crate::access_key::add_editor(&composing, window, cx);
     let element = element
-        .capture_key_down(move |event, window, cx| {
-            if event.keystroke.modifiers.alt && is_active_composing(&key_state, window, cx) {
-                crate::access_key::composing(window, cx);
-            }
+        // Asked for as long as the element is drawn.
+        .capture_key_down(move |_, _, _| {
+            let _held = &composing;
         })
         .capture_action(move |_: &InputEscape, window, cx| {
             if is_active_composing(&escape_state, window, cx) {

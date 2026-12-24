@@ -164,6 +164,7 @@ impl Render for LabelPage {
         )
         .examples([
             example!(lead, label::lead(window, cx)),
+            example!("Focusing the control", label::for_control(window, cx)),
             example!("Size and weight", label::sizes()),
             example!("Disabled", label::disabled()),
         ]);

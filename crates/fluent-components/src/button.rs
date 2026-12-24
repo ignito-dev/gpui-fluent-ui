@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key::AccessKey;
 use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 #[cfg(feature = "splitbutton")]
@@ -141,7 +142,7 @@ pub struct Button {
     menu_button: bool,
     /// `None` for a button that opens nothing.
     expanded: Option<bool>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     /// Set on the two halves of a `SplitButton`.
     #[cfg(feature = "splitbutton")]
     split_half: Option<Half>,
@@ -596,15 +597,17 @@ impl Button {
     /// itself, so `'A'` is the second word's in "Replace All", and a key alone
     /// in brackets, as in "開く(O)...", comes before both. An open
     /// dialog, drawer or popover with focus has its keys to itself or before
-    /// the page's, and a `MenuBar`'s come last. The
-    /// application's own binding of the keystroke wins over all of them.
+    /// the page's, and a `MenuBar`'s come last. The keys of the page and the
+    /// bar come after the application's own bindings of the keystroke. Those of
+    /// an open surface come before them, unless what has focus inside it
+    /// handles the binding itself.
     ///
     /// It needs GPUI Kit's `Root` as the window's root, and does nothing on
     /// macOS, where Option and a letter type a character. Nothing is
     /// underlined while nothing in the window has focus, though the key
     /// works.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -1251,11 +1254,15 @@ impl RenderOnce for Button {
             .access_key
             .and_then(|key| crate::access_key::shortcut(key, cx));
         let access_key = self.access_key.filter(|_| interactive);
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if !interactive {
+                return crate::access_key::claim(key).into_any_element();
+            }
             #[cfg(feature = "popover")]
             if self.expanded.is_some() && crate::popover::in_trigger(window) {
                 let toggle = crate::expand::toggle_popover(&focus_handle);
-                return crate::access_key::target(key, &focus_handle, true, Some(toggle));
+                return crate::access_key::target(key, &focus_handle, true, Some(toggle))
+                    .into_any_element();
             }
             crate::access_key::target(
                 key,
@@ -1263,6 +1270,7 @@ impl RenderOnce for Button {
                 self.focus_on_press,
                 self.on_click.clone(),
             )
+            .into_any_element()
         });
         // Everything the pointer changes is drawn from this one answer: the
         // fill, the stroke, the label and the glyphs.
@@ -1652,7 +1660,7 @@ impl RenderOnce for Button {
                     return this.child(wrapped_label(label, role, weight, underline));
                 }
                 let label = Text::new(label)
-                    .access_key(access_key)
+                    .underline_key(access_key)
                     .presentational(true)
                     .with_id(part::LABEL)
                     .with_role(role)

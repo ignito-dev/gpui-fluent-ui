@@ -18,6 +18,7 @@ use gpui_kit::{
 use smallvec::SmallVec;
 
 use crate::FluentSize;
+use crate::access_key::AccessKey;
 
 /// A step on Fluent 2's named type ramp.
 ///
@@ -327,7 +328,7 @@ pub struct Text {
     wrap: bool,
     tone: TextTone,
     color: Option<Hsla>,
-    access_key: Option<char>,
+    underline_key: Option<AccessKey>,
     style: StyleRefinement,
     children: SmallVec<[AnyElement; 1]>,
 }
@@ -354,7 +355,7 @@ impl Text {
             wrap: true,
             tone: TextTone::default(),
             color: None,
-            access_key: None,
+            underline_key: None,
             style: StyleRefinement::default(),
             children: SmallVec::from_iter([text.into_any_element()]),
         }
@@ -379,7 +380,7 @@ impl Text {
             wrap: true,
             tone: TextTone::default(),
             color: None,
-            access_key: None,
+            underline_key: None,
             style: StyleRefinement::default(),
             children: SmallVec::new(),
         }
@@ -398,8 +399,8 @@ impl Text {
     }
 
     /// Underlines `key` in the text while the window shows its access keys.
-    pub(crate) fn access_key(mut self, key: Option<char>) -> Self {
-        self.access_key = key;
+    pub(crate) fn underline_key(mut self, key: Option<AccessKey>) -> Self {
+        self.underline_key = key;
         self
     }
 
@@ -556,7 +557,7 @@ impl RenderOnce for Text {
         use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _};
 
         if let Some(content) = &self.content
-            && let Some(at) = crate::access_key::shown(content, self.access_key, window, cx)
+            && let Some(at) = crate::access_key::shown(content, self.underline_key, window, cx)
             && let Some(plain) = self.children.first_mut()
         {
             let thickness = cx.fluent().stroke.thin;

@@ -948,7 +948,7 @@ impl RenderOnce for SpinButton {
             .disabled(disabled)
             .when(disabled, |frame| frame.key_context(CONTEXT))
             .when(!disabled, |frame| {
-                crate::row::guard_composing(frame, &self.state, &[CONTEXT])
+                crate::row::guard_composing(frame, &self.state, &[CONTEXT], window, cx)
             })
             .relative()
             .flex_row_dir(cx)

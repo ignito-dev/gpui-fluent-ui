@@ -566,7 +566,7 @@ impl Editor {
                 } else {
                     &[]
                 };
-                crate::row::guard_composing(frame, &self.state, extra)
+                crate::row::guard_composing(frame, &self.state, extra, window, cx)
             })
             .on_key_down({
                 let keyboard = keyboard.clone();

@@ -1031,7 +1031,7 @@ impl RenderOnce for FontPicker {
             .when(disabled, |this| this.key_context(CONTEXT))
             .flex()
             .when(!disabled, |this| {
-                let this = crate::row::guard_composing(this, &input, &[CONTEXT]);
+                let this = crate::row::guard_composing(this, &input, &[CONTEXT], window, cx);
                 let this = crate::row::guard_composing_confirm(this, &input);
                 // The editor keeps the arrows and the page keys for its caret
                 // and goes no further, so they are taken before it.

@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::access_key::AccessKey;
 use crate::{FluentSize, Icon, Label, Sizable, TextRole};
 
 /// The element ids of a field's parts, below the field's own id.
@@ -297,7 +298,7 @@ pub struct Field {
     validation_message: Option<SharedString>,
     hint: Option<SharedString>,
     info: Option<SharedString>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     style: StyleRefinement,
 }
 
@@ -458,8 +459,8 @@ impl Field {
     /// is held. A control that is a child of the field is focused at its
     /// first tab stop. Which character to choose, and what comes first where
     /// several controls have it, is as for a Button's access key.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -568,7 +569,10 @@ impl RenderOnce for Field {
         let access_key = self.access_key.filter(|_| !disabled);
         // The box of a control that is a child, whose own focus is not known.
         let mut control_box = None;
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if disabled {
+                return crate::access_key::claim(key).into_any_element();
+            }
             if let Some(control) = &focus_handle {
                 return crate::access_key::target(key, control, true, None).into_any_element();
             }
@@ -650,7 +654,7 @@ impl RenderOnce for Field {
                 // opens its surface and does not reach the control.
                 Some(info) => this.child(
                     crate::InfoLabel::new("field-label", self.label.clone())
-                        .access_key(access_key)
+                        .underline_key(access_key)
                         .info(info)
                         .with_size(size)
                         .required(self.required)
@@ -659,7 +663,7 @@ impl RenderOnce for Field {
                 None => this.child(
                     Label::new(self.label.clone())
                         .with_id("field-label")
-                        .access_key(access_key)
+                        .underline_key(access_key)
                         .with_size(size)
                         .required(self.required)
                         .disabled(greyed),

@@ -271,7 +271,8 @@ this library's own, from the component's tests.
 node by its `NodeId`. GPUI derives an element's `NodeId` from its global
 element id in `accesskit_node_id`, which is `pub(crate)`
 (`gpui/element.rs:268`), and offers no other way to learn it. So a Label
-cannot point at its control, a Field cannot attach its hint, and a combobox
+cannot point at its control here (`for_control` is for the click and the access
+key only), a Field cannot attach its hint, and a combobox
 cannot name the list it controls. The convention is to copy the text: the
 label becomes the control's `aria_label`, the hint and the error its
 `aria_description`. The cost is that the text is fixed when the control is
@@ -280,8 +281,8 @@ built, which is every frame in GPUI, so it stays current.
 **Access keys.** A control with an `access_key` gives it to GPUI as its key
 shortcut, `Alt+S`, except on macOS. GPUI 0.3.0 keeps it in its accessibility
 tree and does not pass it to the system, so no screen reader says it. A
-`Field` does not give its key at all: the node with focus is its control's,
-and Base's text editor has no place for a shortcut. If a key matters to
+`Field`, a `Label` and an `InfoLabel` do not give theirs at all: the node with
+focus is the control's, and Base's text editor has no place for a shortcut. If a key matters to
 people who do not see the underline, name it where they will hear it, in a
 hint or a help page.
 

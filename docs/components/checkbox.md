@@ -49,7 +49,7 @@ impl Render for Options {
 | Three-state value | `state(CheckboxState)` | `Unchecked` (default), `Checked`, `Indeterminate` |
 | Mixed | `indeterminate(bool)` | `true` shows the mixed state, for a checkbox that summarises a partly selected group; `false` leaves the value as it was |
 | Change | `on_change(impl Fn(&CheckboxState, &mut Window, &mut App) + 'static)` | Called with the state asked for: `Checked` from unchecked and from mixed, `Unchecked` from checked |
-| Access key | `access_key(char)` | Alt and the key change the checkbox as a click does. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key change the checkbox as a click does. See [Access keys](README.md#access-keys) |
 | Label | `label(impl Into<SharedString>)` | The text beside the box, which is also the checkbox's name. In a checkbox narrower than its label (`max_w(px(400.))`, or a narrow column) the label wraps under itself and the box stays at the first line |
 | Label side | `with_label_position(CheckboxLabelPosition)` | `After` the box (default), or `Before` it, for a row of labelled controls in a form |
 | Required | `required(bool)` | Marks the label with a red asterisk after its text, as Fluent's `Label` does, and describes the checkbox as required to a screen reader. The asterisk is grey while the checkbox is disabled |

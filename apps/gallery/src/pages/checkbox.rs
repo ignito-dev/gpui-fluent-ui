@@ -361,6 +361,7 @@ impl Render for CheckboxPage {
             example!("Mixed", checkbox::mixed(window, cx)),
             example!("Label position", checkbox::label_position(window, cx)),
             example!("Size", checkbox::sizes(window, cx)),
+            example!("Access keys", checkbox::access_keys(window, cx)),
             example!("Disabled", checkbox::disabled()),
         ]);
         specimen::component_page(&self.scroll, header, groups).into_any_element()

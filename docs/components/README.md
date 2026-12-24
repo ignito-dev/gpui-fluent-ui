@@ -50,7 +50,7 @@ and [FontPicker](fontpicker.md). Elsewhere they are 2px apart, as Fluent has the
 An access key is a letter that works a control with Alt from anywhere in the
 window. `Button`, `CompoundButton`, `SplitButton`, `Checkbox`, `Radio`,
 `Switch`, `Field` and the menus of a [MenuBar](menubar.md) take one with
-`access_key(char)`:
+`access_key`:
 
 ```rust
 Button::new("replace-all").label("Replace All").access_key('A')
@@ -61,6 +61,42 @@ either case is underlined, unless the key is a capital the label has: `'A'`
 above is the second word's. A letter that is not in the label still works
 and is not shown, so add it to a label in another script yourself: "查找(F)".
 A key alone in brackets is underlined before any other.
+
+Where a translator marked another letter, say which with `AccessKey`. It takes
+the place of the letter in the label, in bytes, as `str::find` counts them:
+
+```rust
+use gpui_fluent_ui::component::{AccessKey, Checkbox};
+
+// The c of "case", not of "Match". In a Windows caption: "Match &case".
+Checkbox::new("match-case").label("Match case").access_key(AccessKey::new('c').at(6))
+```
+
+The place decides only what is underlined. One that does not hold the key's
+letter is ignored, as after a change to the label's text.
+
+A control that shows no text of its own, as a text field, has its letter in the
+label beside it. A `Field` takes the key for the control in it. Outside a
+`Field`, give the [Label](label.md) or [InfoLabel](infolabel.md) the key and the
+control's focus handle. The key and a click on the label then focus the control:
+
+```rust
+Label::new("Name").access_key('n').for_control(&self.name.focus_handle(cx))
+```
+
+Any letter a key types without AltGr can be an access key: `'н'`, `'ö'`, `'ı'`.
+On a keyboard layout with letters of another script, a key first stands for the
+letter it types, everywhere in the window, and only if no control has that for
+the Latin letter in its place. So Alt and н, which is also Y, works a control
+with `'н'` before one with `'y'`, and a caption that stayed in English keeps
+working on a Russian layout. A disabled control keeps its letter: the key does
+nothing then, rather than work another control.
+
+- A letter typed with AltGr or after a dead key, as Polish ą on many layouts,
+  cannot be pressed with Alt. Choose another letter of the label.
+- For Chinese, Japanese and Korean, add a Latin letter to the label in brackets.
+- In Turkish, `'i'` and `'ı'` are different letters, and so are `'İ'` and `'ı'`.
+  `'I'` answers to both keys: write the small letter, `'ı'`, for the key ı alone.
 
 The items of a menu have access keys too, pressed without Alt while the menu
 is open. A menu that the keyboard opened underlines them, and its submenus do
@@ -89,7 +125,27 @@ What is nearest to the keyboard comes first:
    surface as a control in view with the same letter, the key moves between them
    all.
 
-The application's own binding of the keystroke wins over all of these.
+On the page and in the menu bar, the application's own binding of the
+keystroke comes before all of these. In an open dialog, drawer or popover it
+comes after them, so a shortcut of the main window does not take a letter from
+the dialog over it:
+
+- A modal surface, or one that traps focus, answers for all its controls. One
+  that leaves the page in reach answers while it has focus, for its controls in
+  view.
+- The binding still comes first if it belongs to what has focus in the surface:
+  if only that handles its action, or if its key context is found only there. So
+  Alt+C remains Match case in a `FindBar` in a dialog.
+- A binding of several keys that has begun is gone through with.
+- An `on_key_down` listener in the surface does not hear a key that works one of
+  its controls.
+- The key does nothing more until it is released, also if it closed the
+  dialog.
+
+An application that takes Alt and a letter in its own `intercept_keystrokes`
+must not also give a control that letter: every interceptor hears the key, so
+both would act.
+
 Ctrl+Alt, which is AltGr on many keyboards, and a keystroke that types a
 character are left alone. On macOS, Option and a letter type a character.
 Controls ignore `access_key` there. A menu still accepts a letter on its own

@@ -12,6 +12,7 @@ use gpui_kit::{
     StyleRefinement, Styled, TextRun, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::access_key::AccessKey;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     FluentSize, Icon, Sizable, Text, TextRole,
@@ -108,7 +109,7 @@ pub struct Checkbox {
     on_change: Option<ChangeHandler>,
     accessibility_label: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
-    access_key: Option<char>,
+    access_key: Option<AccessKey>,
     tab_index: isize,
     tab_stop: bool,
     style: StyleRefinement,
@@ -239,8 +240,8 @@ impl Checkbox {
     /// anywhere in the window, and it is underlined in the label while Alt
     /// is held. Which character to choose, and what comes first where several
     /// controls have it, is as for a Button's access key.
-    pub fn access_key(mut self, key: char) -> Self {
-        self.access_key = Some(key);
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.access_key = Some(key.into());
         self
     }
 
@@ -389,14 +390,17 @@ impl RenderOnce for Checkbox {
             .access_key
             .and_then(|key| crate::access_key::shortcut(key, cx));
         let access_key = self.access_key.filter(|_| interactive);
-        let access_target = access_key.map(|key| {
+        let access_target = self.access_key.map(|key| {
+            if !interactive {
+                return crate::access_key::claim(key).into_any_element();
+            }
             // As a click does: a mixed checkbox becomes checked.
             let next = match self.state {
                 CheckboxState::Checked => CheckboxState::Unchecked,
                 CheckboxState::Unchecked | CheckboxState::Indeterminate => CheckboxState::Checked,
             };
             let change = crate::access_key::change(self.on_change.as_ref(), next);
-            crate::access_key::target(key, &focus_handle, true, change)
+            crate::access_key::target(key, &focus_handle, true, change).into_any_element()
         });
         // The indicator, its glyph and the label take the pointer's colours
         // from one answer.
@@ -481,7 +485,7 @@ impl RenderOnce for Checkbox {
                 }
             };
             let text = Text::new(label.clone())
-                .access_key(access_key)
+                .underline_key(access_key)
                 .presentational(true)
                 .with_role(style.label_role)
                 .font_family(font_family.clone())

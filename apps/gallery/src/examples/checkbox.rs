@@ -2,7 +2,9 @@
 
 use gpui_fluent_ui::Styled as _;
 use gpui_fluent_ui::component::layout::{Space, row, stack};
-use gpui_fluent_ui::component::{Checkbox, CheckboxLabelPosition, CheckboxState, Sizable as _};
+use gpui_fluent_ui::component::{
+    AccessKey, Checkbox, CheckboxLabelPosition, CheckboxState, Sizable as _,
+};
 use gpui_fluent_ui::{App, Entity, IntoElement, ParentElement, Window};
 
 pub const SOURCE: &str = include_str!("checkbox.rs");
@@ -112,6 +114,20 @@ pub fn sizes(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(checkbox("checkbox-example/small-box", "Small", small, cx).small())
         .child(checkbox("checkbox-example/medium-box", "Medium", medium, cx).medium())
         .child(checkbox("checkbox-example/large-box", "Large", large, cx).large())
+}
+
+/// Hold Alt to see the letter that works each box. `AccessKey::at` underlines the
+/// c of “case”, not the one of “Match”.
+pub fn access_keys(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let case = window.use_keyed_state("checkbox-example/case", cx, |_, _| true);
+    let word = window.use_keyed_state("checkbox-example/word", cx, |_, _| false);
+    row(Space::S)
+        .flex_wrap()
+        .child(
+            checkbox("checkbox-example/case-box", "Match case", case, cx)
+                .access_key(AccessKey::new('c').at("Match ".len())),
+        )
+        .child(checkbox("checkbox-example/word-box", "Whole word", word, cx).access_key('w'))
 }
 
 /// Keep the current selection visible when a choice is disabled.

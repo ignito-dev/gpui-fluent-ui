@@ -85,6 +85,35 @@
 - Fix the open lists of `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox` and
   `TagPicker` losing sight of the option the keyboard is on when the application
   changes its density or text size.
+- Add `AccessKey`, for a control whose underlined letter is not the first one in
+  its label: `access_key(AccessKey::new('c').at(6))` underlines the c of "case" in
+  "Match case". Every `access_key` now takes `impl Into<AccessKey>`, so
+  `access_key('c')` still compiles.
+- Letters outside ASCII work as access keys, such as `access_key('н')` or
+  `access_key('ö')`. Alt and a key first works the control that has the letter
+  the key types. On a layout of another script, if no control has that, it works
+  the one with the key's Latin letter, such as `access_key('y')`. Before, only
+  the name the platform gives the key counted with Alt, and only what it types in
+  an open menu. Both now ask for the two letters in the same order. İ and i, and I
+  and ı, count as one letter in two cases.
+- **Behaviour change:** a disabled control or menu keeps its access key. Where a
+  key stands for two letters it then does nothing, rather than work the control
+  with the other one.
+- **Behaviour change:** while a dialog, drawer or popover is open, its access keys
+  come before the application's key bindings and before `on_key_down` listeners.
+  Before, a shortcut of the main window such as Alt+S took the letter from a
+  button in the dialog. This holds in a modal surface and in one that traps
+  focus, and in any other while it has focus and the control is in view. A
+  binding that belongs to what has focus inside the surface still comes first, as
+  do marked text and keystrokes that type a character. On the page and in a
+  `MenuBar`, bindings still come first. An application that takes Alt and a letter
+  in its own `intercept_keystrokes` must not also give a control in a dialog that
+  letter, or both act: remove one of the two.
+- Add `for_control(&FocusHandle)` and `access_key` to `Label` and `InfoLabel`. A
+  click on the label, or Alt and its letter, focuses the control the label
+  names. A label without `for_control` is unchanged.
+- Fix a held access key that closes a dialog and then works a control or a
+  shortcut of the page behind it.
 
 ## 0.2.3-alpha (2026-12-23)
 

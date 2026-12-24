@@ -103,10 +103,10 @@ before the bar took it, so a handler that dispatches an action with
 | --- | --- | --- |
 | A menu | `menu(MenuBarMenu)`, `menus(impl IntoIterator<Item = MenuBarMenu>)` | In order, start to end |
 | Its name and id | `MenuBarMenu::new(id, label)` | The id must be the menu's own in the bar, and its items' ids unique across the whole bar |
-| Its access key | `MenuBarMenu::access_key(char)` | One character of the name, unique in the bar: `f` for File |
+| Its access key | `MenuBarMenu::access_key(impl Into<AccessKey>)` | One character of the name, unique in the bar: `f` for File |
 | Its rows | `item(MenuItem)`, `entry(impl Into<MenuEntry>)`, `entries(…)`, `divider()`, `header(…)`, `list(MenuList)`, `has_icons(bool)`, `has_checkmarks(bool)` | As [Menu](menu.md)'s |
 | A disabled menu | `MenuBarMenu::disabled(bool)` | Drawn disabled; it does not open and the keyboard passes over it |
-| An item's access key | `MenuItem::access_key(char)` | Underlined while the menu was opened by the keyboard; pressing it activates the item |
+| An item's access key | `MenuItem::access_key(impl Into<AccessKey>)` | Underlined while the menu was opened by the keyboard; pressing it activates the item |
 | Collapsed | `collapsed(bool)` | One menu button holding every menu as a submenu, for a narrow window |
 | The window's keys | `window_keys(bool)` | `true` by default: Alt, F10 and Alt+letter reach the bar from anywhere in its window. Give them to one bar a window |
 | Size | `Sizable` (`small()`, `medium()`, `large()`, `with_size(FluentSize)`) | Unset by default (follows `control_size`); Small uses 24px items in a 32px bar and opens small menus; Large maps to Medium |
@@ -150,7 +150,7 @@ and a letter together are left to text input.
 | Where | Key | Does |
 | --- | --- | --- |
 | anywhere in the window | Alt (pressed and released alone), F10 | Enters key mode: the first menu's name has focus, and every access key is underlined (ignored while a modal dialog or drawer blocks the bar) |
-| anywhere in the window | Alt+letter | Outside macOS, opens the menu with that access key, its first item focused, unless the application binds the keystroke, a control on the page has the same access key, or a modal dialog or drawer blocks the bar. Ctrl+Alt (AltGr) does not count, nor a keystroke a text field takes as a character |
+| anywhere in the window | Alt+letter | Outside macOS, opens the menu with that access key, its first item focused, unless the application binds the keystroke, an open dialog, drawer or popover or a control on the page has the same access key, or a modal dialog or drawer blocks the bar. Ctrl+Alt (AltGr) does not count, nor a keystroke a text field takes as a character |
 | on a menu's name | Left, Right | The previous or next menu, round the ends, passing over a disabled one (follows visual direction under `LayoutDirection::Rtl`: Left moves to the next menu, Right to the previous) |
 | on a menu's name | Home, End | The first or the last menu |
 | on a menu's name | Down, Enter, Space | Opens that menu on its first item |

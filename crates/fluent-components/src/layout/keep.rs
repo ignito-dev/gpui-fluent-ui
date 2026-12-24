@@ -29,7 +29,7 @@ use gpui_kit::{
     WindowId, div, point, px,
 };
 
-use crate::access_key::{AccessKeys, is_key, single_char};
+use crate::access_key::AccessKeys;
 
 /// The origin during dispatch and the destination while the key is held.
 enum Traversal {
@@ -41,8 +41,12 @@ enum Traversal {
         target: WeakFocusHandle,
         shifted: bool,
     },
-    /// The access key `key` focused `target`, or a tab stop inside it.
-    Reached { target: WeakFocusHandle, key: char },
+    /// An access key, which the platform names `key`, focused `target`, or a
+    /// tab stop inside it.
+    Reached {
+        target: WeakFocusHandle,
+        key: String,
+    },
 }
 
 /// Where the window's access keys say what they focused, for the release of
@@ -51,11 +55,12 @@ enum Traversal {
 pub(crate) struct Reach(Rc<Cell<Option<Traversal>>>);
 
 impl Reach {
-    /// The access key `key` has focused `target`, or a tab stop inside it.
-    pub(crate) fn reached(&self, target: &FocusHandle, key: char) {
+    /// An access key, which the platform names `key`, has focused `target`, or
+    /// a tab stop inside it.
+    pub(crate) fn reached(&self, target: &FocusHandle, key: &str) {
         self.0.set(Some(Traversal::Reached {
             target: target.downgrade(),
-            key,
+            key: key.to_owned(),
         }));
     }
 
@@ -111,7 +116,7 @@ impl TabFocus {
             let pending = pressed.take();
             // The letter of an access key repeats while it is held.
             if let Some(Traversal::Reached { key: held, .. }) = &pending
-                && single_char(&key.key).is_some_and(|typed| is_key(*held, typed))
+                && *held == key.key
             {
                 return pressed.set(pending);
             }
@@ -309,6 +314,9 @@ struct Arrival {
     sightings: VecDeque<Sighting>,
     /// What cuts the control off.
     clip: Option<Bounds<Pixels>>,
+    /// Whether `control` is to be shown itself, whatever part focus is in: it
+    /// is a label, and focus is in what it names.
+    alone: bool,
     /// The regions that have to scroll for it, and where to.
     way: Way,
 }
@@ -324,7 +332,7 @@ impl Arrival {
     /// is none.
     fn offset_in(&mut self, scroll: &ScrollHandle) -> Option<Point<Pixels>> {
         let sighting = self.sightings.pop_front();
-        let part = self.part.take();
+        let part = self.part.take().filter(|_| !self.alone);
         let (region, from) = (scroll.bounds(), scroll.offset());
         if self.is_over(region) || matches!(sighting, Some(Sighting::Elsewhere)) {
             return Some(from);
@@ -367,11 +375,13 @@ struct Locate;
 
 /// The way to the control at `bounds` that has `focus` and is cut off by
 /// `clip`: none where no scroll region around it would move, as for a control
-/// that something else hides. Nothing is scrolled.
+/// that something else hides. `alone` is for the label of the control that
+/// has `focus`, at `bounds`. Nothing is scrolled.
 pub(crate) fn way_to(
     focus: &FocusHandle,
     bounds: Bounds<Pixels>,
     clip: Bounds<Pixels>,
+    alone: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Way {
@@ -383,6 +393,7 @@ pub(crate) fn way_to(
         window: Some(window.window_handle().window_id()),
         control: Some(bounds),
         clip: Some(clip),
+        alone,
         ..Arrival::default()
     };
     focus.dispatch_action(&Locate, window, cx);

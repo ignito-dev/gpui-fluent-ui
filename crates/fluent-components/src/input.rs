@@ -1024,7 +1024,7 @@ impl RenderOnce for Input {
                 } else {
                     &[crate::row::SINGLE_LINE_INPUT_CONTEXT]
                 };
-                crate::row::guard_composing(frame, &self.state, extra)
+                crate::row::guard_composing(frame, &self.state, extra, window, cx)
             })
             .when(!disabled && !multi_line, |frame| {
                 crate::row::handle_single_line_shift_arrows(frame, &self.state)

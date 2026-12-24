@@ -1,8 +1,8 @@
 //! The Label page's examples.
 
 use gpui_fluent_ui::component::layout::{Space, row, stack};
-use gpui_fluent_ui::component::{Input, InputState, Label, LabelWeight, Sizable as _};
-use gpui_fluent_ui::{App, IntoElement, ParentElement, Styled as _, Window};
+use gpui_fluent_ui::component::{InfoLabel, Input, InputState, Label, LabelWeight, Sizable as _};
+use gpui_fluent_ui::{App, Focusable as _, IntoElement, ParentElement, Styled as _, Window};
 
 use crate::layout::FIELD_WIDTH;
 
@@ -22,6 +22,36 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
                 .accessibility_label("Full name")
                 .w(FIELD_WIDTH)
                 .max_w_full(),
+        )
+}
+
+/// Tell a label which control it names. A click on the label focuses the control,
+/// and so do Alt and the letter that is underlined while Alt is held.
+pub fn for_control(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let city = window.use_keyed_state("label-example/city", cx, InputState::new);
+    let code = window.use_keyed_state("label-example/code", cx, InputState::new);
+    row(Space::L)
+        .flex_wrap()
+        .child(
+            stack(Space::Xs)
+                .items_start()
+                .child(
+                    Label::new("City")
+                        .access_key('c')
+                        .for_control(&city.focus_handle(cx)),
+                )
+                .child(Input::new(&city).accessibility_label("City")),
+        )
+        .child(
+            stack(Space::Xs)
+                .items_start()
+                .child(
+                    InfoLabel::new("label-example/code-label", "Postal code")
+                        .info("Used to find the nearest shop.")
+                        .access_key('p')
+                        .for_control(&code.focus_handle(cx)),
+                )
+                .child(Input::new(&code).accessibility_label("Postal code")),
         )
 }
 
