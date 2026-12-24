@@ -4520,3 +4520,62 @@ fn only_the_click_on_a_label_works_on_macos(cx: &mut TestAppContext) {
         assert!(labelled.handle("Input", cx).is_focused(window));
     });
 }
+
+#[gpui_kit::test]
+fn a_click_clears_a_missed_release_so_typing_and_keys_work(cx: &mut TestAppContext) {
+    // A dialog closes with nothing focused so key-up is not heard; clicking a
+    // text field and typing the same letter within HELD must not swallow it.
+    let dialog = DialogHandle::new(false);
+    let field: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let dialog = dialog.clone();
+        let field = field.clone();
+        move |log, window, cx| {
+            let input = window.use_keyed_state("text", cx, InputState::new);
+            *field.borrow_mut() = Some(input.clone());
+            let close = dialog.clone();
+            let went = log.clone();
+            vec![
+                Input::new(&input).into_any_element(),
+                button(log, "save", "Save", 's').into_any_element(),
+                Dialog::new("dialog", &dialog)
+                    .title("Dialog")
+                    .action(Button::new("go").label("Go").access_key('g').on_click(
+                        move |_, window, cx| {
+                            went.borrow_mut().push("go".into());
+                            close.close(window, cx);
+                        },
+                    ))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let input = field.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        window.blur(cx);
+        settle(window, cx);
+        dialog.open(window, cx);
+        settle(window, cx);
+        window.blur(cx);
+        settle(window, cx);
+        key(window, "alt-g", cx);
+        assert!(!dialog.is_open());
+        assert_eq!(taken(&log), ["go"]);
+        assert!(window.focused(cx).is_none());
+        window.click(fluent_components::input::part::FIELD, cx);
+        settle(window, cx);
+        window.dispatch_keystroke(Keystroke::parse("g").unwrap(), cx);
+        settle(window, cx);
+        assert_eq!(input.read(cx).value(), "g");
+
+        // A plain letter pressed with nothing focused must not block a fresh
+        // Alt+letter after clicking back into the window.
+        window.blur(cx);
+        settle(window, cx);
+        key(window, "s", cx);
+        window.click("document", cx);
+        settle(window, cx);
+        key(window, "alt-s", cx);
+        assert_eq!(taken(&log), ["save"]);
+    });
+}

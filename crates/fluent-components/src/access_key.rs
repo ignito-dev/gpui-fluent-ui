@@ -867,8 +867,12 @@ impl AccessKeys {
         });
         let keys = self.clone();
         window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
-            if phase == DispatchPhase::Capture && keys.abort() {
-                window.refresh();
+            if phase == DispatchPhase::Capture {
+                keys.answered.take();
+                keys.pressed.take();
+                if keys.abort() {
+                    window.refresh();
+                }
             }
         });
     }
