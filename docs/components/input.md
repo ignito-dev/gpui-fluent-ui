@@ -125,7 +125,8 @@ text is marked for composition, movement and both Tab directions stay in
 the field. Escape removes the mark and keeps focus in the field.
 
 A disabled input keeps its role, name and value and says it is disabled. It
-takes no focus and no text, and Tab passes it over.
+takes no focus and no text, and Tab passes it over. A placeholder that does not
+fit in it ends in an ellipsis.
 
 An input cannot tell assistive technology that it is invalid, required or
 read-only. A `Field` puts those facts into the name it gives its control.

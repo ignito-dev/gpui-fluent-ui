@@ -1272,19 +1272,48 @@ mod tests {
         }
     }
 
+    /// What a modal dialog is open in, over a caption.
+    #[cfg(feature = "drawer")]
+    #[derive(Clone, Copy, Debug)]
+    enum Host {
+        Modal,
+        TwoModals,
+        Drawer,
+        Popover,
+    }
+
+    #[cfg(feature = "drawer")]
+    impl Host {
+        const ALL: [Self; 4] = [Self::Modal, Self::TwoModals, Self::Drawer, Self::Popover];
+
+        fn draw(self, dialogs: &[crate::DialogHandle; 3]) -> gpui_kit::AnyElement {
+            let ids = ["dialog-0", "dialog-1", "dialog-2"];
+            let dialog = |ix: usize| crate::Dialog::new(ids[ix], &dialogs[ix]).title("Title");
+            match self {
+                Self::Modal => dialog(0).child(dialog(1)).into_any_element(),
+                Self::TwoModals => dialog(0)
+                    .child(dialog(1).child(dialog(2)))
+                    .into_any_element(),
+                Self::Drawer => crate::Drawer::new("host")
+                    .overlay()
+                    .open(true)
+                    .child(dialog(0))
+                    .into_any_element(),
+                Self::Popover => crate::Popover::new("host")
+                    .open(true)
+                    .trigger(crate::Button::new("open").label("Details"))
+                    .child(dialog(0))
+                    .into_any_element(),
+            }
+        }
+    }
+
     // Windows asks which control area is under the pointer: the first one
     // whose hitbox nothing blocks. The scrim of a dialog inside another
     // overlay is made after the caption's hitboxes, and must not block them.
     #[cfg(feature = "drawer")]
     #[gpui_kit::test]
     fn caption_areas_are_over_the_scrim_of_a_dialog_in_another_overlay(cx: &mut TestAppContext) {
-        #[derive(Clone, Copy, Debug)]
-        enum Host {
-            Modal,
-            TwoModals,
-            Drawer,
-            Popover,
-        }
         struct Caption {
             host: Host,
             area: WindowControlArea,
@@ -1292,9 +1321,6 @@ mod tests {
         }
         impl Render for Caption {
             fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let ids = ["dialog-0", "dialog-1", "dialog-2"];
-                let dialog =
-                    |ix: usize| crate::Dialog::new(ids[ix], &self.dialogs[ix]).title("Title");
                 let caption = div()
                     .relative()
                     .w(CONTROL_WIDTH)
@@ -1302,32 +1328,16 @@ mod tests {
                     .window_control_area(self.area)
                     .occlude()
                     .child(crate::chrome::mark());
-                let over = match self.host {
-                    Host::Modal => dialog(0).child(dialog(1)).into_any_element(),
-                    Host::TwoModals => dialog(0)
-                        .child(dialog(1).child(dialog(2)))
-                        .into_any_element(),
-                    Host::Drawer => crate::Drawer::new("host")
-                        .overlay()
-                        .open(true)
-                        .child(dialog(0))
-                        .into_any_element(),
-                    Host::Popover => crate::Popover::new("host")
-                        .open(true)
-                        .trigger(crate::Button::new("open").label("Details"))
-                        .child(dialog(0))
-                        .into_any_element(),
-                };
                 div()
                     .size_full()
                     .child(crate::chrome::lift(caption, window, cx))
-                    .child(over)
+                    .child(self.host.draw(&self.dialogs))
             }
         }
 
         cx.update(crate::init);
         cx.update(|cx| cx.set_reduce_motion(true));
-        for host in [Host::Modal, Host::TwoModals, Host::Drawer, Host::Popover] {
+        for host in Host::ALL {
             for area in [
                 WindowControlArea::Min,
                 WindowControlArea::Max,
@@ -1364,6 +1374,102 @@ mod tests {
                         dialogs.iter().all(|dialog| dialog.is_open()),
                         "{host:?}: a click on {area:?} closed a dialog"
                     );
+                })
+                .unwrap();
+            }
+        }
+    }
+
+    // An application may cut its title bar, or hide it in a strip of no
+    // height. What is cut away is not the window's any more: a press there is
+    // on what is drawn there, and on Windows the system must find neither a
+    // control nor a caption to move the window by.
+    #[cfg(feature = "drawer")]
+    #[gpui_kit::test]
+    fn a_cut_title_bar_answers_only_where_it_is_visible(cx: &mut TestAppContext) {
+        const WIDTH: Pixels = px(960.);
+        struct Cut {
+            strip: Pixels,
+            host: Option<Host>,
+            dialogs: [crate::DialogHandle; 3],
+            closes: Rc<Cell<usize>>,
+        }
+        impl Render for Cut {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let closes = self.closes.clone();
+                div()
+                    .size_full()
+                    .child(
+                        div().h(self.strip).overflow_hidden().child(
+                            crate::TitleBar::new()
+                                .w_full()
+                                .title("Title")
+                                .on_close_window(move |_, _, _| closes.set(closes.get() + 1)),
+                        ),
+                    )
+                    .children(self.host.map(|host| host.draw(&self.dialogs)))
+            }
+        }
+
+        cx.update(crate::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let close = WIDTH - CONTROL_WIDTH / 2.;
+        for host in [None].into_iter().chain(Host::ALL.map(Some)) {
+            for strip in [px(0.), TITLE_BAR_HEIGHT / 2., TITLE_BAR_HEIGHT] {
+                let dialogs: [_; 3] = std::array::from_fn(|_| crate::DialogHandle::new(true));
+                let closes = Rc::new(Cell::new(0));
+                let handle = cx.open_window(size(WIDTH, px(640.)), {
+                    let (dialogs, closes) = (dialogs.clone(), closes.clone());
+                    move |window, cx| {
+                        let view = cx.new(|_| Cut {
+                            strip,
+                            host,
+                            dialogs,
+                            closes,
+                        });
+                        gpui_kit::base::Root::new(view, window, cx)
+                    }
+                });
+                for _ in 0..4 {
+                    cx.run_until_parked();
+                    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+                        .unwrap();
+                }
+                cx.run_until_parked();
+                cx.update_window(handle.into(), |_, window, cx| {
+                    let case = format!("{host:?}, cut to {strip:?}");
+                    // The Close button's place and the bar's free space, in
+                    // the bar's upper and its lower half.
+                    for x in [close, WIDTH / 2.] {
+                        for y in [TITLE_BAR_HEIGHT / 4., TITLE_BAR_HEIGHT * 0.75] {
+                            let position = point(x, y);
+                            window.pointer_move(position, None, cx);
+                            assert_eq!(
+                                crate::chrome::is_window_chrome(position, window),
+                                y < strip,
+                                "{case}: chrome at {position:?}"
+                            );
+                        }
+                    }
+                    let hidden = point(close, TITLE_BAR_HEIGHT * 0.75);
+                    window.pointer_move(hidden, None, cx);
+                    window.pointer_down(hidden, MouseButton::Left, cx);
+                    window.pointer_up(hidden, MouseButton::Left, cx);
+                    // Windows and macOS have the click for themselves.
+                    let own_controls = !cfg!(any(target_os = "windows", target_os = "macos"));
+                    let whole = strip == TITLE_BAR_HEIGHT;
+                    assert_eq!(
+                        closes.get(),
+                        usize::from(whole && own_controls),
+                        "{case}: a press where Close would be"
+                    );
+                    if host.is_some() {
+                        assert_eq!(
+                            dialogs.iter().all(|dialog| dialog.is_open()),
+                            whole,
+                            "{case}: a press beside the bar is the scrim's"
+                        );
+                    }
                 })
                 .unwrap();
             }

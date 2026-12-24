@@ -2793,3 +2793,44 @@ fn rtl_arrows_move_logically_through_digits_and_latin_text(cx: &mut TestAppConte
 
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
 }
+
+// A disabled field is drawn as its text alone. A hint that does not fit ends
+// in an ellipsis; a value is cut at the edge, as it is in an enabled field.
+#[gpui_kit::test]
+fn a_disabled_fields_long_hint_ends_in_an_ellipsis(cx: &mut TestAppContext) {
+    use fluent_components::input::part;
+    use gpui_kit::base::LayoutDirection;
+    const LONG: &str =
+        "Extensions of the files this language is used for, with spaces between them";
+    // The line under the text is as wide as the text that is painted.
+    let text_width = |window: &Window| {
+        let lines = window.painted_underlines();
+        assert_eq!(lines.len(), 1, "one line of text");
+        px(lines[0].bounds.size.width.as_f32() / window.scale_factor())
+    };
+    let (window, state) = mount_input(cx, |input| input.underline());
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        cx.update(|cx| direction.set_global(cx));
+        on(cx, window, |window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                state.set_placeholder(LONG, window, cx);
+                state.set_disabled(true, cx);
+            });
+            window.render_frame(cx);
+            let room = bounds_of(window, part::FIELD).size.width;
+            let cut = text_width(window);
+            assert!(cut <= room, "{direction:?}: {cut:?} of hint in {room:?}");
+            assert!(
+                cut > room / 2.,
+                "{direction:?}: only {cut:?} of the hint is left"
+            );
+            assert_eq!(field(window, Role::TextInput).placeholder(), Some(LONG));
+
+            state.update(cx, |state, cx| state.set_value(LONG, window, cx));
+            window.render_frame(cx);
+            assert!(text_width(window) > room, "{direction:?}: a value is whole");
+        });
+    }
+    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}

@@ -1134,19 +1134,39 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
 
     for tier in [FluentSize::Small, FluentSize::Large] {
         cx.update(|cx| change_control_size(tier, cx));
-        // The close button is small in a compact application, and medium in any
-        // other. A dialog is as tall as its rows, and the row it is in is no
-        // shorter than a line of the title.
-        let close = match tier {
-            FluentSize::Small => FluentSize::Small.control_height(),
-            _ => FluentSize::Medium.control_height(),
+        // The close button and the title are small in a compact application,
+        // as is the room around them, and Fluent's in any other. A dialog is
+        // as tall as its rows, and the row of the title is no shorter than
+        // the close button.
+        let compact = tier == FluentSize::Small;
+        let close = if compact {
+            FluentSize::Small.control_height()
+        } else {
+            FluentSize::Medium.control_height()
         };
+        let less_room = cx.update(|cx| {
+            let vertical = cx.fluent().spacing.vertical;
+            if compact {
+                (vertical.xxl - vertical.l) * 2.
+            } else {
+                px(0.)
+            }
+        });
         on(cx, dialog_win, |w, cx| {
             w.render_frame(cx);
-            let row = cx.fluent().typography.subtitle_1.line_height.max(close);
+            let theme = cx.fluent();
+            let line = if compact {
+                theme.typography.subtitle_2.line_height
+            } else {
+                theme.typography.subtitle_1.line_height
+            };
+            let row = line.max(close);
             assert_eq!(
                 bounds_of(w, dialog::part::SURFACE).size,
-                size(dialog_sz.0.width, dialog_sz.0.height - dialog_sz.1 + row),
+                size(
+                    dialog_sz.0.width,
+                    dialog_sz.0.height - dialog_sz.1 + row - less_room
+                ),
                 "Dialog surface should fit its rows at global {tier:?}"
             );
             assert_eq!(
@@ -1166,7 +1186,7 @@ fn non_sizable_composites_and_pinned_children_ignore_global_control_size(cx: &mu
                 bounds_of(w, dialog::part::SURFACE).size,
                 size(
                     nonmodal_dialog_sz.0.width,
-                    nonmodal_dialog_sz.0.height - nonmodal_dialog_sz.1.height + close
+                    nonmodal_dialog_sz.0.height - nonmodal_dialog_sz.1.height + close - less_room
                 ),
                 "Titleless non-modal Dialog surface should fit its rows at global {tier:?}"
             );
@@ -1361,5 +1381,45 @@ fn time_and_suggestion_fields_follow_control_density(cx: &mut TestAppContext) {
                 );
             }
         });
+    }
+}
+
+// A drawer's title steps down with its close button: at Small density in an
+// application whose own size is small, and nowhere else.
+#[gpui_kit::test]
+fn a_compact_drawer_has_a_smaller_title(cx: &mut TestAppContext) {
+    for app in [FluentSize::Medium, FluentSize::Small] {
+        for density in [None, Some(FluentSize::Small), Some(FluentSize::Medium)] {
+            let window = mount(cx, TALL_WINDOW, move |_, _| {
+                let drawer = Drawer::new("details")
+                    .open(true)
+                    .title("Details")
+                    .closable(true)
+                    .h(px(400.));
+                vec![
+                    match density {
+                        Some(density) => drawer.with_density(density),
+                        None => drawer,
+                    }
+                    .into_any_element(),
+                ]
+            });
+            cx.update(|cx| change_control_size(app, cx));
+            on(cx, window, |window, cx| {
+                window.render_frame(cx);
+                let compact = app == FluentSize::Small && density != Some(FluentSize::Medium);
+                let typography = cx.fluent().typography;
+                let line = if compact {
+                    typography.subtitle_2.line_height
+                } else {
+                    typography.subtitle_1.line_height
+                };
+                let title = bounds_of(window, drawer::part::HEADING);
+                let close = bounds_of(window, drawer::part::CLOSE);
+                let case = format!("{density:?} in an application at {app:?}");
+                assert_eq!(title.size.height, line, "{case}");
+                assert_eq!(title.center().y, close.center().y, "{case}");
+            });
+        }
     }
 }

@@ -82,6 +82,10 @@ a page modal, chrome drawn before the bar knows about the scrim is still
 under it. A press there goes to the scrim. Chrome already raised for another
 modal, or built after the dialog's prepaint, can act on that first frame.
 
+A bar that is cut by an element around it with `overflow_hidden` is cut under a
+modal dialog as well. Its window buttons and free space take a press only where
+they can be seen, and none in a strip of no height.
+
 Opening a dialog in a hidden part of the page leaves the bar alone. Close
 a visible dialog before hiding or removing its view. If its handle stays
 open, a press on a drawer on the first frame without the scrim can reach

@@ -1368,3 +1368,203 @@ fn a_textarea_that_scrolls_draws_the_fluent_scrollbar(cx: &mut TestAppContext) {
         assert!(common::scrollbar_thumb(window, frame, cx).is_some());
     });
 }
+
+// ---------------------------------------------------------------------------
+// A height the caller gives, against Fluent's least and most.
+// ---------------------------------------------------------------------------
+
+/// Mounts one 240px-wide textarea, built by `configure`, that starts with one
+/// row and grows to `rows`.
+fn mount_growing(
+    cx: &mut TestAppContext,
+    rows: usize,
+    configure: impl Fn(Textarea) -> Textarea + 'static,
+) -> (AnyWindowHandle, Entity<TextareaState>) {
+    let states = States::default();
+    let window = mount(cx, gpui_kit::size(px(640.), px(900.)), {
+        let states = states.clone();
+        move |window, cx| {
+            let state = states.0.get_or_init(|| {
+                vec![cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, rows))]
+            })[0]
+                .clone();
+            vec![
+                configure(Textarea::new(&state))
+                    .w(px(240.))
+                    .into_any_element(),
+            ]
+        }
+    });
+    (window, states.get(0))
+}
+
+fn frame_height(window: &Window, state: &Entity<TextareaState>) -> Pixels {
+    bounds_of(window, frame_id(state)).size.height
+}
+
+#[gpui_kit::test]
+fn a_one_row_textarea_is_as_high_as_the_controls_beside_it(cx: &mut TestAppContext) {
+    for (size, name) in SIZES {
+        for disabled in [false, true] {
+            let height = size.control_height();
+            let (window, state) =
+                mount_growing(cx, 8, move |area| area.with_size(size).min_h(height));
+            for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                on(cx, window, |window, cx| {
+                    window.set_scale_factor(scale);
+                    state.update(cx, |state, cx| {
+                        state.set_value("Ada", window, cx);
+                        state.set_disabled(disabled, cx);
+                    });
+                    window.render_frame(cx);
+                    window.render_frame(cx);
+                    let case = format!("{name}, disabled {disabled}, at {scale}x");
+                    assert_eq!(frame_height(window, &state), height, "{case}");
+                    // The whole box is inside the frame, so nothing is cut.
+                    let frame = bounds_of(window, frame_id(&state));
+                    let text = part_bounds(window, &state, part::TEXTAREA);
+                    assert!(
+                        text.top() >= frame.top() && text.bottom() <= frame.bottom(),
+                        "{case}: {text:?} in {frame:?}"
+                    );
+                });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_one_row_textarea_grows_with_new_lines_and_wrapped_text(cx: &mut TestAppContext) {
+    for (size, name) in SIZES {
+        let height = size.control_height();
+        let (window, state) = mount_growing(cx, 8, move |area| area.with_size(size).min_h(height));
+        let mut heights = Vec::new();
+        for text in ["Ada", "Ada\nGrace", "Ada\nGrace\nJoan"] {
+            on(cx, window, |window, cx| {
+                state.update(cx, |state, cx| state.set_value(text, window, cx));
+                window.render_frame(cx);
+                window.render_frame(cx);
+                heights.push(frame_height(window, &state));
+            });
+        }
+        let line = cx
+            .update(|cx| state.read(cx).line_height())
+            .expect("laid out");
+        assert_eq!(heights[0], height, "{name}");
+        assert!(heights[1] > heights[0], "{name}: {heights:?}");
+        assert_eq!(heights[2] - heights[1], line, "{name}: {heights:?}");
+
+        on(cx, window, |window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_value("many words that need a second line ".repeat(3), window, cx)
+            });
+            window.render_frame(cx);
+            window.render_frame(cx);
+            assert!(frame_height(window, &state) > height, "{name}, wrapped");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_one_row_textarea_makes_room_for_enlarged_text(cx: &mut TestAppContext) {
+    let height = FluentSize::Small.control_height();
+    let (window, state) = mount_growing(cx, 8, move |area| area.small().min_h(height));
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let line = state.read(cx).line_height().expect("laid out");
+        assert!(line > height, "a line is {line:?}");
+        assert!(frame_height(window, &state) > line);
+    });
+}
+
+// Without a height of the caller's, and with one that depends on the parent,
+// the box keeps Fluent's least.
+#[gpui_kit::test]
+fn fluents_least_height_holds_without_a_height_in_pixels(cx: &mut TestAppContext) {
+    for (size, name) in SIZES {
+        let least = reference()
+            .case(&format!("textarea/outline/{name}/value/rest"))
+            .part("textarea")
+            .length("minHeight");
+        let given: [fn(Textarea) -> Textarea; 4] = [
+            |area| area,
+            |area| area.h(gpui_kit::relative(0.04)),
+            |area| area.min_h(gpui_kit::relative(0.04)),
+            |area| area.h_auto(),
+        ];
+        for (ix, given) in given.into_iter().enumerate() {
+            let (window, state) = mount_growing(cx, 8, move |area| given(area.with_size(size)));
+            on(cx, window, |window, _| {
+                let text = part_bounds(window, &state, part::TEXTAREA);
+                assert_eq!(text.size.height, least, "{name}, case {ix}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_height_over_fluents_most_is_filled(cx: &mut TestAppContext) {
+    let given: [fn(Textarea) -> Textarea; 3] = [
+        |area| area.h(px(400.)),
+        |area| area.min_h(px(400.)),
+        // Twenty-five rem: the root size is 16px.
+        |area| area.h(gpui_kit::rems(25.)),
+    ];
+    for (ix, given) in given.into_iter().enumerate() {
+        let (window, state) = mount_textarea(cx, given);
+        on(cx, window, |window, _| {
+            let frame = bounds_of(window, frame_id(&state));
+            let text = part_bounds(window, &state, part::TEXTAREA);
+            assert_eq!(frame.size.height, px(400.), "case {ix}");
+            // The strokes and the room for the underline are around it.
+            assert_eq!(text.size.height, px(396.), "case {ix}");
+        });
+    }
+    // A most over Fluent's lets the text grow that far, and no further.
+    let (window, state) = mount_growing(cx, 60, |area| area.max_h(px(400.)));
+    on(cx, window, |window, cx| {
+        state.update(cx, |state, cx| {
+            state.set_value("line\n".repeat(50), window, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(frame_height(window, &state), px(400.));
+        let text = part_bounds(window, &state, part::TEXTAREA);
+        assert_eq!(text.size.height, px(396.));
+    });
+}
+
+// The grip goes as far as the caller's own limits, and never takes the last
+// line of text away.
+#[gpui_kit::test]
+fn the_grip_keeps_to_the_callers_limits(cx: &mut TestAppContext) {
+    type Given = fn(Textarea) -> Textarea;
+    let cases: [(Given, f32, f32); 6] = [
+        // Fluent's own, whatever height it starts at.
+        (|area| area.h(px(24.)), 44., 204.),
+        (|area| area.h(px(300.)), 44., 204.),
+        (|area| area.min_h(px(24.)), 24., 204.),
+        (|area| area.min_h(px(80.)).max_h(px(320.)), 80., 320.),
+        // A line of small text and the padding around it.
+        (|area| area.min_h_0(), 24., 204.),
+        // A most under the least gives way to it.
+        (|area| area.min_h(px(100.)).max_h(px(60.)), 100., 100.),
+    ];
+    for (ix, (given, least, most)) in cases.into_iter().enumerate() {
+        let (window, state) = mount_textarea(cx, move |area| {
+            given(area.small()).with_resize(TextareaResize::Vertical)
+        });
+        for (by, expected) in [(500., most), (-500., least)] {
+            drag_grip(cx, window, &state, (0., by));
+            on(cx, window, |window, _| {
+                assert_eq!(
+                    frame_height(window, &state),
+                    px(expected),
+                    "case {ix}, dragged by {by}"
+                );
+            });
+        }
+    }
+}

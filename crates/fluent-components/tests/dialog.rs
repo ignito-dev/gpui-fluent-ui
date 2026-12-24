@@ -22,10 +22,11 @@ use fluent_components::dialog::part;
 use fluent_components::{
     AlphaSlider, Breadcrumb, BreadcrumbItem, Button, Checkbox, CheckboxState, ColorArea,
     ColorPickerState, ColorSlider, Combobox, ComboboxState, CompoundButton, Date, DatePicker,
-    DatePickerState, Dialog, DialogModalType, Drawer, Dropdown, DropdownState, HsvColor, Input,
-    InputEvent, InputState, Link, ListboxOption, Menu, MenuItem, MenuList, Popover, Radio,
-    RadioGroup, Rating, SearchBox, Select, Slider, SliderState, SpinButton, Splitter, Switch,
-    Table, TableCell, TableColumn, TableRow, Tag, Textarea, TextareaState, Toolbar, ToolbarButton,
+    DatePickerState, Dialog, DialogModalType, Drawer, Dropdown, DropdownState, FluentSize,
+    HsvColor, Input, InputEvent, InputState, Link, ListboxOption, Menu, MenuItem, MenuList,
+    Popover, Radio, RadioGroup, Rating, SearchBox, Select, Slider, SliderState, SpinButton,
+    Splitter, Switch, Table, TableCell, TableColumn, TableRow, Tag, Textarea, TextareaState,
+    Toolbar, ToolbarButton, change_control_size,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::actions::Confirm;
@@ -12779,4 +12780,261 @@ fn enter_on_a_link_follows_it_and_does_not_run_the_default_button(cx: &mut TestA
         window.press("enter", cx);
     });
     assert_eq!((follows.get(), runs.get()), (1, 0));
+}
+
+// ---------------------------------------------------------------------------
+// Density.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn density_is_unset_until_it_is_set() {
+    let dialog = Dialog::new("dialog", &DialogHandle::new(false));
+    assert_eq!(dialog.density(), None);
+    let dialog = dialog.with_density(FluentSize::Small);
+    assert_eq!(dialog.density(), Some(FluentSize::Small));
+}
+
+/// An open dialog with a title, a close button, a description, a child
+/// (`"content"`) and an action (`"done"`), in an application at `app`.
+fn mount_density(
+    cx: &mut TestAppContext,
+    viewport: Size<Pixels>,
+    app: Option<FluentSize>,
+    configure: impl Fn(Dialog) -> Dialog + 'static,
+) -> AnyWindowHandle {
+    let dialog = DialogHandle::new(true);
+    let window = mount(cx, viewport, move |_, _| {
+        vec![
+            configure(
+                Dialog::new("dialog", &dialog)
+                    .title("Rename the project")
+                    .closable(true)
+                    .description("People see the new name at once.")
+                    .child(Button::new("content").label("Details").w_full())
+                    .action(Button::new("done").label("Done")),
+            )
+            .into_any_element(),
+        ]
+    });
+    if let Some(app) = app {
+        cx.update(|cx| change_control_size(app, cx));
+    }
+    on(cx, window, |window, cx| window.render_frame(cx));
+    window
+}
+
+#[gpui_kit::test]
+fn density_sets_the_room_and_a_compact_application_the_title(cx: &mut TestAppContext) {
+    use FluentSize::{Large, Medium, Small};
+    // The application's size, the dialog's, whether the dialog's room is the
+    // small one, and whether its title and close button are. An application's
+    // size cannot be unset again, so the first case comes first.
+    for (app, density, tight, compact) in [
+        (None, None, false, false),
+        (Some(Medium), None, false, false),
+        (Some(Medium), Some(Small), true, false),
+        (Some(Medium), Some(Large), false, false),
+        (Some(Large), None, false, false),
+        (Some(Large), Some(Small), true, false),
+        (Some(Small), None, true, true),
+        (Some(Small), Some(Small), true, true),
+        (Some(Small), Some(Medium), false, false),
+        (Some(Small), Some(Large), false, false),
+    ] {
+        for mode in [DialogModalType::Modal, DialogModalType::NonModal] {
+            let window = mount_density(cx, VIEWPORT, app, move |dialog| {
+                let dialog = dialog.with_modal_type(mode);
+                match density {
+                    Some(density) => dialog.with_density(density),
+                    None => dialog,
+                }
+            });
+            on(cx, window, |window, cx| {
+                let theme = cx.fluent();
+                let vertical = theme.spacing.vertical;
+                let case = format!("{mode:?} at {density:?} in an application at {app:?}");
+                let surface = bounds_of(window, part::SURFACE);
+                let body = bounds_of(window, part::BODY);
+                let room = theme.stroke.thin + if tight { vertical.l } else { vertical.xxl };
+                assert_eq!(body.top() - surface.top(), room, "{case}: above");
+                assert_eq!(surface.bottom() - body.bottom(), room, "{case}: below");
+                assert_eq!(body.left() - surface.left(), room, "{case}: at the start");
+                assert_eq!(surface.right() - body.right(), room, "{case}: at the end");
+                assert_eq!(surface.size.width, px(600.), "{case}: width");
+
+                let description = bounds_of(window, part::DESCRIPTION);
+                let content = bounds_of(window, "content");
+                assert_eq!(
+                    content.top() - description.bottom(),
+                    if tight { vertical.s } else { vertical.m },
+                    "{case}: between the description and the content"
+                );
+                assert_eq!(
+                    description.size.height, theme.typography.body_1.line_height,
+                    "{case}: the description"
+                );
+
+                let close = bounds_of(window, part::CLOSE);
+                let edge = if compact { px(24.) } else { px(32.) };
+                assert_eq!(close.size, size(edge, edge), "{case}: close button");
+                assert_eq!(close.top(), body.top(), "{case}: close button");
+                assert_eq!(close.right(), body.right(), "{case}: close button");
+                // One gap separates the title row, the content and the row of
+                // actions, at every density.
+                assert_eq!(
+                    description.top() - close.bottom(),
+                    vertical.s,
+                    "{case}: under the title"
+                );
+                assert_eq!(
+                    bounds_of(window, "done").top() - content.bottom(),
+                    vertical.s,
+                    "{case}: above the actions"
+                );
+            });
+
+            // Without a close button the row is one line of the title.
+            let window = mount_density(cx, VIEWPORT, app, move |dialog| {
+                let dialog = dialog.with_modal_type(mode).closable(false);
+                match density {
+                    Some(density) => dialog.with_density(density),
+                    None => dialog,
+                }
+            });
+            on(cx, window, |window, cx| {
+                let typography = cx.fluent().typography;
+                let line = if compact {
+                    typography.subtitle_2.line_height
+                } else {
+                    typography.subtitle_1.line_height
+                };
+                assert_eq!(
+                    bounds_of(window, part::TITLE).size.height,
+                    line,
+                    "{mode:?} at {density:?} in an application at {app:?}: title"
+                );
+            });
+        }
+    }
+}
+
+// The button is taller than a line of a compact title and shorter than one of
+// enlarged text. Either way it is centred on the first line, however many
+// there are.
+#[gpui_kit::test]
+fn a_compact_close_button_is_centred_on_the_titles_first_line(cx: &mut TestAppContext) {
+    use gpui_kit::base::LayoutDirection;
+    const LONG: &str =
+        "Replace the shared notes of every project in this folder with your own copy";
+    // Sums of fractions of a pixel differ in their last digits.
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(0.01);
+    for text_scale in [1., 2.] {
+        cx.update(|cx| {
+            fluent_components::init(cx);
+            fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(text_scale), cx)
+        });
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for long in [false, true] {
+                let window = mount_density(
+                    cx,
+                    size(px(320.), px(900.)),
+                    Some(FluentSize::Small),
+                    move |dialog| dialog.title(if long { LONG } else { "Rename" }),
+                );
+                cx.update(|cx| direction.set_global(cx));
+                cx.update(|cx| {
+                    fluent_theme::FluentTheme::update(|t| t.set_text_scale(text_scale), cx)
+                });
+                for scale in [1., 1.25, 1.5, 1.75, 2.] {
+                    on(cx, window, |window, cx| {
+                        window.set_scale_factor(scale);
+                        window.render_frame(cx);
+                        let case = format!("{direction:?}, text {text_scale}x, {scale}x, {long}");
+                        let line = cx.fluent().typography.subtitle_2.line_height;
+                        let title = bounds_of(window, part::TITLE);
+                        let close = bounds_of(window, part::CLOSE);
+                        let body = bounds_of(window, part::BODY);
+                        assert_eq!(close.size, size(px(24.), px(24.)), "{case}");
+                        assert!(near(title.top(), body.top()), "{case}");
+                        // The first line starts under half of what the button
+                        // is higher. One line is in a box as high as the row.
+                        // More lines fill theirs, which shows that room.
+                        let above = (px(24.) - line).max(px(0.)) / 2.;
+                        if long {
+                            let lines = f32::from(title.size.height - above) / f32::from(line);
+                            assert!(lines > 1.5, "{case}: {title:?}");
+                            // At other scales each line is rounded to the
+                            // screen's pixels.
+                            assert!(
+                                scale != 1. || (lines - lines.round()).abs() < 0.01,
+                                "{case}: {title:?}"
+                            );
+                        } else {
+                            let row = line.max(px(24.));
+                            assert!(near(title.size.height, row), "{case}: {title:?}");
+                        }
+                        let first_line = title.top() + above + line / 2.;
+                        let off = (close.center().y - first_line).abs();
+                        assert!(off <= px(0.5), "{case}: {off:?} off the line's middle");
+                        if direction.is_rtl() {
+                            assert!(near(close.left(), body.left()), "{case}");
+                            assert!(title.left() >= close.right(), "{case}");
+                        } else {
+                            assert!(near(close.right(), body.right()), "{case}");
+                            assert!(title.right() <= close.left(), "{case}");
+                        }
+                        // Nothing is wider than the dialog.
+                        let surface = bounds_of(window, part::SURFACE);
+                        assert_eq!(surface.size.width, px(320.), "{case}");
+                        assert!(
+                            bounds_of(window, "content").right() <= body.right(),
+                            "{case}"
+                        );
+                    });
+                }
+            }
+        }
+    }
+    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}
+
+// The least height of the content is the same at every density: a small
+// control and the ring around it.
+#[gpui_kit::test]
+fn a_tight_compact_dialog_leaves_room_for_a_focused_control(cx: &mut TestAppContext) {
+    let dialog = DialogHandle::new(true);
+    let state: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let window = mount(cx, size(px(360.), px(126.)), {
+        let state = state.clone();
+        move |window, cx| {
+            let state = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| InputState::new(window, cx)))
+                .clone();
+            vec![
+                Dialog::new("tight", &dialog)
+                    .title("Details")
+                    .closable(true)
+                    .child(Input::new(&state).id("name").w_full())
+                    .child(div().h(px(500.)))
+                    .action(Button::new("done").label("Done"))
+                    .into_any_element(),
+            ]
+        }
+    });
+    cx.update(|cx| change_control_size(FluentSize::Small, cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let content = bounds_of(window, part::CONTENT);
+        assert_eq!(content.size.height, px(32.));
+        let ring = bounds_of(window, "name").dilate(cx.fluent().stroke.thick);
+        assert!(
+            ring.top() >= content.top()
+                && ring.bottom() <= content.bottom()
+                && ring.left() >= content.left()
+                && ring.right() <= content.right(),
+            "{content:?} cuts {ring:?}"
+        );
+        assert!(bounds_of(window, part::ACTIONS).bottom() <= window.viewport_size().height);
+    });
 }

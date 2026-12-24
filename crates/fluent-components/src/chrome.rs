@@ -57,27 +57,30 @@ pub(crate) fn is_window_chrome(position: Point<Pixels>, window: &Window) -> bool
 
 /// Draws `element` in the chrome layer while a modal dialog's scrim is in
 /// the window's frame, and where it is otherwise: a dialog that is open but
-/// not drawn covers nothing. It keeps its place in the layout.
+/// not drawn covers nothing. It keeps its place in the layout, and what
+/// clips it there: a part of it that is cut away is not drawn or pressed.
 pub(crate) fn lift(element: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
     #[cfg(feature = "dialog")]
     if let Some(priority) = crate::dialog::chrome_priority(window, cx) {
-        let element = (1..after_scrims::MOST_ROUNDS).rev().fold(
+        return (0..after_scrims::MOST_ROUNDS).rev().fold(
             element.into_any_element(),
             |element, round| {
                 after_scrims::AfterScrims::new(element, round, priority).into_any_element()
             },
         );
-        return gpui_kit::deferred(element)
-            .with_priority(priority)
-            .into_any_element();
     }
     #[cfg(not(feature = "dialog"))]
     let _ = (window, cx);
     element.into_any_element()
 }
 
-/// Puts the hitboxes of lifted chrome over those of every modal dialog's
-/// scrim, as the chrome itself is painted over them all.
+/// Defers lifted chrome, within what clips it, and puts its hitboxes over
+/// those of every modal dialog's scrim, as the chrome itself is painted over
+/// them all.
+///
+/// GPUI's `deferred` leaves the clip behind: what is cut away of a bar would
+/// be drawn over the dialog, and a press there would move the window. Each
+/// round passes the clip on.
 ///
 /// GPUI 0.3.0 paints deferred elements in the order of their priority, but
 /// prepaints them a round at a time: first those the window's content
@@ -87,9 +90,9 @@ pub(crate) fn lift(element: impl IntoElement, window: &Window, cx: &App) -> AnyE
 /// deferred once, and took the presses on window buttons drawn over it.
 ///
 /// GPUI orders hit testing by priority itself from the release after 0.3.0
-/// (zed-industries/gpui#411). This module can go then, and [`lift`] defer the
-/// element once. Until it goes it changes nothing there: the priority is the
-/// same in every round.
+/// (zed-industries/gpui#411). Only the rounds after the first can go then:
+/// [`lift`] still has to defer the element once with its clip. Until they go
+/// they change nothing there: the priority is the same in every round.
 #[cfg(feature = "dialog")]
 mod after_scrims {
     use super::*;
@@ -97,8 +100,9 @@ mod after_scrims {
     /// How many rounds GPUI prepaints before it panics.
     pub(super) const MOST_ROUNDS: usize = 10;
 
-    /// Defers its child once more, to the round after `round`, if a scrim is
-    /// still to be prepainted by then, and draws it here if none is.
+    /// Defers its child out of `round`, 0 being the window's content, to the
+    /// round after it: always from the content, and later if a scrim is still
+    /// to be prepainted by then. It draws the child here if none is.
     pub(super) struct AfterScrims {
         /// Taken when it is deferred.
         child: Option<AnyElement>,
@@ -148,12 +152,16 @@ mod after_scrims {
             window: &mut Window,
             cx: &mut App,
         ) {
-            if !crate::dialog::scrims_come_after(self.round, window, cx) {
+            // Asked only of a later round: the answer is noted as the round
+            // the scrims were found in.
+            let defer = self.round == 0 || crate::dialog::scrims_come_after(self.round, window, cx);
+            if !defer {
                 if let Some(child) = &mut self.child {
                     child.prepaint(window, cx);
                 }
             } else if let Some(child) = self.child.take() {
-                window.defer_draw(child, window.element_offset(), self.priority, None);
+                let mask = window.content_mask();
+                window.defer_draw(child, window.element_offset(), self.priority, Some(mask));
             }
         }
 

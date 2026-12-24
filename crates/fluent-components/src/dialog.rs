@@ -124,6 +124,7 @@ pub struct Dialog {
     closable: Option<bool>,
     close_label: Option<SharedString>,
     max_width: Option<Pixels>,
+    density: Option<FluentSize>,
     children: SmallVec<[AnyElement; 2]>,
     actions: SmallVec<[AnyElement; 2]>,
     start_actions: SmallVec<[AnyElement; 1]>,
@@ -157,6 +158,7 @@ impl Dialog {
             close_label: None,
             max_width: None,
             children: SmallVec::new(),
+            density: None,
             actions: SmallVec::new(),
             start_actions: SmallVec::new(),
             on_open_change: None,
@@ -239,6 +241,32 @@ impl Dialog {
     pub fn with_max_width(mut self, width: Pixels) -> Self {
         self.max_width = Some(width);
         self
+    }
+
+    /// Sets how much room the dialog keeps around and between its parts. When
+    /// unset, it follows the application-wide
+    /// [`control_size`](crate::control_size) set with
+    /// [`change_control_size`](crate::change_control_size).
+    ///
+    /// Medium, the default, is Fluent's: 24px around the content
+    /// (`spacingVerticalXXL`) and 12px between the description and the
+    /// children. Small keeps 16px (`spacingVerticalL`) and 8px. Fluent's
+    /// dialog has one spacing, so large looks as medium does.
+    ///
+    /// In an application whose own size is small, a dialog at Small is a
+    /// compact one: its title is `Subtitle2`, 16px on a line of 22px, and its
+    /// close button 24px. Anywhere else they stay Fluent's `Subtitle1` and
+    /// 32px, and so they do in a compact application for a dialog set to
+    /// Medium. The controls and actions in the dialog have their own sizes.
+    pub fn with_density(mut self, density: FluentSize) -> Self {
+        self.density = Some(density);
+        self
+    }
+
+    /// The density set on this dialog; `None` when it follows
+    /// [`control_size`](crate::control_size).
+    pub fn density(&self) -> Option<FluentSize> {
+        self.density
     }
 
     /// Adds a button to the action row.
@@ -1860,8 +1888,15 @@ struct Resolved {
 }
 
 impl Resolved {
-    fn new(theme: &FluentTheme) -> Self {
+    fn new(theme: &FluentTheme, density: FluentSize) -> Self {
         let c = &theme.colors;
+        let vertical = &theme.spacing.vertical;
+        // Fluent's dialog has one spacing. A small one steps its padding down
+        // as a small drawer does, and the gap in its content with it.
+        let (padding, content_gap) = match density {
+            FluentSize::Small => (vertical.l, vertical.s),
+            FluentSize::Medium | FluentSize::Large => (vertical.xxl, vertical.m),
+        };
         Self {
             surface: c.neutral_background_1,
             border: c.transparent_stroke,
@@ -1869,10 +1904,10 @@ impl Resolved {
             foreground: c.neutral_foreground_1,
             radius: theme.radius.xlarge,
             stroke: theme.stroke.thin,
-            padding: theme.spacing.vertical.xxl,
+            padding,
             // One gap separates title, content and actions.
             body_gap: theme.spacing.vertical.s,
-            content_gap: theme.spacing.vertical.m,
+            content_gap,
             // Fluent pads the content by the thick stroke and pulls it back
             // out by the same margin, so a focus ring on a control at the
             // content's edge has room inside the region.
@@ -2362,7 +2397,8 @@ impl RenderOnce for Dialog {
                 .unwrap_or_else(|| Empty.into_any_element());
         };
         let focus_handle = mounted.focus_handle;
-        let style = Resolved::new(cx.fluent());
+        let density = crate::size::resolve_control_size(self.density, cx);
+        let style = Resolved::new(cx.fluent(), density);
         let max_width = self.max_width.unwrap_or(px(600.));
         let title = self.title.clone();
         let closable = self.is_closable();
@@ -2418,20 +2454,25 @@ impl RenderOnce for Dialog {
                 ));
         }
 
-        // A dialog has no size of its own: its close button is a small one in
-        // a compact application and a medium one in any other.
-        let close_size = if is_compact(FluentSize::Small, cx) {
-            FluentSize::Small
+        // The title and its close button step down together, and only for a
+        // small dialog in a compact application.
+        let (title_role, close_size) = if is_compact(density, cx) {
+            (TextRole::Subtitle2, FluentSize::Small)
         } else {
-            FluentSize::Medium
+            (TextRole::Subtitle1, FluentSize::Medium)
         };
         let close_icon = dismiss_icon(IconName::Dismiss24, close_size, cx);
-        // A small button is shorter than a line of the title and is centred on
-        // the first one. A medium one is taller, and starts where the row does.
-        let title_line = TextRole::Subtitle1.token(cx.fluent()).line_height;
-        let close_drop = (close_size == FluentSize::Small)
-            .then(|| (title_line - close_size.control_height()) / 2.)
-            .filter(|drop| *drop > px(0.));
+        // A small button is centred on the title's first line: the shorter of
+        // the two starts half the difference lower, which is the button only
+        // where the text is enlarged. A medium button is taller than the line
+        // and both start where the row does, as in Fluent.
+        let title_line = title_role.token(cx.fluent()).line_height;
+        let close_drop = if closable && close_size == FluentSize::Small {
+            (title_line - close_size.control_height()) / 2.
+        } else {
+            px(0.)
+        };
+        let title_drop = (-close_drop).max(px(0.));
         let close_button = {
             let text = crate::TextOverrides::current(cx);
             let handle = self.handle.clone();
@@ -2512,15 +2553,22 @@ impl RenderOnce for Dialog {
                                                 Text::new(title)
                                                     .presentational(true)
                                                     .with_id(part::TITLE)
-                                                    .with_role(TextRole::Subtitle1)
+                                                    .with_role(title_role)
+                                                    .pt(title_drop)
                                                     .flex_grow_1(),
                                             ),
                                     )
-                                    .when(closable, |this| match close_drop {
-                                        Some(drop) => this.child(
-                                            div().flex_none().mt(drop).child(close_button()),
-                                        ),
-                                        None => this.child(close_button()),
+                                    .when(closable, |this| {
+                                        if close_drop > px(0.) {
+                                            this.child(
+                                                div()
+                                                    .flex_none()
+                                                    .mt(close_drop)
+                                                    .child(close_button()),
+                                            )
+                                        } else {
+                                            this.child(close_button())
+                                        }
                                     }),
                             ),
                             // A closable non-modal dialog always shows its

@@ -120,8 +120,9 @@ impl Global for ControlSize {}
 /// - Desktop controls: `DocumentTabs`, the dock (through `DockSkin`), `FindBar`,
 ///   `StatusBar`, `SettingsCard`, `SettingsExpander`.
 ///
-/// `Dialog` and `Drawer` follow the density for their close button, and
-/// `Drawer` also for its spacing. Each keeps its own extent.
+/// `Dialog` and `Drawer` follow the density for their spacing, their title and
+/// their close button: see `Dialog::with_density` and `Drawer::with_density`.
+/// Each keeps its own extent, and what is in them its own size.
 ///
 /// At [`FluentSize::Small`] the application is compact: the icons of its small
 /// controls are 16px in place of 20px, and the crosses that close or clear
@@ -130,10 +131,12 @@ impl Global for ControlSize {}
 /// touch, where Fluent leaves 2px between them; `MenuList::with_row_gap` sets
 /// another gap. So do the rows in the small lists of `Dropdown`, `Combobox`,
 /// `Select`, `AutoSuggestBox`, `TagPicker` and `FontPicker`.
+/// The header of an extra-small `DataGrid` or `Table` is 24px in place of 32px; a
+/// grid's selection column, or a checkbox in a table's header, keeps it 32px.
 ///
 /// `Avatar`, `AvatarGroup`, `Persona`, `Badge`, `CounterBadge`, `PresenceBadge`,
 /// `Spinner`, `ProgressBar`, `Rating`, `RatingDisplay`, `SwatchPicker`, [`Icon`](crate::Icon),
-/// `Card` and `Popover` keep their own sizes.
+/// `Card`, `Popover` and `TeachingPopover` keep their own sizes.
 pub fn control_size(cx: &App) -> FluentSize {
     cx.try_global::<ControlSize>()
         .map(|size| size.0)

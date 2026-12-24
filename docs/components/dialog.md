@@ -77,7 +77,8 @@ impl Render for Project {
 | Accessible name | `accessibility_label(impl Into<SharedString>)` | Names the dialog for assistive technology in place of its title. A dialog without a `title` needs this so screen readers can announce it |
 | Description | `description(impl Into<SharedString>)` | One line of text under the title. For anything longer, or a form, add children: `Dialog` is a `ParentElement` |
 | Modality | `with_modal_type(DialogModalType)`, or `non_modal()` | `Modal` (default): a backdrop covers the window, focus is trapped inside, and Escape or a press on the backdrop closes the dialog. `NonModal`: no backdrop and no focus trap, the rest of the window stays interactive, clicking outside leaves the dialog open, and Escape closes it while focus is inside |
-| Close button | `closable(bool)` | Defaults to `false` for a modal dialog and `true` for a non-modal one, matching Fluent UI React's `DialogTitle`: a modal is answered with its actions and dismissed by Escape or a press on the backdrop, while a non-modal dialog has no backdrop and relies on a close button. A closable non-modal dialog always shows its close button, with or without a title. Passing `closable(true)` or `closable(false)` overrides the default for either kind. The button is 32px, or 24px with a 12px cross once `change_control_size` has made the application small |
+| Close button | `closable(bool)` | Defaults to `false` for a modal dialog and `true` for a non-modal one, matching Fluent UI React's `DialogTitle`: a modal is answered with its actions and dismissed by Escape or a press on the backdrop, while a non-modal dialog has no backdrop and relies on a close button. A closable non-modal dialog always shows its close button, with or without a title. Passing `closable(true)` or `closable(false)` overrides the default for either kind. The button is 32px, or 24px with a 12px cross in a [compact dialog](#density) |
+| Density | `with_density(FluentSize)` | The room around and between the parts: Fluent's 24px (`Medium`, default, and `Large`) or 16px (`Small`). Follows `change_control_size` when unset. See [Density](#density) |
 | Width | `with_max_width(Pixels)` | Replaces Fluent's 600px maximum. The surface narrows with a narrow window |
 | Actions | `action(impl IntoElement)` | A button in the action row, which is at the end of the dialog and keeps the order given. Fluent puts the secondary action first and the primary one last |
 | Initial focus | `initial_focus(&FocusHandle)` | Focus the control that tracks this handle when the dialog opens. If it is absent or outside the dialog, the usual first tab stop wins |
@@ -87,7 +88,8 @@ impl Render for Project {
 
 The handle holds the state, so `on_open_change` reports a change that has
 happened, not one being asked for, unlike a popover's. It is where a view
-clears a form when its dialog is dismissed. `modal_type()`, `is_closable()` and
+clears a form when its dialog is dismissed. `modal_type()`, `is_closable()`,
+`density()` (`None` when it follows the application) and
 `has_default_action()` read back their settings, and `Dialog` is `Styled`. The
 handle is Base's, exported beside the dialog: `DialogHandle::new(false)` is a
 closed dialog, and `open` and `close` change it.
@@ -99,7 +101,8 @@ content keeps its natural height.
 At 1× scale, the minimum client height for long content is twice the
 24px padding and 1px border, plus the title and action row heights, 8px
 per gap between rows and 32px for content less two 2px negative margins
-(158px with two 32px rows). Below that height the surface stays clamped
+(158px with two 32px rows, and 126px for a compact dialog with two 24px rows
+and 16px of padding). Below that height the surface stays clamped
 and its bottom padding is the first to be cut; the actions themselves pass
 the window edge only below their own bottom edge (133px in that example)
 and stay reachable by keyboard.
@@ -123,6 +126,22 @@ With `test-support`, find an open dialog by the id passed to `Dialog::new`.
 Test lookups share the window's id space, so a child must not reuse that id.
 For example, `window.within("delete").find(dialog::part::CLOSE)` finds its
 close button when one is shown.
+
+### Density
+
+| | Medium and Large | Small | Small, in an application whose size is small |
+| --- | --- | --- | --- |
+| Around the content | 24px | 16px | 16px |
+| Between the description and the children | 12px | 8px | 8px |
+| Title | `Subtitle1`, 20px | `Subtitle1`, 20px | `Subtitle2`, 16px |
+| Close button | 32px | 32px | 24px, with a 12px cross |
+
+A dialog without a density has the one `change_control_size` has set, so every
+dialog of a compact application is in the last column.
+`with_density(FluentSize::Medium)` gives one of them Fluent's sizes. The
+description is `Body1` and the gap between the title, the content and the
+actions 8px at every density. The controls and the actions in the dialog
+follow the application's size, not the dialog's.
 
 ### Default action on Enter
 

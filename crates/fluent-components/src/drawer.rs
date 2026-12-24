@@ -368,6 +368,9 @@ impl Drawer {
     /// `spacingVerticalL`, for a compact layout. Fluent's drawer has one
     /// spacing, so large keeps medium's. [`Sizable::with_size`] sets the
     /// drawer's extent, not this.
+    ///
+    /// In an application whose own size is small, a drawer at Small also has
+    /// a smaller title, `Subtitle2`, and a 24px close button.
     pub fn with_density(mut self, density: FluentSize) -> Self {
         self.density = Some(density);
         self
@@ -913,6 +916,7 @@ impl Drawer {
         navigation_action: Option<AnyElement>,
         title: Option<SharedString>,
         action: Option<AnyElement>,
+        density: FluentSize,
         cx: &App,
     ) -> Option<AnyElement> {
         if navigation.is_none() && title.is_none() && action.is_none() {
@@ -920,6 +924,11 @@ impl Drawer {
         }
         let rtl = LayoutDirection::global(cx).is_rtl();
         let has_title_row = title.is_some() || action.is_some();
+        let title_role = if is_compact(density, cx) {
+            TextRole::Subtitle2
+        } else {
+            TextRole::Subtitle1
+        };
         Some(
             v_flex()
                 .id(part::HEADER)
@@ -970,7 +979,7 @@ impl Drawer {
                                     Text::new(title)
                                         .presentational(true)
                                         .with_id(part::HEADING)
-                                        .with_role(TextRole::Subtitle1),
+                                        .with_role(title_role),
                                 )
                             })
                             .when_some(action, |this, action| {
@@ -1173,6 +1182,7 @@ impl RenderOnce for Drawer {
             navigation_action,
             self.title,
             action,
+            density,
             cx,
         );
         let rtl = LayoutDirection::global(cx).is_rtl();
