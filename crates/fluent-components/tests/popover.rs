@@ -594,3 +594,433 @@ fn opening_and_closing_under_a11y_claims_focus_once(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 }
+
+/// A popup opened from inside a popover is drawn outside its bounds, and is
+/// part of it all the same.
+mod popups_inside {
+    use super::*;
+    use fluent_components::{
+        AutoSuggestBox, AutoSuggestBoxState, Combobox, ComboboxState, ContextMenu, DatePicker,
+        DatePickerState, Dropdown, DropdownState, FontPicker, FontPickerState, ListboxOption, Menu,
+        MenuItem, MenuList, Select, SplitButton, TagPicker, TagPickerOption, TagPickerState,
+        datepicker, dropdown, menu,
+    };
+    use gpui_kit::{AnyElement, Context, Point, Render};
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Kind {
+        Menu,
+        SplitButton,
+        ContextMenu,
+        Dropdown,
+        Combobox,
+        Select,
+        AutoSuggestBox,
+        TagPicker,
+        FontPicker,
+        DatePicker,
+    }
+
+    use Kind as K;
+
+    const MENUS: [Kind; 3] = [K::Menu, K::SplitButton, K::ContextMenu];
+    const LISTS: [Kind; 6] = [
+        K::Dropdown,
+        K::Combobox,
+        K::Select,
+        K::AutoSuggestBox,
+        K::TagPicker,
+        K::FontPicker,
+    ];
+
+    /// What was chosen and what the popover asked for, in order.
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// A point of the page outside everything.
+    const ELSEWHERE: Point<Pixels> = point(px(620.), px(20.));
+
+    fn commands(log: &Log) -> MenuList {
+        let say = |what: &'static str| {
+            let log = log.clone();
+            move |_: &_, _: &mut Window, _: &mut App| log.borrow_mut().push(what.into())
+        };
+        MenuList::new()
+            .entry(MenuItem::new("first", "First").on_click(say("first")))
+            .entry(MenuItem::new("disabled", "Disabled").disabled(true))
+            .entry(
+                MenuItem::new("more", "More").submenu(
+                    MenuList::new()
+                        .entry(MenuItem::new("inner", "Inner").on_click(say("inner")))
+                        .entry(MenuItem::new("inner-disabled", "Inner disabled").disabled(true)),
+                ),
+            )
+            .entry(MenuItem::new("last", "Last").on_click(say("last")))
+    }
+
+    fn id(at: usize) -> String {
+        format!("o{at}")
+    }
+
+    fn options() -> impl Iterator<Item = ListboxOption> {
+        (0..4).map(|at| ListboxOption::new(id(at), format!("{at}. option")))
+    }
+
+    impl Kind {
+        fn build(self, log: &Log, window: &mut Window, cx: &mut App) -> AnyElement {
+            let list = commands(log);
+            let log = log.clone();
+            match self {
+                K::Menu => Menu::new("control")
+                    .trigger(Button::new("opener").label("Open"))
+                    .list(list)
+                    .into_any_element(),
+                K::SplitButton => Menu::new("control")
+                    .trigger(SplitButton::new("opener").label("Open"))
+                    .list(list)
+                    .into_any_element(),
+                K::ContextMenu => ContextMenu::new("control")
+                    .target(Button::new("opener").label("Open"))
+                    .list(list)
+                    .into_any_element(),
+                K::Dropdown => {
+                    let state = window.use_keyed_state("state", cx, DropdownState::new);
+                    Dropdown::new("opener", &state)
+                        .options(options())
+                        .on_change(move |values, _, _| log.borrow_mut().push(values.join(" ")))
+                        .into_any_element()
+                }
+                K::Combobox => {
+                    let state = window.use_keyed_state("state", cx, ComboboxState::new);
+                    Combobox::new("opener", &state)
+                        .options(options())
+                        .on_change(move |values, _, _| log.borrow_mut().push(values.join(" ")))
+                        .into_any_element()
+                }
+                K::Select => {
+                    let state = window.use_keyed_state("state", cx, DropdownState::new);
+                    Select::new("opener", &state)
+                        .options(options())
+                        .on_change(move |value, _, _| log.borrow_mut().push(value.to_string()))
+                        .into_any_element()
+                }
+                K::AutoSuggestBox => {
+                    let state = window.use_keyed_state("state", cx, AutoSuggestBoxState::new);
+                    AutoSuggestBox::new("opener", &state)
+                        .suggestions(options())
+                        .on_suggestion_chosen(move |option, _, _| {
+                            log.borrow_mut().push(option.value().to_string());
+                        })
+                        .into_any_element()
+                }
+                K::TagPicker => {
+                    let state = window.use_keyed_state("state", cx, TagPickerState::new);
+                    TagPicker::new("opener", &state)
+                        .options(
+                            (0..4).map(|at| TagPickerOption::new(id(at), format!("{at}. option"))),
+                        )
+                        .on_change(move |values, _, _| log.borrow_mut().push(values.join(" ")))
+                        .into_any_element()
+                }
+                K::FontPicker => {
+                    let state = window.use_keyed_state("state", cx, FontPickerState::new);
+                    FontPicker::new("opener", &state)
+                        .families((0..4).map(id))
+                        .on_change(move |family, _, _| log.borrow_mut().push(family.to_string()))
+                        .into_any_element()
+                }
+                K::DatePicker => {
+                    let state = window.use_keyed_state("state", cx, DatePickerState::new);
+                    DatePicker::new("opener", &state)
+                        .on_change(move |_, _, _| log.borrow_mut().push("date".into()))
+                        .into_any_element()
+                }
+            }
+        }
+
+        fn popup(self) -> &'static str {
+            match self {
+                K::Menu | K::SplitButton | K::ContextMenu => menu::part::SURFACE,
+                K::DatePicker => datepicker::part::POPUP,
+                _ => dropdown::part::LISTBOX,
+            }
+        }
+
+        /// The popover with the control in it.
+        fn popover(self, log: &Log, window: &mut Window, cx: &mut App) -> Popover {
+            let asked = log.clone();
+            Popover::new("popover")
+                .trigger(Button::new("trigger").label("Trigger"))
+                .with_placement(SurfacePlacement::Below)
+                .default_open(true)
+                .on_open_change(move |open, _, _| {
+                    asked.borrow_mut().push(format!("popover {open}"));
+                })
+                .child(self.build(log, window, cx))
+        }
+
+        /// Mounts the popover and opens the popup of the control in it.
+        fn open(self, cx: &mut TestAppContext) -> (AnyWindowHandle, Log) {
+            let log = Log::default();
+            let window = mount(cx, SMALL_WINDOW, {
+                let log = log.clone();
+                move |window, cx| vec![self.popover(&log, window, cx).into_any_element()]
+            });
+            self.open_in(window, cx);
+            (window, log)
+        }
+
+        fn open_in(self, window: AnyWindowHandle, cx: &mut TestAppContext) {
+            cx.update(|cx| cx.set_reduce_motion(true));
+            on(cx, window, |window, _| window.activate_window());
+            cx.run_until_parked();
+            on(cx, window, |window, cx| window.render_frame(cx));
+            match self {
+                K::SplitButton => {
+                    // The menu half is at the end.
+                    let at = on(cx, window, |window, _| {
+                        bounds_of(window, "opener").bottom_right() - point(px(8.), px(8.))
+                    });
+                    press(cx, window, at, MouseButton::Left);
+                }
+                K::ContextMenu => press_on(cx, window, "opener", MouseButton::Right),
+                K::DatePicker => {
+                    press_on(cx, window, datepicker::part::ICON, MouseButton::Left);
+                }
+                _ => press_on(cx, window, "opener", MouseButton::Left),
+            }
+            if !on(cx, window, |window, _| self.is_shown(window)) {
+                on(cx, window, |window, cx| window.press("down", cx));
+                settle(cx, window);
+            }
+            on(cx, window, |window, _| {
+                assert!(is_open(window), "{self:?}: the popover is open");
+                assert!(self.is_shown(window), "{self:?}: the popup is open");
+            });
+        }
+
+        fn is_shown(self, window: &Window) -> bool {
+            window.try_find(self.popup()).is_some()
+        }
+    }
+
+    fn settle(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        cx.run_until_parked();
+        for _ in 0..2 {
+            on(cx, window, |window, cx| window.render_frame(cx));
+        }
+    }
+
+    /// A press with the frames in between that a person's press has.
+    fn press(
+        cx: &mut TestAppContext,
+        window: AnyWindowHandle,
+        at: Point<Pixels>,
+        button: MouseButton,
+    ) {
+        on(cx, window, |window, cx| window.pointer_move(at, None, cx));
+        settle(cx, window);
+        on(cx, window, |window, cx| window.pointer_down(at, button, cx));
+        settle(cx, window);
+        on(cx, window, |window, cx| window.pointer_up(at, button, cx));
+        settle(cx, window);
+    }
+
+    fn press_on(
+        cx: &mut TestAppContext,
+        window: AnyWindowHandle,
+        id: impl Into<gpui_kit::ElementId>,
+        button: MouseButton,
+    ) {
+        let id = id.into();
+        let at = on(cx, window, |window, _| bounds_of(window, id).center());
+        press(cx, window, at, button);
+    }
+
+    /// Presses `id`, which is not over the popover's own surface.
+    fn press_outside_the_surface(
+        cx: &mut TestAppContext,
+        window: AnyWindowHandle,
+        id: impl Into<gpui_kit::ElementId>,
+    ) {
+        let id = id.into();
+        let at = on(cx, window, |window, _| {
+            let at = bounds_of(window, id.clone()).center();
+            assert!(!bounds_of(window, part::SURFACE).contains(&at), "{id:?}");
+            at
+        });
+        press(cx, window, at, MouseButton::Left);
+    }
+
+    #[gpui_kit::test]
+    fn a_press_on_any_item_of_a_menu_leaves_the_popover_open(cx: &mut TestAppContext) {
+        for kind in MENUS {
+            let (window, log) = kind.open(cx);
+            // Nothing happens on a disabled item, and "More" opens its menu.
+            for item in ["disabled", "more", "inner-disabled"] {
+                press_outside_the_surface(cx, window, item);
+                on(cx, window, |window, _| {
+                    assert!(is_open(window), "{kind:?}: {item} closed the popover");
+                    assert!(kind.is_shown(window), "{kind:?}: {item} closed the menu");
+                });
+            }
+            press_outside_the_surface(cx, window, "inner");
+            on(cx, window, |window, _| {
+                assert!(is_open(window), "{kind:?}");
+                assert!(!kind.is_shown(window), "{kind:?}");
+            });
+            assert_eq!(*log.borrow(), ["inner"], "{kind:?}");
+
+            // The popover closes as ever once the menu has.
+            press(cx, window, ELSEWHERE, MouseButton::Left);
+            on(cx, window, |window, _| {
+                assert!(!is_open(window), "{kind:?}")
+            });
+            assert_eq!(*log.borrow(), ["inner", "popover false"], "{kind:?}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_press_in_a_list_or_a_calendar_leaves_the_popover_open(cx: &mut TestAppContext) {
+        for kind in LISTS.into_iter().chain([K::DatePicker]) {
+            let (window, log) = kind.open(cx);
+            // Beside what can be chosen: the padding in the popup's corner.
+            let corner = on(cx, window, |window, _| {
+                let at = bounds_of(window, kind.popup()).bottom_left() + point(px(2.), px(-2.));
+                assert!(!bounds_of(window, part::SURFACE).contains(&at), "{kind:?}");
+                at
+            });
+            press(cx, window, corner, MouseButton::Left);
+            on(cx, window, |window, _| {
+                assert!(is_open(window), "{kind:?}: the popup's edge closed it");
+                assert!(kind.is_shown(window), "{kind:?}");
+            });
+            if kind == K::DatePicker {
+                continue;
+            }
+            press_outside_the_surface(cx, window, id(2));
+            on(cx, window, |window, _| {
+                assert!(is_open(window), "{kind:?}: an option closed it");
+            });
+            assert_eq!(*log.borrow(), [id(2)], "{kind:?}");
+        }
+    }
+
+    // A primary press outside both is the popup's alone, as over a page. One
+    // that passes through closes both.
+    #[gpui_kit::test]
+    fn a_press_outside_both_still_closes_them(cx: &mut TestAppContext) {
+        for kind in MENUS.into_iter().chain(LISTS).chain([K::DatePicker]) {
+            let (window, _) = kind.open(cx);
+            press(cx, window, ELSEWHERE, MouseButton::Left);
+            on(cx, window, |window, _| {
+                assert!(!kind.is_shown(window), "{kind:?}");
+                assert!(is_open(window), "{kind:?}");
+            });
+            press(cx, window, ELSEWHERE, MouseButton::Left);
+            on(cx, window, |window, _| {
+                assert!(!is_open(window), "{kind:?}")
+            });
+
+            let (window, _) = kind.open(cx);
+            press(cx, window, ELSEWHERE, MouseButton::Right);
+            on(cx, window, |window, _| {
+                assert!(!kind.is_shown(window), "{kind:?}");
+                assert!(!is_open(window), "{kind:?}");
+            });
+        }
+    }
+
+    // A menu that was open before the popover is not one opened from inside it.
+    #[gpui_kit::test]
+    fn a_popup_from_before_the_popover_is_not_part_of_it(cx: &mut TestAppContext) {
+        let shown = Rc::new(std::cell::Cell::new(false));
+        let window = mount(cx, SMALL_WINDOW, {
+            let shown = shown.clone();
+            move |_, _| {
+                vec![
+                    div()
+                        .pl(px(300.))
+                        .child(
+                            Menu::new("menu")
+                                .trigger(Button::new("menu-trigger").label("Menu"))
+                                .default_open(true)
+                                .list(commands(&Log::default())),
+                        )
+                        .into_any_element(),
+                    Popover::new("popover")
+                        .trigger(Button::new("trigger").label("Trigger"))
+                        .with_placement(SurfacePlacement::Below)
+                        .open(shown.get())
+                        .on_open_change({
+                            let shown = shown.clone();
+                            move |open, _, _| shown.set(*open)
+                        })
+                        .child("Content")
+                        .into_any_element(),
+                ]
+            }
+        });
+        cx.update(|cx| cx.set_reduce_motion(true));
+        settle(cx, window);
+        shown.set(true);
+        for _ in 0..3 {
+            settle(cx, window);
+        }
+        on(cx, window, |window, _| {
+            assert!(is_open(window));
+            assert!(window.try_find("disabled").is_some());
+        });
+        press_outside_the_surface(cx, window, "disabled");
+        on(cx, window, |window, _| assert!(!is_open(window)));
+    }
+
+    /// A window whose view is the popover itself, with no root of ours.
+    struct Rootless {
+        log: Log,
+    }
+
+    impl Render for Rootless {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            K::Menu.popover(&self.log, window, cx)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_window_without_our_root_keeps_the_popover_too(cx: &mut TestAppContext) {
+        cx.update(fluent_components::init);
+        let log = Log::default();
+        let window: AnyWindowHandle = cx
+            .open_window(SMALL_WINDOW, |_, _| Rootless { log: log.clone() })
+            .into();
+        K::Menu.open_in(window, cx);
+        for item in ["disabled", "more"] {
+            press_outside_the_surface(cx, window, item);
+            on(cx, window, |window, _| assert!(is_open(window), "{item}"));
+        }
+        press(cx, window, ELSEWHERE, MouseButton::Left);
+        on(cx, window, |window, _| assert!(!K::Menu.is_shown(window)));
+        assert!(log.borrow().iter().all(|entry| entry == "popover false"));
+    }
+
+    // A text field's own context menu steps aside for an open popup, and must
+    // not after the popup has gone.
+    #[gpui_kit::test]
+    fn a_closed_popup_leaves_nothing_open_behind(cx: &mut TestAppContext) {
+        for kind in MENUS.into_iter().chain(LISTS).chain([K::DatePicker]) {
+            let (window, _) = kind.open(cx);
+            press(cx, window, ELSEWHERE, MouseButton::Left);
+            press(cx, window, ELSEWHERE, MouseButton::Left);
+            cx.update(|cx| {
+                assert!(
+                    !gpui_kit::base::GlobalState::is_in_deferred_context(cx),
+                    "{kind:?}"
+                );
+            });
+            on(cx, window, |window, _| window.remove_window());
+        }
+    }
+}

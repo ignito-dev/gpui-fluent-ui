@@ -74,6 +74,10 @@ given a new id on every render it is a new popover each time; one that is
 controlled open opens again each time, which draws the window again, and the
 window does not stop drawing.
 
+A menu, list or calendar that opens from a control in the popover belongs to
+it: a press in one leaves the popover open. A primary press outside both closes
+the menu, and the next one the popover.
+
 See [Dialog](dialog.md#keyboard-and-accessibility) for the first frame of
 a modal dialog, when a popover can still take input, and for which surfaces
 stay open or return when the dialog closes.

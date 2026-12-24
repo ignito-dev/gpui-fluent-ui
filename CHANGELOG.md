@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A press on a disabled item, on an item with a submenu or on the edge of a
+  `Menu` inside a `Popover` leaves the popover open. It closed the popover. The
+  same goes for a `SplitButton`'s menu and a `ContextMenu`, for the lists of a
+  `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox`, `TagPicker` and
+  `FontPicker`, and for the calendar of a `DatePicker`.
+
 ## 0.3.1-alpha (2026-12-24)
 
 - `MenuItem::secondary_text` shows quiet text at an item's trailing edge, before

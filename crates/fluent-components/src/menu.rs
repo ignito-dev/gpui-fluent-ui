@@ -26,9 +26,9 @@ use gpui_kit::base::actions::{
 };
 use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::base::{
-    A11yDisabledExt as _, Align, Easing, ElementExt as _, LayoutDirection, LogicalStyledExt as _,
-    Placement, Positioner, Scrollbar, ScrollbarPlacement, StyledExt as _, TestSupportExt as _,
-    Transition, transition,
+    A11yDisabledExt as _, Align, DeferredPopover, Easing, ElementExt as _, GlobalState,
+    LayoutDirection, LogicalStyledExt as _, Placement, Positioner, Scrollbar, ScrollbarPlacement,
+    StyledExt as _, TestSupportExt as _, Transition, transition,
 };
 use gpui_kit::{
     A11ySubtreeBuilder, AccessibleAction, Animation, AnimationExt as _, AnyElement, App,
@@ -1792,6 +1792,7 @@ impl Host {
                     move |cx| is_opening_live(&weak_state, false, false, opening, cx)
                 }),
                 dismissed: Cell::new(false),
+                nested: Cell::default(),
                 in_own_surfaces: Box::new(|_, _, _| false),
                 on_trigger: Box::new({
                     let trigger = trigger.clone();
@@ -3714,6 +3715,10 @@ struct PopupEntry {
     /// Set once the sweep has dismissed this entry so it takes no further part
     /// in subsequent presses before the next frame paints.
     dismissed: Cell<bool>,
+    /// Tells Base that a popup is open, from the first frame that paints it
+    /// until it is dismissed or gone. A Base popover opened before it then
+    /// takes a press in this popup for one inside itself.
+    nested: Cell<Option<DeferredPopover>>,
     /// Whether a point falls inside this popup's own surface(s).
     in_own_surfaces: PopupHitTest,
     /// Whether a point falls on this popup's own trigger (or another enabled
@@ -3731,6 +3736,15 @@ struct PopupEntry {
     /// Frame-scoped unmount guard that schedules focus validation if this
     /// popup unmounts without repainting.
     unmount_guard: PopupUnmountGuard,
+}
+
+impl PopupEntry {
+    /// Marks the popup dismissed, for our sweep and for Base's popovers, which
+    /// may look for it later during the same press.
+    fn mark_dismissed(&self) {
+        self.dismissed.set(true);
+        self.nested.take();
+    }
 }
 
 /// Activation and focus-loss observers attached once to a window that has no
@@ -3883,10 +3897,22 @@ impl OpenPopups {
                     && prev.owner_key == entry.owner_key
                 {
                     prev.unmount_guard.disarm();
+                    // Kept rather than made anew: Base goes by the order in
+                    // which popups opened.
+                    if let Some(nested) = prev.nested.take() {
+                        entry.nested.set(Some(nested));
+                    }
                 }
             }
         }
         win.popups.push(Rc::downgrade(entry));
+        // A command palette has a text field, whose own context menu Base
+        // leaves out while a popup is open.
+        let nested = entry.nested.take().or_else(|| {
+            (!entry.modal_dismiss_only && cx.has_global::<GlobalState>())
+                .then(|| GlobalState::register_deferred_popover(cx))
+        });
+        entry.nested.set(nested);
     }
 
     fn live_entries(window: &Window, cx: &mut App) -> Vec<Rc<PopupEntry>> {
@@ -3935,7 +3961,7 @@ impl OpenPopups {
         let mut to_dismiss = Vec::new();
         for popup in popups {
             if popup.owner_layer < modal_priority {
-                popup.dismissed.set(true);
+                popup.mark_dismissed();
                 to_dismiss.push(popup.dismiss.clone());
             }
         }
@@ -4024,7 +4050,7 @@ impl OpenPopups {
             if primary && (popup.on_trigger)(position, window, cx) {
                 continue;
             }
-            popup.dismissed.set(true);
+            popup.mark_dismissed();
             to_dismiss.push(popup);
         }
         let dismissed_any = !to_dismiss.is_empty();
@@ -4177,7 +4203,7 @@ impl OpenPopups {
             if (popup.on_trigger)(position, window, cx) {
                 continue;
             }
-            popup.dismissed.set(true);
+            popup.mark_dismissed();
             to_dismiss.push(popup);
         }
         let dismissed_any = !to_dismiss.is_empty();
@@ -4210,7 +4236,7 @@ impl OpenPopups {
         }
         let popups = Self::live_popups(window, cx);
         for popup in &popups {
-            popup.dismissed.set(true);
+            popup.mark_dismissed();
         }
         for popup in popups {
             (popup.dismiss)(window, cx);
@@ -4322,6 +4348,7 @@ pub(crate) fn modal_dismissible_popup(
                 modal_dismiss_only: true,
                 is_open: Box::new(move |cx| is_open(cx)),
                 dismissed: Cell::new(false),
+                nested: Cell::default(),
                 in_own_surfaces: Box::new(|_, _, _| false),
                 on_trigger: Box::new(|_, _, _| false),
                 consume_exempt: Box::new(|_, _, _| false),
@@ -4507,6 +4534,7 @@ pub(crate) fn light_dismiss_popup(
                 modal_dismiss_only: false,
                 is_open: Box::new(move |cx| is_open(cx)),
                 dismissed: Cell::new(false),
+                nested: Cell::default(),
                 in_own_surfaces: Box::new(move |pos, window, _| {
                     surface_hitbox.is_hovered_at(pos, window)
                 }),
@@ -4621,6 +4649,7 @@ fn record_surface(host: &Host, level: usize, stroke: Pixels, cx: &App) -> impl I
                 modal_dismiss_only: false,
                 is_open: Box::new(is_open),
                 dismissed: Cell::new(false),
+                nested: Cell::default(),
                 in_own_surfaces: Box::new(in_own_surfaces),
                 on_trigger: Box::new(on_trigger),
                 consume_exempt: Box::new(consume_exempt),
