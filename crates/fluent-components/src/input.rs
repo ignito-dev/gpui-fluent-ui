@@ -861,6 +861,9 @@ impl RenderOnce for Input {
                 value
             }
         });
+        // A hint that does not fit ends in an ellipsis; a value is cut, as it
+        // is while it can be edited.
+        let shows_placeholder = disabled && self.state.read(cx).value().is_empty();
         let focused = !disabled && presentation.focus_handle().is_focused(window);
 
         // What assistive technology is told. A masked field is a password
@@ -1120,6 +1123,7 @@ impl RenderOnce for Input {
                             div()
                                 .whitespace_nowrap()
                                 .overflow_hidden()
+                                .when(shows_placeholder, |line| line.text_ellipsis())
                                 .when_some(text_align, apply_text_align)
                                 .child(text),
                         ),
