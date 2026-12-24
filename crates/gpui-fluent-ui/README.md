@@ -70,6 +70,8 @@ workspace to browse the API and examples.
 
 By default, the theme checks for Segoe UI Variable Text, then Segoe UI,
 and falls back to bundled Selawik. Selawik uses Regular for Medium text.
+On macOS it checks the fonts the system has: an application that registers a
+Segoe font itself selects it with `set_font_family`.
 For the same four UI weights on every platform, choose bundled Inter after
 `gpui_fluent_ui::init(cx)` and before opening a window.
 

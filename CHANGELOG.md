@@ -19,6 +19,26 @@
   same, and the underlines stay after Alt is let go of. They showed only while
   Alt was held. One opened with the pointer shows none until then, the page behind
   is as it was, and macOS underlines none.
+- A press on a disabled item, on an item with a submenu or on the edge of a
+  `Menu` inside a `Popover` leaves the popover open. It closed the popover. The
+  same goes for a `SplitButton`'s menu and a `ContextMenu`, for the lists of a
+  `Dropdown`, `Combobox`, `Select`, `AutoSuggestBox`, `TagPicker` and
+  `FontPicker`, and for the calendar of a `DatePicker`. A press in a
+  `CommandPalette` opened from a popover leaves the popover open too: it closed
+  it, and a palette drawn in the popover went with it before its command ran.
+- **Behaviour change:** a control that Tab or an access key scrolls into view in
+  a `Page`, a `Dialog`, a `Drawer` or a region with `reveal_tab_focus` comes to
+  rest 2px from the edge, so that its focus ring is whole. The edge cut the ring
+  off. Where the region has less room than that, it gives what it has.
+- The grip of a `Textarea` starts from the `h` the textarea was given, also where
+  that is over Fluent's most or under its least, and can be dragged back to it.
+  The first drag of one with `.h(px(400.))` made it jump to 264px. A drag also
+  starts from the height the textarea has when the `h` or the text scale changed
+  since.
+- The library starts about 18 ms sooner on macOS. It asks the system for Segoe UI
+  by name and no longer lists every installed font. The font it chooses is the
+  same, but for an application that registers a Segoe font itself before
+  `init`: there, select it with `FluentTheme::set_font_family`.
 
 ## 0.3.1-alpha (2026-12-24)
 

@@ -20,6 +20,7 @@ use std::collections::VecDeque;
 use std::panic::Location;
 use std::rc::Rc;
 
+use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{Scrollbar, ScrollbarAxis, ScrollbarHandle, StyledExt as _};
 use gpui_kit::{
     Action, AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, FocusHandle, Global,
@@ -30,6 +31,7 @@ use gpui_kit::{
 };
 
 use crate::access_key::AccessKeys;
+use crate::focus::snapped_stroke;
 
 /// The origin during dispatch and the destination while the key is held.
 enum Traversal {
@@ -329,8 +331,8 @@ impl Global for Arrival {}
 impl Arrival {
     /// The offset at which `scroll` shows the innermost part heard so far, or
     /// the control itself where that part is taller than the region or there
-    /// is none.
-    fn offset_in(&mut self, scroll: &ScrollHandle) -> Option<Point<Pixels>> {
+    /// is none. Leaves room for a focus ring of width `ring` around it.
+    fn offset_in(&mut self, scroll: &ScrollHandle, ring: Pixels) -> Option<Point<Pixels>> {
         let sighting = self.sightings.pop_front();
         let part = self.part.take().filter(|_| !self.alone);
         let (region, from) = (scroll.bounds(), scroll.offset());
@@ -339,14 +341,18 @@ impl Arrival {
         }
         let fits = part.is_some_and(|part| part.size.height <= region.size.height);
         let to = if let Some(part) = part.filter(|_| fits) {
-            offset_to(scroll, part)
+            offset_to(scroll, part, ring)
         } else if let Some(control) = self.control {
-            offset_to(scroll, control)
+            offset_to(scroll, control, ring)
         } else {
             let part = part?;
             match sighting {
-                None => offset_to(scroll, part),
-                Some(Sighting::At(offset)) => point(from.x, offset.y),
+                None => offset_to(scroll, part, ring),
+                // Base puts the control flush with the edge it comes from.
+                Some(Sighting::At(offset)) => {
+                    let ring = if offset.y > from.y { ring } else { -ring };
+                    point(from.x, clamped(scroll, offset.y + ring))
+                }
                 Some(Sighting::InView | Sighting::Elsewhere) => from,
             }
         };
@@ -402,6 +408,7 @@ pub(crate) fn way_to(
 
 /// Notes how far `scroll` has to go for the control being located.
 fn locate(scroll: &ScrollHandle, window: &Window, cx: &mut App) {
+    let ring = ring_width(window, cx);
     let Some(arrival) = arrival(window, cx) else {
         return;
     };
@@ -409,7 +416,7 @@ fn locate(scroll: &ScrollHandle, window: &Window, cx: &mut App) {
         return;
     }
     let from = scroll.offset();
-    if let Some(to) = arrival.offset_in(scroll)
+    if let Some(to) = arrival.offset_in(scroll, ring)
         && to != from
     {
         arrival.way.push((scroll.clone(), to));
@@ -574,11 +581,13 @@ pub(crate) fn track(div: Div) -> Div {
 }
 
 /// Scrolls `region` vertically on release of Tab, Shift+Tab or a control's
-/// access key to show the innermost marked part that contains focus. A part
-/// already in view stays put. In a part taller than the viewport, the control
+/// access key to show the innermost marked part that contains focus, and the
+/// focus ring around it where the region has room. A part already in view with
+/// its ring stays put. In a part taller than the viewport, the control
 /// itself comes into view, or the part's top where Tab focuses an element that
-/// is not one of Base's controls. An access key scrolls to a control that is out
-/// of view altogether as it goes down, before it does anything.
+/// is not one of Base's controls. One that is in view there already stays put,
+/// also where the edge cuts its ring off. An access key scrolls to a control
+/// that is out of view altogether as it goes down, before it does anything.
 ///
 /// Give the region a bounded height and pass the same retained [`ScrollHandle`]
 /// to `track_scroll` and this function. Mark each row with [`KeptInView`].
@@ -618,7 +627,9 @@ pub fn reveal_tab_focus<E: InteractiveElement>(region: E, scroll: &ScrollHandle)
             locate(&located, window, cx);
         })
         .on_key_up(move |_, window, cx| {
-            if let Some(to) = arrival(window, cx).and_then(|arrival| arrival.offset_in(&scroll))
+            let ring = ring_width(window, cx);
+            if let Some(to) =
+                arrival(window, cx).and_then(|arrival| arrival.offset_in(&scroll, ring))
                 && to != scroll.offset()
             {
                 scroll.set_offset(to);
@@ -627,21 +638,34 @@ pub fn reveal_tab_focus<E: InteractiveElement>(region: E, scroll: &ScrollHandle)
         })
 }
 
-/// The offset at which `scroll` shows all of `part`, or its top where it is
-/// taller than the region. The present offset if it is in view already.
-fn offset_to(scroll: &ScrollHandle, part: Bounds<Pixels>) -> Point<Pixels> {
+/// How far a control's focus ring reaches past its box.
+fn ring_width(window: &Window, cx: &App) -> Pixels {
+    snapped_stroke(window, cx.fluent().stroke.thick)
+}
+
+/// The offset at which `scroll` shows all of `part` and a `ring` around it, or
+/// the part's top where it is taller than the region. The present offset if
+/// both are in view already. A region too low for the whole ring shows as much
+/// of it above the part as below.
+fn offset_to(scroll: &ScrollHandle, part: Bounds<Pixels>, ring: Pixels) -> Point<Pixels> {
     let (region, offset) = (scroll.bounds(), scroll.offset());
-    let below = part.bottom() - region.bottom();
-    let above = region.top() - part.top();
-    let shift = if above > px(0.) || part.size.height > region.size.height {
+    let spare = region.size.height - part.size.height;
+    let ring = ring.min(spare / 2.).max(px(0.));
+    let below = part.bottom() + ring - region.bottom();
+    let above = region.top() - (part.top() - ring);
+    let shift = if above > px(0.) || spare < px(0.) {
         above
     } else if below > px(0.) {
         -below
     } else {
         return offset;
     };
-    let end = -scroll.max_offset().y;
-    point(offset.x, (offset.y + shift).clamp(end, px(0.)))
+    point(offset.x, clamped(scroll, offset.y + shift))
+}
+
+/// The vertical offset nearest to `y` that `scroll` can have.
+fn clamped(scroll: &ScrollHandle, y: Pixels) -> Pixels {
+    y.clamp(-scroll.max_offset().y, px(0.))
 }
 
 /// Marks a part of a scroll region for [`reveal_tab_focus`].

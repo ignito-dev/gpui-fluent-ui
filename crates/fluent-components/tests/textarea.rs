@@ -1536,15 +1536,75 @@ fn a_height_over_fluents_most_is_filled(cx: &mut TestAppContext) {
     });
 }
 
+// The first move of the grip starts from the height the textarea has, whatever
+// Fluent's limits are, and goes both ways from there.
+#[gpui_kit::test]
+fn the_grip_starts_from_a_height_outside_fluents_limits(cx: &mut TestAppContext) {
+    type Given = fn(Textarea) -> Textarea;
+    // Medium: the box is 52 to 260px high, in a frame 4px taller.
+    let cases: [(Given, f32, f32, f32); 7] = [
+        (|area| area.h(px(400.)), 400., 56., 400.),
+        (|area| area.h(gpui_kit::rems(25.)), 400., 56., 400.),
+        (|area| area.h(px(400.)).min_h(px(300.)), 400., 300., 400.),
+        (|area| area.h(px(300.)).min_h(px(400.)), 400., 400., 400.),
+        (|area| area.h(px(400.)).max_h(px(440.)), 400., 56., 440.),
+        (|area| area.h(px(40.)), 40., 40., 264.),
+        (|area| area.h(px(40.)).max_h(px(440.)), 40., 40., 440.),
+    ];
+    for (ix, (given, start, least, most)) in cases.into_iter().enumerate() {
+        for scale in [1., 2.] {
+            let (window, state) = mount_textarea(cx, move |area| {
+                given(area).with_resize(TextareaResize::Vertical)
+            });
+            let case = format!("case {ix} at {scale}x");
+            on(cx, window, |window, cx| {
+                window.set_scale_factor(scale);
+                window.render_frame(cx);
+                assert_eq!(frame_height(window, &state), px(start), "{case}");
+            });
+            let height = |cx: &mut TestAppContext| {
+                on(cx, window, |window, _| {
+                    f32::from(frame_height(window, &state))
+                })
+            };
+            let by = |from: f32, by: f32| (from + by).clamp(least, most);
+            // A little up, back past where it started, and to both ends.
+            let mut at = start;
+            for step in [-10., 5., 20., 1000., -10., -1000., 10.] {
+                drag_grip(cx, window, &state, (0., step));
+                at = by(at, step);
+                assert_eq!(height(cx), at, "{case}, dragged by {step}");
+            }
+
+            // The arrow keys go by the same limits.
+            let (window, state) = mount_textarea(cx, move |area| {
+                given(area).with_resize(TextareaResize::Vertical)
+            });
+            on(cx, window, |window, cx| {
+                window.press("tab", cx);
+                window.press("tab", cx);
+                let mut at = start;
+                for (key, step) in [("up", -16.), ("down", 16.), ("down", 16.)] {
+                    window.press(key, cx);
+                    window.render_frame(cx);
+                    at = by(at, step);
+                    assert_eq!(f32::from(frame_height(window, &state)), at, "{case}, {key}");
+                }
+            });
+        }
+    }
+}
+
 // The grip goes as far as the caller's own limits, and never takes the last
 // line of text away.
 #[gpui_kit::test]
 fn the_grip_keeps_to_the_callers_limits(cx: &mut TestAppContext) {
     type Given = fn(Textarea) -> Textarea;
-    let cases: [(Given, f32, f32); 6] = [
-        // Fluent's own, whatever height it starts at.
-        (|area| area.h(px(24.)), 44., 204.),
-        (|area| area.h(px(300.)), 44., 204.),
+    let cases: [(Given, f32, f32); 7] = [
+        // Fluent's own, and the height it starts at where that is outside them.
+        (|area| area.h(px(100.)), 44., 204.),
+        (|area| area.h(px(24.)), 24., 204.),
+        (|area| area.h(px(300.)), 44., 300.),
         (|area| area.min_h(px(24.)), 24., 204.),
         (|area| area.min_h(px(80.)).max_h(px(320.)), 80., 320.),
         // A line of small text and the padding around it.
@@ -1731,5 +1791,53 @@ fn caller_height_combinations_and_contradictory_limits_stay_inside_the_frame(
         let fh = frame_height(w, &state);
         assert!(fh > line, "2x_min24_drag_up: frame {fh:?} <= line {line:?}");
         assert_inside("2x_min24_drag_up", w, &state, None);
+    });
+}
+
+// The limits can move away from the height the textarea has: the caller gives
+// another height after a drag, or the text grows.
+#[gpui_kit::test]
+fn the_grip_starts_from_the_height_it_has_when_the_limits_move(cx: &mut TestAppContext) {
+    for (first, then) in [(400., 300.), (400., 100.), (40., 200.)] {
+        let given = Rc::new(Cell::new(first));
+        let (window, state) = mount_textarea(cx, {
+            let given = given.clone();
+            move |area| {
+                area.h(px(given.get()))
+                    .with_resize(TextareaResize::Vertical)
+            }
+        });
+        drag_grip(cx, window, &state, (0., 5.));
+        drag_grip(cx, window, &state, (0., -10.));
+        given.set(then);
+        let before = on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            frame_height(window, &state)
+        });
+        for by in [-6., 5.] {
+            drag_grip(cx, window, &state, (0., by));
+        }
+        on(cx, window, |window, _| {
+            // Towards the limits, and not away from them again.
+            let expected = if first < then { px(5.) } else { px(-6.) };
+            assert_eq!(
+                frame_height(window, &state) - before,
+                expected,
+                "{first} to {then}"
+            );
+        });
+    }
+
+    let (window, state) = mount_textarea(cx, |area| {
+        area.h(px(40.)).with_resize(TextareaResize::Vertical)
+    });
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(frame_height(window, &state), px(40.));
+    });
+    drag_grip(cx, window, &state, (0., 5.));
+    on(cx, window, |window, _| {
+        assert_eq!(frame_height(window, &state), px(45.));
     });
 }

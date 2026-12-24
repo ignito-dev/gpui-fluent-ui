@@ -233,7 +233,8 @@ impl Textarea {
     /// and takes the place of a size given through [`Styled`] on the axes the
     /// grip resizes. The height stays between Fluent's limits for the size, or
     /// the textarea's own `min_h` and `max_h` where those are in pixels or
-    /// rems. A given `h` is only where it starts.
+    /// rems. A given `h` is where it starts, and widens a limit of Fluent's
+    /// that it is outside of.
     pub fn with_resize(mut self, resize: TextareaResize) -> Self {
         self.resize = resize;
         self
@@ -783,9 +784,14 @@ impl RenderOnce for Textarea {
         let resize = self.resize;
         // The grip keeps to the caller's own limits. It leaves room for a line
         // of text, and for itself, whatever the least is, without overflowing
-        // an explicit `max_h`.
+        // an explicit `max_h`. A height the caller gives outside Fluent's
+        // limits is a limit itself, so that a drag starts from it.
         let line = self.state.read(cx).line_height().unwrap_or_default();
-        let grip_min = given.min.map_or(fluent_min, |min| {
+        let given_least = given.min.or(given
+            .height
+            .filter(|height| *height - around_y < fluent_min));
+        let given_most = given.height.map_or(px(0.), |height| height - around_y);
+        let grip_min = given_least.map_or(fluent_min, |min| {
             let bottom = if min - around_y < fluent_min {
                 untrimmed_bottom - style.bottom_gap.min(untrimmed_bottom)
             } else {
@@ -798,7 +804,7 @@ impl RenderOnce for Textarea {
                 let max_height = (max - around_y).max(px(0.));
                 (grip_min.min(max_height), max_height)
             }
-            None => (grip_min, fluent_max.max(grip_min)),
+            None => (grip_min, fluent_max.max(given_most).max(grip_min)),
         };
         // What the grip may not make the frame narrower than: its strokes, the
         // text's padding and the grip.
@@ -819,7 +825,11 @@ impl RenderOnce for Textarea {
                 state.width = Some((from.width + dx).max(min_width));
             }
             if resize.vertical() {
-                state.height = Some((from.height + delta.y).clamp(min_height, max_height));
+                // The height it has may be outside the limits: text can grow,
+                // and the caller can change them after a drag.
+                let least = min_height.min(from.height);
+                let most = max_height.max(from.height);
+                state.height = Some((from.height + delta.y).clamp(least, most));
             }
         };
 

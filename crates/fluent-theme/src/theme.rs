@@ -538,6 +538,10 @@ fn default_mono_font_features() -> FontFeatures {
 #[cfg(feature = "bundled-fonts")]
 const VARIABLE_TEXT: &str = "Segoe UI Variable Text";
 
+/// The families preferred over the bundled one, best first.
+#[cfg(feature = "bundled-fonts")]
+const PREFERRED_FAMILIES: [&str; 2] = [VARIABLE_TEXT, "Segoe UI"];
+
 #[cfg(feature = "bundled-fonts")]
 struct PreferredUiFont(SharedString);
 
@@ -551,18 +555,44 @@ impl PreferredUiFont {
         if let Some(cached) = cx.try_global::<Self>() {
             return cached.0.clone();
         }
-        let family = Self::select(&cx.text_system().all_font_names());
+        let family = Self::select(&Self::installed(cx));
         cx.set_global(Self(family.clone()));
         family
     }
 
+    /// The installed families, of which only the preferred ones matter.
+    #[cfg(not(target_os = "macos"))]
+    fn installed(cx: &App) -> Vec<String> {
+        cx.text_system().all_font_names()
+    }
+
+    /// The preferred families that are installed.
+    ///
+    /// GPUI can only list every family, and on macOS that alone takes longer
+    /// than the rest of starting the library. So Core Text is asked for these
+    /// by name.
+    #[cfg(target_os = "macos")]
+    fn installed(_: &App) -> Vec<String> {
+        PREFERRED_FAMILIES
+            .into_iter()
+            .filter(|family| is_installed(family))
+            .map(str::to_owned)
+            .collect()
+    }
+
     fn select(names: &[String]) -> SharedString {
-        [VARIABLE_TEXT, "Segoe UI"]
+        PREFERRED_FAMILIES
             .into_iter()
             .find_map(|family| names.iter().find(|name| name.eq_ignore_ascii_case(family)))
             .map(|name| name.clone().into())
             .unwrap_or_else(|| FontFamily::default().family_name())
     }
+}
+
+/// Whether the system has a font family of this name.
+#[cfg(all(feature = "bundled-fonts", target_os = "macos"))]
+fn is_installed(family: &str) -> bool {
+    core_text::font_collection::create_for_family(family).is_some()
 }
 
 fn default_font_family() -> SharedString {
@@ -628,5 +658,29 @@ mod tests {
         );
         assert_eq!(select(&["Inter", "Segoe UI Emoji"]), "Selawik");
         assert_eq!(select(&[]), "Selawik");
+    }
+
+    // Asking for a family by name gives the answer the list of all of them
+    // gives, for a family that is there and for one that is not.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_family_asked_for_by_name_is_installed_when_the_list_has_it() {
+        let listed: Vec<String> = core_text::font_manager::copy_available_font_family_names()
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        for family in ["Helvetica", "Menlo", "Arial"] {
+            assert!(listed.iter().any(|name| name == family), "{family}");
+        }
+        for family in listed.iter().map(String::as_str).chain(PREFERRED_FAMILIES) {
+            assert_eq!(
+                is_installed(family),
+                listed.iter().any(|name| name == family),
+                "{family}"
+            );
+        }
+        for family in ["", "Helvetic", "Helvetica Nothing", "No Such Family"] {
+            assert!(!is_installed(family), "{family:?}");
+        }
     }
 }

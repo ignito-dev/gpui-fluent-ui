@@ -82,7 +82,9 @@ at 16 px. Use `.line_height(...)` to override one text area.
 The size chosen with the grip lasts as long as the
 textarea stays on screen, and takes the place of a size given through
 `Styled` on the axes the grip resizes. It stays between Fluent's limits, or
-the textarea's own `min_h` and `max_h`; an `h` is only where it starts.
+the textarea's own `min_h` and `max_h`. An `h` is where it starts. One outside
+Fluent's limits widens them, so `.h(px(400.))` can be dragged down and back up
+to 400px.
 `is_invalid()` reports whether the
 textarea was marked invalid.
 
@@ -104,6 +106,10 @@ Textarea::new(&note).min_h(control_size(cx).control_height())
 ```
 
 An `h` in place of `min_h` does not grow, and cuts enlarged text.
+
+Give `auto_grow` no more rows than the `max_h` holds. GPUI Kit 1.1.0 does not
+scroll a field that is lower than the rows it may grow to, and the text below
+the edge cannot be reached with the wheel.
 
 ## Keyboard and accessibility
 
