@@ -468,6 +468,12 @@ impl Target {
                 return false;
             }
         }
+        // As in a dialog of Windows, what is typed next replaces the text.
+        if let Some(keys) = of(window, cx) {
+            for editor in live(&keys.editors) {
+                editor.select_line(window, cx);
+            }
+        }
         true
     }
 }
@@ -524,10 +530,13 @@ struct Pressed {
     early: bool,
 }
 
-/// Tells whether an editor has marked text.
-type IsComposing = dyn Fn(&Window, &App) -> bool;
-
-pub(crate) type Composing = Rc<IsComposing>;
+/// A text field or a text area that is drawn and can be typed in.
+pub(crate) trait Editor {
+    /// Whether it has focus and marked text.
+    fn is_composing(&self, window: &Window, cx: &App) -> bool;
+    /// Selects the whole text if it is of one line and has focus.
+    fn select_line(&self, window: &mut Window, cx: &mut App);
+}
 
 /// A menu bar's names, which are asked after everything on the page.
 pub(crate) trait Bar {
@@ -570,8 +579,8 @@ pub(crate) struct AccessKeys {
     openings: Cell<u64>,
     /// Whether the key press on its way through the window is a repeat.
     repeat: Cell<Option<bool>>,
-    /// What the window's editors are asked before a keystroke.
-    editors: RefCell<Vec<Weak<IsComposing>>>,
+    /// The window's editors, which are asked before a keystroke.
+    editors: RefCell<Vec<Weak<dyn Editor>>>,
     /// An editor has marked text and needs this keystroke.
     composing: Cell<bool>,
     /// The last key pressed, until it is seen to be released.
@@ -602,12 +611,12 @@ fn of(window: &Window, cx: &App) -> Option<Rc<AccessKeys>> {
         .upgrade()
 }
 
-/// Leaves every keystroke to an editor while `composing` says it has marked
-/// text, for as long as that lives. The keystroke is not consumed: the platform
-/// may still need to insert a character.
-pub(crate) fn add_editor(composing: &Composing, window: &Window, cx: &App) {
+/// Leaves every keystroke to `editor` while it has marked text, for as long as
+/// it lives. The keystroke is not consumed: the platform may still need to
+/// insert a character. An access key that focuses the editor selects its text.
+pub(crate) fn add_editor(editor: &Rc<dyn Editor>, window: &Window, cx: &App) {
     if let Some(keys) = of(window, cx) {
-        add(&keys.editors, composing);
+        add(&keys.editors, editor);
     }
 }
 
@@ -1014,7 +1023,8 @@ impl AccessKeyListeners {
                         keys.repeat.set(None);
                         let alt = event.keystroke.modifiers.alt;
                         let editors = if alt { live(&keys.editors) } else { vec![] };
-                        let composing = editors.iter().any(|composing| composing(window, cx));
+                        let composing =
+                            editors.iter().any(|editor| editor.is_composing(window, cx));
                         keys.composing.set(composing);
                         let key = &event.keystroke.key;
                         keys.answered.borrow_mut().take_if(|last| last != key);

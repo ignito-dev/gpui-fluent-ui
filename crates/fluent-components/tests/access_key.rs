@@ -11,12 +11,13 @@ use common::{SMALL_WINDOW, activate, announced, announced_node, bounds_of, is_fo
 use fluent_components::layout::{KeptInView, Page, reveal_tab_focus};
 use fluent_components::menu::part as menu_part;
 use fluent_components::{
-    AccessKey, AccessKeyReach, AccessKeySurface, Button, Checkbox, Combobox, ComboboxState,
-    CompoundButton, ContextMenu, DatePicker, DatePickerState, Dialog, DialogModalType, Drawer,
-    DrawerModalType, Dropdown, DropdownState, Field, FontPicker, FontPickerState, InfoLabel, Input,
-    InputState, Label, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup,
-    Select, SplitButton, Switch, TagPicker, TagPickerState, TeachingPopover, VirtualList,
-    VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
+    AccessKey, AccessKeyReach, AccessKeySurface, AutoSuggestBox, AutoSuggestBoxState, Button,
+    Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker, DatePickerState,
+    Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Editor, EditorState,
+    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, Menu, MenuBar,
+    MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup, SearchBox, Select, SpinButton,
+    SplitButton, Switch, TagPicker, TagPickerState, TeachingPopover, Textarea, TextareaState,
+    VirtualList, VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -5468,4 +5469,374 @@ fn a_surface_of_the_applications_own_does_nothing_on_macos(cx: &mut TestAppConte
         });
         cx.update(|cx| cx.clear_key_bindings());
     }
+}
+
+// --- the text of a field ---------------------------------------------------------
+
+/// The text fields of one line, and the editor in each.
+const TEXT_FIELDS: [&str; 8] = [
+    "Input",
+    "SearchBox",
+    "SpinButton",
+    "Combobox",
+    "FontPicker",
+    "TagPicker",
+    "AutoSuggestBox",
+    "DatePicker",
+];
+
+/// The control `name` and the state of its editor.
+fn text_field(name: &str, window: &mut Window, cx: &mut App) -> (AnyElement, Entity<InputState>) {
+    let text = window.use_keyed_state("text", cx, InputState::new);
+    match name {
+        "Input" => (Input::new(&text).into_any_element(), text),
+        "SearchBox" => (SearchBox::new(&text).into_any_element(), text),
+        "SpinButton" => (SpinButton::new(&text).into_any_element(), text),
+        "Combobox" => {
+            let state = window.use_keyed_state("combobox", cx, ComboboxState::new);
+            let editor = state.read(cx).input().clone();
+            (Combobox::new("control", &state).into_any_element(), editor)
+        }
+        "FontPicker" => {
+            let state = window.use_keyed_state("font", cx, FontPickerState::new);
+            let editor = state.read(cx).input().clone();
+            (
+                FontPicker::new("control", &state).into_any_element(),
+                editor,
+            )
+        }
+        "TagPicker" => {
+            let state = window.use_keyed_state("tags", cx, TagPickerState::new);
+            let editor = state.read(cx).input().clone();
+            (TagPicker::new("control", &state).into_any_element(), editor)
+        }
+        "AutoSuggestBox" => {
+            let state = window.use_keyed_state("suggest", cx, AutoSuggestBoxState::new);
+            let editor = state.read(cx).input().clone();
+            (
+                AutoSuggestBox::new("control", &state).into_any_element(),
+                editor,
+            )
+        }
+        "DatePicker" => {
+            let state = window.use_keyed_state("date", cx, DatePickerState::new);
+            let editor = state.read(cx).input().clone();
+            let picker = DatePicker::new("control", &state).allow_text_input(true);
+            (picker.into_any_element(), editor)
+        }
+        _ => unreachable!("no text field is called {name}"),
+    }
+}
+
+/// Mounts the one text field `field` draws, and gives its editor.
+fn mount_text(
+    cx: &mut TestAppContext,
+    field: impl Fn(&Log, &mut Window, &mut App) -> (Vec<AnyElement>, Entity<InputState>) + 'static,
+) -> (AnyWindowHandle, Log, Entity<InputState>) {
+    let editor = Rc::new(RefCell::new(None));
+    let (window, log) = mount_page(cx, {
+        let editor = editor.clone();
+        move |log, window, cx| {
+            let (elements, state) = field(log, window, cx);
+            *editor.borrow_mut() = Some(state);
+            elements
+        }
+    });
+    let editor = editor.borrow().clone().unwrap();
+    (window, log, editor)
+}
+
+/// Writes `text` in the editor, with the caret after it.
+fn write(editor: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut App) {
+    editor.update(cx, |state, cx| {
+        state.set_value(text.to_owned(), window, cx);
+        let end = state.value().len();
+        state.set_selected_range(end..end, cx);
+    });
+    window.render_frame(cx);
+}
+
+fn selected(editor: &Entity<InputState>, cx: &App) -> String {
+    editor.read(cx).selected_value().to_string()
+}
+
+#[gpui_kit::test]
+fn the_key_of_a_field_selects_its_text(cx: &mut TestAppContext) {
+    for name in TEXT_FIELDS {
+        // The field's own control, a child of a field, a label's and an info
+        // label's.
+        for how in 0..4 {
+            if how == 0 && name != "Input" {
+                continue;
+            }
+            let (window, _, editor) = mount_text(cx, move |_, window, cx| {
+                let (control, editor) = text_field(name, window, cx);
+                let focus = editor.read(cx).focus_handle(cx);
+                let field = Field::new("field", "Name").access_key('n');
+                let elements = match how {
+                    0 => vec![field.control(Input::new(&editor)).into_any_element()],
+                    1 => vec![field.child(control).into_any_element()],
+                    _ => vec![label_for(how == 3, &focus), control],
+                };
+                (elements, editor)
+            });
+            on(cx, window, |window, cx| {
+                write(&editor, "12", window, cx);
+                key(window, "alt-n", cx);
+                let focus = editor.read(cx).focus_handle(cx);
+                assert!(focus.is_focused(window), "{name} {how}");
+                assert_eq!(selected(&editor, cx), "12", "{name} {how}");
+                window.input("7", cx);
+                assert_eq!(editor.read(cx).value(), "7", "{name} {how}");
+                // And with the keyboard in it already.
+                key(window, "alt-n", cx);
+                assert_eq!(selected(&editor, cx), "7", "{name} {how}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_selects_in_every_control_a_field_sets_up(cx: &mut TestAppContext) {
+    for name in TEXT_FIELDS {
+        let (window, _, editor) = mount_text(cx, move |_, window, cx| {
+            let (_, editor) = text_field(name, window, cx);
+            let field = Field::new("field", "Name").access_key('n');
+            let field = match name {
+                "Input" => field.control(Input::new(&editor)),
+                "SearchBox" => field.control(SearchBox::new(&editor)),
+                "SpinButton" => field.control(SpinButton::new(&editor)),
+                "Combobox" => {
+                    let state = window.use_keyed_state("combobox", cx, ComboboxState::new);
+                    field.control(Combobox::new("control", &state))
+                }
+                "FontPicker" => {
+                    let state = window.use_keyed_state("font", cx, FontPickerState::new);
+                    field.control(FontPicker::new("control", &state))
+                }
+                "TagPicker" => {
+                    let state = window.use_keyed_state("tags", cx, TagPickerState::new);
+                    field.control(TagPicker::new("control", &state))
+                }
+                "AutoSuggestBox" => {
+                    let state = window.use_keyed_state("suggest", cx, AutoSuggestBoxState::new);
+                    field.control(AutoSuggestBox::new("control", &state))
+                }
+                _ => {
+                    let state = window.use_keyed_state("date", cx, DatePickerState::new);
+                    field.control(DatePicker::new("control", &state).allow_text_input(true))
+                }
+            };
+            (vec![field.into_any_element()], editor)
+        });
+        on(cx, window, |window, cx| {
+            write(&editor, "12", window, cx);
+            key(window, "alt-n", cx);
+            assert_eq!(selected(&editor, cx), "12", "{name}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_of_a_field_out_of_view_or_shared_selects_its_text_too(cx: &mut TestAppContext) {
+    // Out of view: it is scrolled to first.
+    let editor: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, _) = mount_rows(cx, Region::Dialog, {
+        let editor = editor.clone();
+        move |_, window, cx| {
+            let input = window.use_keyed_state("text", cx, InputState::new);
+            *editor.borrow_mut() = Some(input.clone());
+            let field = Field::new("named", "Name").access_key('n');
+            vec![field.control(Input::new(&input)).into_any_element()]
+        }
+    });
+    let editor = editor.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        assert!(is_out_of_view(window, Region::Dialog, "named"));
+        write(&editor, "12", window, cx);
+    });
+    press(cx, window, "alt-n");
+    on(cx, window, |window, cx| {
+        assert!(is_in_view(window, Region::Dialog, "named"));
+        assert_eq!(selected(&editor, cx), "12");
+    });
+
+    // Shared with a button: the key moves between them and presses none.
+    let (window, log, editor) = mount_text(cx, |log, window, cx| {
+        let text = window.use_keyed_state("text", cx, InputState::new);
+        let field = Field::new("named", "Name").access_key('n');
+        let elements = vec![
+            field.control(Input::new(&text)).into_any_element(),
+            button(log, "next", "Next", 'n').into_any_element(),
+        ];
+        (elements, text)
+    });
+    on(cx, window, |window, cx| {
+        write(&editor, "12", window, cx);
+        key(window, "alt-n", cx);
+        assert_eq!(selected(&editor, cx), "12");
+        write(&editor, "34", window, cx);
+        key(window, "alt-n", cx);
+        assert!(is_focused(window, "next"));
+        assert_eq!(selected(&editor, cx), "");
+        key(window, "alt-n", cx);
+        assert_eq!(selected(&editor, cx), "34");
+        assert_eq!(taken(&log), [""; 0]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_key_treats_an_empty_disabled_masked_or_read_only_field_as_windows_does(
+    cx: &mut TestAppContext,
+) {
+    let (window, _, editor) = mount_text(cx, |_, window, cx| {
+        let text = window.use_keyed_state("text", cx, InputState::new);
+        let field = Field::new("named", "Name").access_key('n');
+        (
+            vec![field.control(Input::new(&text)).into_any_element()],
+            text,
+        )
+    });
+    let range = |cx: &App| editor.read(cx).selected_range();
+    on(cx, window, |window, cx| {
+        let focus = editor.read(cx).focus_handle(cx);
+        // An empty one takes the keyboard and has nothing to select.
+        key(window, "alt-n", cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(range(cx), 0..0);
+        // What is read only can be copied.
+        write(&editor, "abc", window, cx);
+        editor.update(cx, |state, cx| state.set_readonly(true, cx));
+        window.click("document", cx);
+        key(window, "alt-n", cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(range(cx), 0..3);
+        window.input("x", cx);
+        assert_eq!(editor.read(cx).value(), "abc");
+        editor.update(cx, |state, cx| state.set_readonly(false, cx));
+        // A password is replaced as a whole.
+        write(&editor, "abc", window, cx);
+        editor.update(cx, |state, cx| state.set_masked(true, window, cx));
+        window.click("document", cx);
+        key(window, "alt-n", cx);
+        assert_eq!(range(cx), 0..3);
+        editor.update(cx, |state, cx| state.set_masked(false, window, cx));
+        // A disabled one does not answer.
+        write(&editor, "abc", window, cx);
+        window.click("document", cx);
+        editor.update(cx, |state, cx| state.set_disabled(true, cx));
+        settle(window, cx);
+        key(window, "alt-n", cx);
+        assert!(!focus.is_focused(window));
+        assert_eq!(range(cx), 3..3);
+    });
+}
+
+#[gpui_kit::test]
+fn a_text_of_several_lines_keeps_its_caret(cx: &mut TestAppContext) {
+    let states = Rc::new(RefCell::new(None));
+    let (window, _) = mount_page(cx, {
+        let states = states.clone();
+        move |_, window, cx| {
+            let area = window.use_keyed_state("area", cx, |window, cx| {
+                TextareaState::new(window, cx).default_value("one\ntwo")
+            });
+            let code = window.use_keyed_state("code", cx, |window, cx| {
+                EditorState::new(window, cx).default_value("one\ntwo")
+            });
+            *states.borrow_mut() = Some((area.clone(), code.clone()));
+            vec![
+                Field::new("notes", "Notes")
+                    .access_key('n')
+                    .control(Textarea::new(&area))
+                    .into_any_element(),
+                Field::new("code", "Code")
+                    .access_key('c')
+                    .child(Editor::new(&code).h(px(80.)))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let (area, code) = states.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        area.update(cx, |state, cx| state.set_selected_range(2..2, cx));
+        code.update(cx, |state, cx| state.set_selected_range(5..5, cx));
+        key(window, "alt-n", cx);
+        assert!(area.read(cx).focus_handle(cx).is_focused(window));
+        assert_eq!(area.read(cx).selected_range(), 2..2);
+        key(window, "alt-c", cx);
+        assert!(code.read(cx).focus_handle(cx).is_focused(window));
+        assert_eq!(code.read(cx).selected_range(), 5..5);
+    });
+}
+
+#[gpui_kit::test]
+fn only_the_key_of_the_field_itself_selects_its_text(cx: &mut TestAppContext) {
+    let (window, _, editor) = mount_text(cx, |_, window, cx| {
+        let text = window.use_keyed_state("text", cx, InputState::new);
+        let focus = text.read(cx).focus_handle(cx);
+        let elements = vec![
+            // A button with a key, which gives the field the keyboard itself.
+            Button::new("rename")
+                .label("Rename")
+                .access_key('r')
+                .on_click(move |_, window, cx| window.focus(&focus, cx))
+                .into_any_element(),
+            label_for(false, &text.read(cx).focus_handle(cx)),
+            Input::new(&text).into_any_element(),
+        ];
+        (elements, text)
+    });
+    on(cx, window, |window, cx| {
+        let focus = editor.read(cx).focus_handle(cx);
+        let away = |window: &mut Window, cx: &mut App| {
+            window.blur(cx);
+            write(&editor, "abc", window, cx);
+            settle(window, cx);
+        };
+        away(window, cx);
+        key(window, "alt-r", cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(selected(&editor, cx), "");
+        away(window, cx);
+        window.click("name-label", cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(selected(&editor, cx), "");
+        away(window, cx);
+        window.click(fluent_components::input::part::FIELD, cx);
+        assert_eq!(selected(&editor, cx), "");
+        away(window, cx);
+        tab_to(window, "rename", cx);
+        key(window, "tab", cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(selected(&editor, cx), "");
+    });
+}
+
+#[gpui_kit::test]
+fn the_key_of_a_field_leaves_a_text_that_is_composed(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
+    let (window, _, editor) = mount_text(cx, |_, window, cx| {
+        let text = window.use_keyed_state("text", cx, InputState::new);
+        let field = Field::new("named", "Name").access_key('n');
+        (
+            vec![field.control(Input::new(&text)).into_any_element()],
+            text,
+        )
+    });
+    on(cx, window, |window, cx| {
+        window.click(fluent_components::input::part::FIELD, cx);
+        window.render_frame(cx);
+        TestInput::new(
+            ElementInputHandler::new(Bounds::default(), editor.clone()),
+            window,
+        )
+        .compose_text(None, "にほん", None, cx);
+        let before = editor.read(cx).selected_range();
+        assert!(before.is_empty());
+        key(window, "alt-n", cx);
+        assert!(editor.read(cx).is_composing());
+        assert_eq!(editor.read(cx).selected_range(), before);
+        assert_eq!(editor.read(cx).value(), "にほん");
+    });
 }

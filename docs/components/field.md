@@ -102,7 +102,7 @@ width.
 | Required | `required(bool)` | The label carries the required marker, and the control's name says so |
 | Validation | `with_validation(FieldValidationState, impl Into<SharedString>)` | The message under the control and what it says of the value. `None` (default): a message with no verdict and no icon. `Error`: the message and its icon are red, and the control is marked invalid. `Warning` and `Success`: a neutral message with a coloured icon |
 | Hint | `hint(impl Into<SharedString>)` | Small text under everything else, which says what the field wants |
-| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control, or the first tab stop of a child. The key is underlined in the label. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control, or the first tab stop of a child. It selects the text of a field of one line. The key is underlined in the label. See [Access keys](README.md#access-keys) |
 | Disabled | `disabled(bool)` | Greys the label, for a field whose control is disabled |
 
 A text field, a spin button, a search box, a dropdown, a combobox, a select

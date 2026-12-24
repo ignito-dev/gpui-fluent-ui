@@ -107,6 +107,13 @@ The key acts as a click does and takes focus with it. A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 
+A text field of one line that the key of a `Field` or a label focuses has its
+whole text selected, as in a dialog of Windows, so typing replaces it. This goes
+for the field of a `Combobox` and of the other pickers too, for a read-only
+field, whose text can then be copied, and for a field that has the keyboard
+already. A `Textarea` and an `Editor` keep their caret, and Tab, a click and
+`Window::focus` select nothing.
+
 The key acts once, however long it is held, and presses nothing in a dialog it
 opened until it is released and pressed again. While nothing in the window has
 focus the library cannot hear the release. A second press within about a second

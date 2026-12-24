@@ -60,7 +60,7 @@ impl Render for Profile {
 | Required | `required(bool)` | A red `*` after the text (on the left under a right-to-left layout direction) |
 | Disabled | `disabled(bool)` | Greys the label, its marker included, to match a disabled control |
 | Control | `for_control(&FocusHandle)` | The control the label names: `state.focus_handle(cx)` of a text field or a picker, or the handle given to a control's `track_focus`. A click on the label focuses it |
-| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control of `for_control`, and the letter is underlined. It does nothing without `for_control`. See [Access keys](README.md#access-keys) |
+| Access key | `access_key(impl Into<AccessKey>)` | Alt and the key focus the control of `for_control`, and select the text of a field of one line. The letter is underlined. It does nothing without `for_control`. See [Access keys](README.md#access-keys) |
 | Id | `with_id(impl Into<ElementId>)` | An id under which a test finds the label's box and its marker, `label::part::REQUIRED` |
 
 `Label` is `Styled`. The readers `text()`, `size()`, `weight()`,

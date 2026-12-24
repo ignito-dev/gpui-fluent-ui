@@ -6,6 +6,13 @@
   over the page. Its access keys then come before the application's shortcuts
   while the keyboard is in it, as a `Dialog`'s do. `AccessKeyReach` says whether
   they answer from elsewhere, and whether the page's do while it is open.
+- **Behaviour change:** the access key of a `Field`, a `Label` or an `InfoLabel`
+  selects the whole text of the one-line field it focuses, as in a dialog of
+  Windows, so typing replaces the text. It moved the keyboard there and left the
+  caret. This goes for `Input`, `SearchBox`, `SpinButton`, `Combobox`,
+  `FontPicker`, `TagPicker`, `AutoSuggestBox` and `DatePicker`. A `Textarea` and
+  an `Editor` keep their caret, and Tab, a click and a program that sets the
+  focus select nothing.
 
 ## 0.3.1-alpha (2026-12-24)
 
