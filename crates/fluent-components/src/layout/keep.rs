@@ -585,8 +585,9 @@ pub(crate) fn track(div: Div) -> Div {
 /// focus ring around it where the region has room. A part already in view with
 /// its ring stays put. In a part taller than the viewport, the control
 /// itself comes into view, or the part's top where Tab focuses an element that
-/// is not one of Base's controls. An access key scrolls to a control that is out
-/// of view altogether as it goes down, before it does anything.
+/// is not one of Base's controls. One that is in view there already stays put,
+/// also where the edge cuts its ring off. An access key scrolls to a control
+/// that is out of view altogether as it goes down, before it does anything.
 ///
 /// Give the region a bounded height and pass the same retained [`ScrollHandle`]
 /// to `track_scroll` and this function. Mark each row with [`KeptInView`].
