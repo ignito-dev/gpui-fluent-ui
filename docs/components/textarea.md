@@ -88,10 +88,10 @@ textarea was marked invalid.
 
 ### Height
 
-A `min_h` or `h` under Fluent's least makes the textarea that low, and an
-`h`, `min_h` or `max_h` over its most lets it be that high. The height has to
-be in pixels or rems: one relative to the parent, such as `h_full()`, keeps
-Fluent's limits.
+A `min_h`, `h` or `max_h` under Fluent's least makes the textarea that low, a
+`max_h` caps it there, and an `h`, `min_h` or `max_h` over its most lets it be
+that high. The height has to be in pixels or rems: one relative to the parent,
+such as `h_full()`, keeps Fluent's limits.
 
 For a field that is mostly one line, let the state grow from one row and give
 the textarea the height of a control. It is as high as the `Input` beside it,

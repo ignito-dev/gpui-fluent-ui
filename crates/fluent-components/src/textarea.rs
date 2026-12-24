@@ -148,11 +148,12 @@ impl TextareaResize {
 /// either.
 ///
 /// Fluent's least and most height for the size hold until a height in pixels
-/// or rems asks for another: a `min_h` or `h` under the least, or an `h`,
-/// `min_h` or `max_h` over the most. A height relative to the parent keeps
-/// both. A field of one line that lines up with the controls beside it, and
-/// grows with its text, is a state with `auto_grow(1, rows)` and the
-/// [height of a control](FluentSize::control_height) as the least:
+/// or rems asks for another: a `min_h`, `h` or `max_h` under the least, an
+/// `h`, `min_h` or `max_h` over the most, or a `max_h` below it. A height
+/// relative to the parent keeps both. A field of one line that lines up with
+/// the controls beside it, and grows with its text, is a state with
+/// `auto_grow(1, rows)` and the [height of a control](FluentSize::control_height)
+/// as the least:
 ///
 /// ```ignore
 /// Textarea::new(&notes).min_h(control_size(cx).control_height())
@@ -545,13 +546,61 @@ impl RenderOnce for Textarea {
                 theme.duration.ultra_fast,
             )
         };
+        let entity_id = self.state.entity_id();
+        // A disabled textarea keeps the size it was dragged to, and has no
+        // grip to drag it further.
+        let resized = (self.resize != TextareaResize::None).then(|| {
+            window.use_keyed_state(
+                ElementId::from(("fluent-textarea-resize", entity_id)),
+                cx,
+                |_, cx| Resized {
+                    focus: cx.focus_handle().tab_stop(true),
+                    current: Cell::default(),
+                    width: None,
+                    height: None,
+                    press: Point::default(),
+                    from: None,
+                },
+            )
+        });
+        let (resized_width, resized_height) = resized
+            .as_ref()
+            .map(|resized| {
+                let resized = resized.read(cx);
+                (
+                    resized.width.filter(|_| self.resize.horizontal()),
+                    resized.height.filter(|_| self.resize.vertical()),
+                )
+            })
+            .unwrap_or_default();
+
         // What the frame is taller than the textarea box by.
         let around_y = style.stroke_thin * 2. + style.bottom_gap;
-        // The limits are the textarea box's, inside a frame the caller may
-        // have asked to be smaller or larger than they allow.
+        // The limits are the textarea box's, inside a frame the caller or the
+        // grip may have asked to be smaller or larger than they allow.
         let given = GivenHeights::new(&self.style, window.rem_size());
         let (fluent_min, fluent_max) = (style.min_height, style.max_height);
-        if let Some(least) = given.height.max(given.min)
+        let untrimmed_bottom = style.padding.bottom;
+        // Resolve caller height constraints the way CSS does: `min_h` beats
+        // `max_h` and `h`, and `max_h` clamps `h`.
+        let effective_max = given
+            .max
+            .map(|max| given.min.map_or(max, |min| max.max(min)));
+        let effective_height = resized_height
+            .map(|height| height + around_y)
+            .or(given.height)
+            .map(|height| {
+                let height = given.max.map_or(height, |max| height.min(max));
+                given.min.map_or(height, |min| height.max(min))
+            });
+        // Any active frame limit under Fluent's floor lowers the inner floor so
+        // the textarea box never overflows the frame.
+        let lower_bound = effective_height
+            .or(given.min)
+            .into_iter()
+            .chain(effective_max)
+            .min();
+        if let Some(least) = lower_bound
             && least - around_y < fluent_min
         {
             style.min_height = (least - around_y).max(px(0.));
@@ -560,10 +609,11 @@ impl RenderOnce for Textarea {
             // small control's height.
             style.padding.bottom -= style.bottom_gap.min(style.padding.bottom);
         }
-        if let Some(most) = given.height.max(given.min).max(given.max) {
+        if let Some(max) = effective_max {
+            style.max_height = (max - around_y).max(style.min_height);
+        } else if let Some(most) = effective_height.max(given.min) {
             style.max_height = fluent_max.max(most - around_y);
         }
-        let entity_id = self.state.entity_id();
         let frame_id = self
             .id
             .unwrap_or_else(|| ElementId::from(("fluent-textarea", entity_id)));
@@ -728,46 +778,28 @@ impl RenderOnce for Textarea {
                 .border_color(style.focus_underline)
         });
 
-        // A disabled textarea keeps the size it was dragged to, and has no
-        // grip to drag it further.
-        let resized = (self.resize != TextareaResize::None).then(|| {
-            window.use_keyed_state(
-                ElementId::from(("fluent-textarea-resize", entity_id)),
-                cx,
-                |_, cx| Resized {
-                    focus: cx.focus_handle().tab_stop(true),
-                    current: Cell::default(),
-                    width: None,
-                    height: None,
-                    press: Point::default(),
-                    from: None,
-                },
-            )
-        });
-        let (resized_width, resized_height) = resized
-            .as_ref()
-            .map(|resized| {
-                let resized = resized.read(cx);
-                (
-                    resized.width.filter(|_| self.resize.horizontal()),
-                    resized.height.filter(|_| self.resize.vertical()),
-                )
-            })
-            .unwrap_or_default();
-
         let rtl = LayoutDirection::global(cx).is_rtl();
         let stroke = style.stroke_thin;
         let resize = self.resize;
         // The grip keeps to the caller's own limits. It leaves room for a line
-        // of text, and for itself, whatever the least is.
+        // of text, and for itself, whatever the least is, without overflowing
+        // an explicit `max_h`.
         let line = self.state.read(cx).line_height().unwrap_or_default();
-        let min_height = given.min.map_or(fluent_min, |min| {
-            (min - around_y).max(line + padding.top + padding.bottom)
+        let grip_min = given.min.map_or(fluent_min, |min| {
+            let bottom = if min - around_y < fluent_min {
+                untrimmed_bottom - style.bottom_gap.min(untrimmed_bottom)
+            } else {
+                untrimmed_bottom
+            };
+            (min - around_y).max(line + padding.top + bottom)
         });
-        let max_height = given
-            .max
-            .map_or(fluent_max, |max| max - around_y)
-            .max(min_height);
+        let (min_height, max_height) = match effective_max {
+            Some(max) => {
+                let max_height = (max - around_y).max(px(0.));
+                (grip_min.min(max_height), max_height)
+            }
+            None => (grip_min, fluent_max.max(grip_min)),
+        };
         // What the grip may not make the frame narrower than: its strokes, the
         // text's padding and the grip.
         let min_width = stroke * 2. + padding.left + padding.right + GRIP_HIT;

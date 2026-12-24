@@ -1568,3 +1568,168 @@ fn the_grip_keeps_to_the_callers_limits(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui_kit::test]
+fn caller_height_combinations_and_contradictory_limits_stay_inside_the_frame(
+    cx: &mut TestAppContext,
+) {
+    let assert_inside = |label: &str,
+                         window: &Window,
+                         state: &Entity<TextareaState>,
+                         expected_frame: Option<Pixels>| {
+        let frame = bounds_of(window, frame_id(state));
+        let text = part_bounds(window, state, part::TEXTAREA);
+        if let Some(exp) = expected_frame {
+            assert!(
+                (frame.size.height - exp).abs() <= px(0.5),
+                "{label}: frame height {:?} != {exp:?}",
+                frame.size.height
+            );
+        }
+        assert!(
+            text.top() >= frame.top() && text.bottom() <= frame.bottom(),
+            "{label}: text {text:?} overflows frame {frame:?}"
+        );
+    };
+
+    // 1. h(100) + min_h(24) with resize grip dragged up to min_h.
+    let (window, state) = mount_textarea(cx, |a| {
+        a.small()
+            .h(px(100.))
+            .min_h(px(24.))
+            .with_resize(TextareaResize::Vertical)
+    });
+    drag_grip(cx, window, &state, (0., -500.));
+    on(cx, window, |w, _| {
+        assert_inside("h100_min24_drag_up", w, &state, Some(px(24.)));
+    });
+
+    // 2. max_h(30) alone (below Fluent's 44px floor).
+    let (window, state) = mount_textarea(cx, |a| a.small().max_h(px(30.)));
+    on(cx, window, |w, _| {
+        assert_inside("max30_alone", w, &state, Some(px(30.)));
+    });
+
+    // 3. h(100) + max_h(30) (contradictory h > max_h, max_h below floor).
+    let (window, state) = mount_textarea(cx, |a| a.small().h(px(100.)).max_h(px(30.)));
+    on(cx, window, |w, _| {
+        assert_inside("h100_max30", w, &state, Some(px(30.)));
+    });
+
+    // 4. max_h(100) with auto_grow(1, 30) stays inside the 100px frame, and
+    //    max_h(100) with a non-growing state stays 100px and scrolls.
+    let (window, state) = mount_growing(cx, 30, |a| a.small().max_h(px(100.)));
+    on(cx, window, |w, cx| {
+        state.update(cx, |s, cx| s.set_value("line\n".repeat(20), w, cx));
+        w.render_frame(cx);
+        w.render_frame(cx);
+        assert_inside("max100_autogrow_20lines", w, &state, Some(px(100.)));
+    });
+    let (window, state) = mount_textarea(cx, |a| a.small().max_h(px(100.)));
+    cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+    on(cx, window, |w, cx| {
+        state.update(cx, |s, cx| s.set_value("line\n".repeat(20), w, cx));
+        w.render_frame(cx);
+        assert_inside("max100_scroll_20lines", w, &state, None);
+        w.scroll(
+            part::TEXTAREA,
+            ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            cx,
+        );
+        w.render_frame(cx);
+        let frame = bounds_of(w, frame_id(&state));
+        assert!(
+            common::scrollbar_thumb(w, frame, cx).is_some(),
+            "max100_scroll_20lines: missing scrollbar thumb"
+        );
+    });
+
+    // 5. min_h(10) + max_h(20) with resize grip dragged both ways.
+    let (window, state) = mount_textarea(cx, |a| {
+        a.small()
+            .min_h(px(10.))
+            .max_h(px(20.))
+            .with_resize(TextareaResize::Vertical)
+    });
+    for by in [500., -500.] {
+        drag_grip(cx, window, &state, (0., by));
+        on(cx, window, |w, _| {
+            assert_inside(&format!("min10_max20_drag_{by}"), w, &state, Some(px(20.)));
+        });
+    }
+
+    // 6. max_h(30) with resize grip dragged both ways.
+    let (window, state) = mount_textarea(cx, |a| {
+        a.small()
+            .max_h(px(30.))
+            .with_resize(TextareaResize::Vertical)
+    });
+    for by in [500., -500.] {
+        drag_grip(cx, window, &state, (0., by));
+        on(cx, window, |w, _| {
+            assert_inside(&format!("max30_drag_{by}"), w, &state, Some(px(30.)));
+        });
+    }
+
+    // 7. h(400) with 50 lines shows scrollbar thumb inside frame.
+    let (window, state) = mount_textarea(cx, |a| a.h(px(400.)));
+    on(cx, window, |w, cx| {
+        state.update(cx, |s, cx| s.set_value("line\n".repeat(50), w, cx));
+        w.render_frame(cx);
+        w.scroll(
+            part::TEXTAREA,
+            ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            cx,
+        );
+        w.render_frame(cx);
+        let frame = bounds_of(w, frame_id(&state));
+        assert!(
+            common::scrollbar_thumb(w, frame, cx).is_some(),
+            "h400_50lines: missing scrollbar thumb"
+        );
+    });
+
+    // 8. min_h(24) + auto_grow(1, 3) with 15 lines shows scrollbar thumb inside frame.
+    let (window, state) = mount_growing(cx, 3, |a| a.small().min_h(px(24.)));
+    on(cx, window, |w, cx| {
+        state.update(cx, |s, cx| s.set_value("line\n".repeat(15), w, cx));
+        w.render_frame(cx);
+        w.render_frame(cx);
+        w.scroll(
+            part::TEXTAREA,
+            ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            cx,
+        );
+        w.render_frame(cx);
+        let frame = bounds_of(w, frame_id(&state));
+        assert!(
+            common::scrollbar_thumb(w, frame, cx).is_some(),
+            "min24_autogrow3_15lines: missing scrollbar thumb"
+        );
+    });
+
+    // 9. Contradictory h(24) + min_h(100) and min_h(24) + max_h(16).
+    let (window, state) = mount_textarea(cx, |a| a.small().h(px(24.)).min_h(px(100.)));
+    on(cx, window, |w, _| {
+        assert_inside("h24_min100", w, &state, Some(px(100.)));
+    });
+    let (window, state) = mount_textarea(cx, |a| a.small().min_h(px(24.)).max_h(px(16.)));
+    on(cx, window, |w, _| {
+        assert_inside("min24_max16", w, &state, Some(px(24.)));
+    });
+
+    // 10. 2x text with min_h(24) + resize grip dragged up leaves >= 1 line.
+    cx.update(|cx| FluentTheme::update(|t| t.set_text_scale(2.), cx));
+    let (window, state) = mount_textarea(cx, |a| {
+        a.small()
+            .min_h(px(24.))
+            .with_resize(TextareaResize::Vertical)
+    });
+    drag_grip(cx, window, &state, (0., -500.));
+    on(cx, window, |w, cx| {
+        let line = state.read(cx).line_height().expect("laid out");
+        let fh = frame_height(w, &state);
+        assert!(fh > line, "2x_min24_drag_up: frame {fh:?} <= line {line:?}");
+        assert_inside("2x_min24_drag_up", w, &state, None);
+    });
+}
