@@ -14,6 +14,10 @@
 - The grip of a `Textarea` starts from the `h` the textarea was given, also where
   that is over Fluent's most or under its least, and can be dragged back to it.
   The first drag of one with `.h(px(400.))` made it jump to 264px.
+- The library starts about 18 ms sooner on macOS. It asks the system for Segoe UI
+  by name and no longer lists every installed font. The font it chooses is the
+  same, but for an application that registers a Segoe font itself before
+  `init`: there, select it with `FluentTheme::set_font_family`.
 
 ## 0.3.1-alpha (2026-12-24)
 
