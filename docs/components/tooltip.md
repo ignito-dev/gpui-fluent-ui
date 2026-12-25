@@ -99,17 +99,24 @@ fn is_covered(region: Bounds<Pixels>, window: &Window, cx: &App) -> bool {
 }
 ```
 
-Bounds are recorded as tooltips prepaint in each frame: in an event handler
-after a frame has drawn, `shown_bounds` reflects the frame on screen; during
-`Render::render` of the frame in which a tooltip first appears (before deferred
-overlays have laid out), it reflects the last completed frame.
+Bounds are recorded as tooltips prepaint in each frame: in an input or click
+handler after a frame has drawn, `shown_bounds` reflects the frame on screen;
+during `Render::render` of a frame in which a tooltip appears, moves, resizes
+or closes (before deferred overlays have laid out), it reflects the last
+completed frame.
 
 `Tooltip::observe_shown(handler, window, cx) -> Subscription` notifies a view
 whenever the shown tooltip bounds in `window` change (when a tooltip appears,
 moves, resizes, closes or has its owner removed). `handler` has the standard
 `Fn(&[Bounds<Pixels>], &mut Window, &mut App)` shape, so a view can pass
 `cx.listener(...)` directly, and runs right after the frame in which the change
-was drawn:
+was drawn.
+
+For a question or confirmation that must not accept an answer while covered,
+combine both: check `Tooltip::shown_bounds(window, cx)` inside the click or
+action handler (which already sees a tooltip on its very first frame, before
+an observer-triggered repaint has drawn) and use `Tooltip::observe_shown` to
+update the view's visual state:
 
 ```rust
 use gpui_fluent_ui::{component::Tooltip, *};
@@ -136,11 +143,21 @@ impl Guard {
             _tooltips,
         }
     }
+
+    fn can_accept(&self, window: &Window, cx: &App) -> bool {
+        !Tooltip::shown_bounds(window, cx)
+            .iter()
+            .any(|bounds| bounds.intersects(&self.region))
+    }
 }
 ```
 
-Only `Tooltip` instances are tracked (GPUI's native `.tooltip(...)` and
-upstream chart hover overlays are not).
+Only `Tooltip` instances are tracked: GPUI's native `.tooltip(...)` (including
+`base::SelectableText` link tooltips), `Editor`'s hover diagnostic and LSP
+popovers, `base::HoverCard`, and upstream chart hover overlays are not. While
+an uncontrolled tooltip behind an open modal `Dialog` is dismissed and omitted,
+a controlled `visible(true)` tooltip stays painted beneath the modal scrim and
+stays in `shown_bounds`.
 
 ## Keyboard and accessibility
 

@@ -329,15 +329,23 @@ impl Tooltip {
     /// shown at once, each is reported separately so callers can test overlap
     /// against any region without a merged bounding box.
     ///
-    /// Bounds are recorded as tooltips prepaint in each frame: in an event
-    /// handler after a frame has drawn, this reflects the frame on screen;
-    /// during `Render::render` of the frame in which a tooltip first appears
-    /// (before deferred overlays have laid out), it reflects the last completed
-    /// frame. Use [`observe_shown`](Self::observe_shown) to be notified as soon
-    /// as a frame changes what is shown.
+    /// Bounds are recorded as tooltips prepaint in each frame: in an input or
+    /// click handler after a frame has drawn, this reflects the frame on
+    /// screen; during `Render::render` of a frame in which a tooltip appears,
+    /// moves, resizes or closes (before deferred overlays have laid out), it
+    /// reflects the last completed frame. For a confirmation or other
+    /// security-sensitive decision, gate acceptance in the click or action
+    /// handler with `shown_bounds` and pair it with
+    /// [`observe_shown`](Self::observe_shown) to refresh the view's visual
+    /// state when coverage changes.
     ///
-    /// Only tooltips rendered through [`Tooltip`] are tracked; GPUI's native
-    /// `.tooltip(...)` and upstream chart hover overlays are not.
+    /// Only tooltips rendered through [`Tooltip`] are tracked: GPUI's native
+    /// `.tooltip(...)` (including `base::SelectableText` link tooltips),
+    /// `Editor`'s hover diagnostic and LSP popovers, `base::HoverCard`, and
+    /// upstream chart hover overlays are not. While an uncontrolled tooltip
+    /// behind an open modal `Dialog` is dismissed and omitted, a controlled
+    /// `visible(true)` tooltip remains painted beneath the modal scrim and
+    /// remains in `shown_bounds`.
     pub fn shown_bounds(window: &Window, cx: &App) -> Vec<Bounds<Pixels>> {
         let window_id = window.window_handle().window_id();
         cx.try_global::<ShownTooltips>()
@@ -362,6 +370,9 @@ impl Tooltip {
         let state = window_tooltips(window_id, cx);
         let id = {
             let mut lock = state.borrow_mut();
+            if lock.observers.is_empty() {
+                lock.last_notified = lock.snapshot();
+            }
             let id = lock.next_observer_id;
             lock.next_observer_id = id.wrapping_add(1);
             lock.observers.push((id, Rc::new(handler)));
@@ -512,7 +523,7 @@ fn clear_held_bounds(owner: EntityId, window: &Window, cx: &mut App) {
 fn schedule_notify_if_changed(state: &Rc<RefCell<WindowTooltips>>, window: &Window, cx: &mut App) {
     let should_schedule = {
         let mut lock = state.borrow_mut();
-        if lock.notify_scheduled {
+        if lock.notify_scheduled || lock.observers.is_empty() {
             false
         } else if lock.snapshot() != lock.last_notified {
             lock.notify_scheduled = true;
@@ -985,6 +996,13 @@ impl Render for TooltipLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The overlay sets it again while it has a bubble to draw.
         self.shown.set(false);
+        let has_recorded_overlay = cx
+            .try_global::<ShownTooltips>()
+            .and_then(|global| global.windows.get(&window.window_handle().window_id()))
+            .is_some_and(|state| state.borrow().overlay.is_some());
+        if self.owner.get().is_none() && !has_recorded_overlay {
+            return self.overlay.clone().into_any_element();
+        }
         let state = window_tooltips(window.window_handle().window_id(), cx);
         state.borrow_mut().overlay_seen_in_frame = false;
         let commit = deferred(CommitOverlayFrame).with_priority(TOOLTIP_COMMIT_PRIORITY);
@@ -1086,7 +1104,9 @@ impl TooltipState {
                 let needs_notify = {
                     let mut lock = tracked.borrow_mut();
                     lock.held.retain(|(id, _)| *id != owner);
-                    !lock.notify_scheduled && lock.snapshot() != lock.last_notified
+                    !lock.observers.is_empty()
+                        && !lock.notify_scheduled
+                        && lock.snapshot() != lock.last_notified
                 };
                 if needs_notify {
                     tracked.borrow_mut().notify_scheduled = true;
@@ -1423,5 +1443,38 @@ impl RenderOnce for Tooltip {
             })
             .children(trigger)
             .children(held)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{TestAppContext, size, test::TestWindowExt as _};
+
+    struct PlainView;
+
+    impl Render for PlainView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child("plain")
+        }
+    }
+
+    #[gpui_kit::test]
+    fn window_without_tooltips_allocates_no_tracking_state(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let window = cx.open_window(size(px(320.), px(200.)), |window, cx| {
+            let view = cx.new(|_| PlainView);
+            Root::new(view, window, cx)
+        });
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            assert!(Tooltip::shown_bounds(window, cx).is_empty());
+            assert!(
+                !cx.has_global::<ShownTooltips>(),
+                "a window with no tooltips or observers must not allocate ShownTooltips state"
+            );
+        })
+        .unwrap();
     }
 }
