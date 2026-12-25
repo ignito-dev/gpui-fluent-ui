@@ -112,8 +112,13 @@ too. One that the pointer opened does not. On macOS only the menus of a
 
 The key acts as a click does and takes focus with it (unless a `Button` sets
 `focus_on_access_key(false)` or `focus_on_press(false)`). A `Field` focuses its
-control. Where several controls have the same letter, each press moves focus
-to the next and activates none.
+control. Where several controls on the same surface have the same letter, each
+press moves focus to the next in `tab_index` then drawing order (using the
+control a label stands for, and including controls that are not Tab stops),
+beginning after the control that has focus and wrapping round, and activates
+none. When focus is on none of them and one is in view, it prefers the next one
+in view in that order. `tab_group` order is not consulted because GPUI exposes
+no read-only Tab-stop tree.
 
 A text field of one line that the key of a `Field` or a label focuses has its
 whole text selected, as in a dialog of Windows, so typing replaces it. This goes

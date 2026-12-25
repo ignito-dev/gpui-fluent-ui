@@ -7769,3 +7769,218 @@ fn text_access_key_underlines_by_surface_without_becoming_a_target_or_repeating_
         assert_eq!(underlines(window), 0);
     });
 }
+
+#[gpui_kit::test]
+fn several_controls_with_one_letter_answer_in_tab_order_after_focus(cx: &mut TestAppContext) {
+    // 1. Find dialog case: "Find all" (tab_index 3) drawn before the field
+    // (tab_index 1) and "In selection" (tab_index 2), plus wrap from after,
+    // non-Tab-stop controls, labels standing for a control, equal-tab_index
+    // focus among targets, surface scopes and single-control unchanged.
+    let field_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let after_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let label_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let surface_focus = cx.update(|cx| cx.focus_handle());
+    let (window, log) = mount_page(cx, {
+        let (field_slot, after_slot, label_slot, surface_focus) = (
+            field_slot.clone(),
+            after_slot.clone(),
+            label_slot.clone(),
+            surface_focus.clone(),
+        );
+        move |log, window, cx| {
+            let field = window.use_keyed_state("field-tab", cx, InputState::new);
+            let after = window.use_keyed_state("after-tab", cx, InputState::new);
+            let label_target_input =
+                window.use_keyed_state("label-target-tab", cx, InputState::new);
+            *field_slot.borrow_mut() = Some(field.clone());
+            *after_slot.borrow_mut() = Some(after.clone());
+            *label_slot.borrow_mut() = Some(label_target_input.clone());
+            let _ = field.read(cx).focus_handle(cx).tab_index(1);
+            let _ = after.read(cx).focus_handle(cx).tab_index(4);
+            let _ = label_target_input.read(cx).focus_handle(cx).tab_index(30);
+            vec![
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "find-all", "Find all", 'i').tab_index(3))
+                    .child(Input::new(&field).w(px(100.)))
+                    .child(
+                        Checkbox::new("in-selection")
+                            .label("In selection")
+                            .access_key('i')
+                            .tab_index(2),
+                    )
+                    .child(Input::new(&after).w(px(100.)))
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "stop-1", "Save", 's').tab_index(11))
+                    .child(button(log, "stop-3", "Sort", 's').tab_index(13))
+                    .child(
+                        button(log, "non-stop", "Send", 's')
+                            .tab_index(12)
+                            .tab_stop(false),
+                    )
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        Label::new("Later")
+                            .access_key('l')
+                            .for_control(&label_target_input.read(cx).focus_handle(cx)),
+                    )
+                    .child(button(log, "mid-l", "Link", 'l').tab_index(25))
+                    .child(Input::new(&label_target_input).w(px(100.)))
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "eq-a", "Alpha", 'a'))
+                    .child(button(log, "eq-mid", "Middle", 'm'))
+                    .child(button(log, "eq-b", "Amber", 'a'))
+                    .child(button(log, "solo", "Unique", 'u').tab_index(50))
+                    .into_any_element(),
+                AccessKeySurface::new(
+                    &surface_focus,
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .track_focus(&surface_focus)
+                        .child(button(log, "surf-2", "Query two", 'q').tab_index(20))
+                        .child(button(log, "surf-1", "Query one", 'q').tab_index(1)),
+                )
+                .with_reach(AccessKeyReach::Anywhere)
+                .into_any_element(),
+            ]
+        }
+    });
+
+    let field = field_slot.borrow().clone().unwrap();
+    let after = after_slot.borrow().clone().unwrap();
+    let label_target_input = label_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        // Focus in field (tab_index 1): Alt+I -> in-selection (2) -> find-all (3) -> in-selection.
+        field.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        for id in ["in-selection", "find-all", "in-selection"] {
+            key(window, "alt-i", cx);
+            assert!(is_focused(window, id), "from field: expected {id}");
+        }
+        // Focus after all of them (tab_index 4): wraps round to in-selection (2).
+        after.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-i", cx);
+        assert!(is_focused(window, "in-selection"), "wrap from after");
+
+        // Non-Tab-stop control sits between stop-1 (11) and stop-3 (13).
+        window.click("stop-1", cx);
+        settle(window, cx);
+        let _ = taken(&log);
+        for id in ["non-stop", "stop-3", "stop-1"] {
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, id), "non-tab-stop: expected {id}");
+        }
+
+        // Label standing for a control uses the control's tab_index (30 > 25).
+        field.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-l", cx);
+        assert!(is_focused(window, "mid-l"));
+        key(window, "alt-l", cx);
+        assert!(
+            label_target_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        key(window, "alt-l", cx);
+        assert!(is_focused(window, "mid-l"));
+
+        // Equal tab_index (0): focus on target `eq-mid` between `eq-a` and
+        // `eq-b` starts at `eq-b`, then wraps to `eq-a`.
+        window.click("eq-mid", cx);
+        settle(window, cx);
+        let _ = taken(&log);
+        for id in ["eq-b", "eq-a", "eq-b"] {
+            key(window, "alt-a", cx);
+            assert!(is_focused(window, id), "equal tab_index: expected {id}");
+        }
+
+        // Surface scope: page focus at tab_index 4 does not offset surface 'q'.
+        after.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        for id in ["surf-1", "surf-2", "surf-1"] {
+            key(window, "alt-q", cx);
+            assert!(is_focused(window, id), "surface scope: expected {id}");
+        }
+
+        // Shared keys activated nothing; single control 'u' activates directly.
+        assert_eq!(taken(&log), [""; 0]);
+        key(window, "alt-u", cx);
+        assert_eq!(taken(&log), ["solo"]);
+    });
+
+    // 2. Out-of-view rule kept: prefer the next in-view control in tab_index
+    // order before scrolling to an out-of-view one; once cycling on them,
+    // include the out-of-view one.
+    let mid_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (scroll_win, scroll_log) = mount_page(cx, {
+        let mid_slot = mid_slot.clone();
+        move |log, window, cx| {
+            let mid_field = window.use_keyed_state("mid-field", cx, InputState::new);
+            *mid_slot.borrow_mut() = Some(mid_field.clone());
+            let _ = mid_field.read(cx).focus_handle(cx).tab_index(2);
+            let filler = (0usize..18).map(|i| {
+                Checkbox::new(("pad", i))
+                    .label(format!("Pad {i}"))
+                    .tab_index(100 + i as isize)
+                    .into_any_element()
+            });
+            let mut rows = vec![
+                button(log, "first", "Save first", 's')
+                    .tab_index(1)
+                    .into_any_element(),
+                Input::new(&mid_field).into_any_element(),
+                button(log, "near", "Save near", 's')
+                    .tab_index(4)
+                    .into_any_element(),
+            ];
+            rows.extend(filler);
+            rows.push(
+                button(log, "far", "Save far", 's')
+                    .tab_index(3)
+                    .into_any_element(),
+            );
+            vec![
+                div()
+                    .w(px(600.))
+                    .h(px(300.))
+                    .flex()
+                    .flex_col()
+                    .child(Page::new("page").title("Settings").children(rows))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let mid_field = mid_slot.borrow().clone().unwrap();
+    on(cx, scroll_win, |window, cx| {
+        settle(window, cx);
+        assert!(is_in_view(window, Region::Page, "first"));
+        assert!(is_in_view(window, Region::Page, "near"));
+        assert!(is_out_of_view(window, Region::Page, "far"));
+        mid_field.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-s", cx);
+        assert!(is_focused(window, "near"), "prefers in-view after focus");
+        key(window, "alt-s", cx);
+        assert!(is_focused(window, "first"), "wraps to first in tab order");
+    });
+    press(cx, scroll_win, "alt-s");
+    on(cx, scroll_win, |window, _| {
+        assert!(is_focused(window, "far"), "cycles to out-of-view far");
+        assert!(is_in_view(window, Region::Page, "far"));
+    });
+    assert_eq!(taken(&scroll_log), [""; 0]);
+}

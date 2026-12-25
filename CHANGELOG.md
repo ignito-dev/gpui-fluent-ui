@@ -27,6 +27,13 @@
   it is drawn in shows its access keys (for example, a title over a
   description inside a `Button`). It draws the underline only, is not a
   target, announces no shortcut and does nothing on macOS.
+- **Behaviour change:** when several controls on a surface share an access
+  key, pressing the key now cycles through them in `tab_index` then drawing
+  order beginning after the currently focused control and wrapping round
+  (using the control a label stands for, including non-Tab-stop controls,
+  respecting surface scopes and keeping the existing in-view preference),
+  instead of drawing order alone. `tab_group` order is not consulted. With a
+  single control for a letter nothing changes.
 
 ## 0.3.2-alpha (2026-12-24)
 

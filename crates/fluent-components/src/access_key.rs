@@ -1942,12 +1942,7 @@ impl AccessKeys {
             .iter()
             .filter(|t| !t.is_label || t.focus.is_rendered(window) && !is_own(&t.focus))
             .cloned()
-            .map(|target| {
-                let around = surfaces
-                    .iter()
-                    .filter(|s| s.root.contains(&target.focus, window));
-                (around.max_by_key(|s| depth(&s.root)), target)
-            })
+            .map(|target| (Self::home_surface(&surfaces, &target.focus, window), target))
             .collect();
         let layers = layers.into_iter().enumerate().map(|(index, surface)| {
             let at = surface.map(Rc::as_ptr);
@@ -1963,8 +1958,26 @@ impl AccessKeys {
         (layers.collect(), trapped)
     }
 
-    /// The controls of `layer` that can be got to, from the one whose turn it
-    /// is: the next after the one with focus, or the first in view.
+    /// The innermost surface containing `handle`, or `None` for the page.
+    fn home_surface<'a>(
+        surfaces: &'a [Rc<Surface>],
+        handle: &FocusHandle,
+        window: &Window,
+    ) -> Option<&'a Rc<Surface>> {
+        surfaces
+            .iter()
+            .filter(|s| s.root.contains(handle, window))
+            .max_by_key(|s| {
+                surfaces
+                    .iter()
+                    .filter(|outer| outer.root.contains(&s.root, window))
+                    .count()
+            })
+    }
+
+    /// The controls of `layer` that can be got to, in `tab_index` then drawing
+    /// order, starting after the control with focus (when focus is in this
+    /// surface), and wrapping round. With a single control nothing changes.
     fn matching(&self, layer: &Layer, window: &mut Window, cx: &mut App) -> Vec<Rc<Target>> {
         let mut matching: Vec<_> = layer
             .targets
@@ -1972,13 +1985,50 @@ impl AccessKeys {
             .filter(|target| target.in_view || !target.way(window, cx).is_empty())
             .cloned()
             .collect();
-        let focused = matching
-            .iter()
-            .position(|t| t.focus.contains_focused(window, cx));
-        let first = match focused {
-            Some(at) => (at + 1) % matching.len(),
-            None => matching.iter().position(|t| t.in_view).unwrap_or(0),
-        };
+        if matching.len() <= 1 {
+            return matching;
+        }
+        // `FocusHandle::clone` reads the live `tab_index` from `FocusMap`;
+        // stable sort preserves drawing order on equal indices.
+        matching.sort_by_key(|target| target.focus.clone().tab_index);
+
+        let focused = window.focused(cx);
+        if let Some(at) = focused
+            .as_ref()
+            .and_then(|f| matching.iter().position(|t| t.focus.contains(f, window)))
+        {
+            let next = (at + 1) % matching.len();
+            matching.rotate_left(next);
+            return matching;
+        }
+        let surfaces = live(&self.surfaces);
+        if let Some(focused) = focused.filter(|f| f.is_rendered(window))
+            && !matching.iter().any(|t| focused.contains(&t.focus, window))
+            && Self::home_surface(&surfaces, &focused, window).map(Rc::as_ptr)
+                == layer.surface.as_ref().map(Rc::as_ptr)
+        {
+            let focus_idx = focused.tab_index;
+            let all = live(&self.targets);
+            let draw_pos = |focus: &FocusHandle| {
+                all.iter()
+                    .position(|t| !t.is_label && !t.is_box && t.focus == *focus)
+            };
+            let start = match draw_pos(&focused) {
+                Some(f_pos) => matching.iter().position(|t| {
+                    let idx = t.focus.clone().tab_index;
+                    idx > focus_idx
+                        || (idx == focus_idx && draw_pos(&t.focus).is_some_and(|p| p > f_pos))
+                }),
+                None => matching
+                    .iter()
+                    .position(|t| t.focus.clone().tab_index > focus_idx),
+            }
+            .unwrap_or(0);
+            matching.rotate_left(start);
+        }
+        // Keep the existing rule for controls out of view: prefer the first
+        // in-view control from here in order.
+        let first = matching.iter().position(|t| t.in_view).unwrap_or(0);
         matching.rotate_left(first);
         matching
     }
