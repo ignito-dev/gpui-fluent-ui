@@ -2,21 +2,42 @@
 
 ## Unreleased
 
-- `TabDrag` is now public (and re-exported beside `DocumentTabs`): an element
-  outside a reorderable `DocumentTabs` strip can accept a dragged tab through
-  `on_drop::<TabDrag>` and read `strip_id()` and `tab_id()` without reordering
-  the strip.
-- `Tooltip::shown_bounds(window, cx)` returns the window coordinates of every
-  tooltip currently shown in `window` (uncontrolled, controlled `visible(true)`,
-  and those created internally by other components, including arrows), and
-  `Tooltip::observe_shown(handler, window, cx)` notifies a caller whenever that
-  set or its geometry changes.
-- A trigger with `max_w_full()`, a pixel/rem `max_w` or `min_w`, or
-  `overflow_hidden()` now shrinks and truncates its long label inside `Menu`
-  (including `Menu::trigger_with_tooltip` and `Menu::at`), `Popover`,
-  `TeachingPopover`, and `Tooltip`, and for `SplitButton` and `Dropdown`
-  alongside siblings in a narrow row; triggers with enough room keep their
-  exact bounds.
+- **Behaviour change:** a modal `Dialog` or `Drawer`, a trapping `Popover` and an
+  `AccessKeySurface` with reach `Modal` or `Trapping` ignore a key that was held
+  before they opened, until it is released. A key held in another program counts
+  too: one that arrives within 0.7 s of the window opening or becoming active is
+  ignored, and so are its repeats. Bindings behind the surface don't hear it
+  either. In a window that has been active for longer, a new press answers at
+  once. Tests on a simulated clock must advance it by 0.7 s after they open or
+  activate a window.
+- **Behaviour change:** when several controls have the same access key, it goes
+  through them by `tab_index`, then in the order they are drawn, starting after
+  the control with the focus. It went by the order they are drawn alone.
+  `tab_group` isn't taken into account.
+- `Dialog::access_keys_without_alt` and `AccessKeySurface::access_keys_without_alt`
+  let a letter press its control without Alt, as in a message box of Windows. Off
+  by default, for dialogs without a text field, and without effect on macOS. The
+  letter goes to a text field, an editor or a list with type-ahead if one has the
+  focus.
+- `Button::focus_on_access_key(false)` leaves the focus where it is when the
+  button's access key presses it. A click still focuses the button.
+  `focus_on_press(false)` covers both, as before.
+- `Text::access_key` underlines a letter in a text of your own when the surface it
+  is drawn in shows its access keys, for example in a title inside a `Button`. It
+  only draws the line: the control needs its own `access_key`.
+- `Tooltip::shown_bounds` gives the bounds of every tooltip on the screen in a
+  window, those of the library's own controls included, and
+  `Tooltip::observe_shown` tells when that changes. An application can use them to
+  refuse a decision while a tooltip covers the question.
+- `TabDrag`, what a dragged tab of `DocumentTabs` carries, is public. An element
+  outside the strip can take the tab with `on_drop::<TabDrag>` and read
+  `strip_id()` and `tab_id()`.
+- A long label in the button of a `Menu`, `Popover`, `TeachingPopover` or
+  `Tooltip` is cut with "…" if the button has `max_w_full()`, a `max_w` in pixels
+  or `overflow_hidden()`. The button left its row. The same goes for a
+  `SplitButton` and a `Dropdown` beside other controls in a narrow row.
+- A tab of `DocumentTabs` that closes while another is dragged no longer makes the
+  drop move the wrong tab.
 
 ## 0.3.2-alpha (2026-12-24)
 

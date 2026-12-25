@@ -14,10 +14,11 @@ use fluent_components::{
     AccessKey, AccessKeyReach, AccessKeySurface, AutoSuggestBox, AutoSuggestBoxState, Button,
     Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker, DatePickerState,
     Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Editor, EditorState,
-    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, Menu, MenuBar,
-    MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup, SearchBox, Select, SpinButton,
-    SplitButton, Switch, TagPicker, TagPickerState, TeachingPopover, Textarea, TextareaState,
-    VirtualList, VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
+    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, List, ListRow,
+    ListState, ListboxOption, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Popover, Radio,
+    RadioGroup, SearchBox, Select, SpinButton, SplitButton, Switch, TagPicker, TagPickerState,
+    TeachingPopover, Text, Textarea, TextareaState, Tree, TreeItem, TreeState, VirtualList,
+    VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -90,6 +91,7 @@ fn mount_page(
     });
     cx.update(|cx| cx.set_reduce_motion(true));
     activate(cx, window);
+    wait(cx, 750);
     on(cx, window, |window, cx| {
         document.focus(window, cx);
         settle(window, cx);
@@ -4435,6 +4437,7 @@ fn a_dialog_in_one_window_leaves_the_bindings_of_another(cx: &mut TestAppContext
     assert_eq!(taken(&second_log), ["window"]);
     assert_eq!(taken(&first_log), [""; 0]);
     activate(cx, first);
+    wait(cx, 750);
     on(cx, first, |window, cx| key(window, "alt-s", cx));
     assert_eq!(taken(&first_log), ["save"]);
     assert_eq!(taken(&second_log), [""; 0]);
@@ -6579,5 +6582,1661 @@ fn the_key_of_a_field_leaves_a_text_that_is_composed(cx: &mut TestAppContext) {
         assert!(editor.read(cx).is_composing());
         assert_eq!(editor.read(cx).selected_range(), before);
         assert_eq!(editor.read(cx).value(), "にほん");
+    });
+}
+
+// --- keys held before a surface opens ----------------------------------------
+
+#[gpui_kit::test]
+fn a_held_key_from_another_window_does_not_answer_a_new_modal_surface(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Kind {
+        ModalDialog,
+        ModalDrawer,
+        ModalSurface,
+        TrappingPopover,
+    }
+    let kinds = [
+        Kind::ModalDialog,
+        Kind::ModalDrawer,
+        Kind::ModalSurface,
+        Kind::TrappingPopover,
+    ];
+
+    // 1. Key held in another program arrives within 700 ms of window
+    // activation, with `is_held: false` (X11) and `is_held: true` (Windows),
+    // both with something focused and (for modal surfaces) with nothing
+    // focused. Swallowed without leaking to a binding on the page behind.
+    for is_held in [false, true] {
+        for kind in kinds {
+            let focus_modes: &[bool] = match kind {
+                Kind::TrappingPopover => &[true],
+                _ => &[true, false],
+            };
+            for &has_focus in focus_modes {
+                let case = format!("{kind:?} is_held={is_held} focus={has_focus}");
+                let open = DialogHandle::new(false);
+                let shown = Rc::new(Cell::new(false));
+                let surface_focus = cx.update(|cx| cx.focus_handle());
+                let (window, log) = mount_app(cx, {
+                    let open = open.clone();
+                    let shown = shown.clone();
+                    let surface_focus = surface_focus.clone();
+                    move |log, _, _| {
+                        let no = button(log, "no", "Don't save", 'n');
+                        let surface = match kind {
+                            Kind::ModalDialog => Dialog::new("confirm", &open)
+                                .title("Save changes?")
+                                .action(no)
+                                .into_any_element(),
+                            Kind::ModalDrawer => Drawer::new("confirm")
+                                .with_modal_type(DrawerModalType::Modal)
+                                .open(shown.get())
+                                .title("Save changes?")
+                                .action(no)
+                                .into_any_element(),
+                            Kind::ModalSurface => {
+                                if shown.get() {
+                                    deferred(
+                                        AccessKeySurface::new(
+                                            &surface_focus,
+                                            div().track_focus(&surface_focus).absolute().child(no),
+                                        )
+                                        .with_reach(AccessKeyReach::Modal),
+                                    )
+                                    .into_any_element()
+                                } else {
+                                    div().into_any_element()
+                                }
+                            }
+                            Kind::TrappingPopover => Popover::new("confirm")
+                                .open(shown.get())
+                                .trap_focus(true)
+                                .trigger(Button::new("trigger").label("Trigger"))
+                                .child(div().track_focus(&surface_focus).child(no))
+                                .into_any_element(),
+                        };
+                        vec![surface]
+                    }
+                });
+                bind(cx, "alt-n", None);
+                hear_everywhere(cx, &log);
+                on(cx, window, |window, cx| {
+                    match kind {
+                        Kind::ModalDialog => open.open(window, cx),
+                        Kind::ModalDrawer | Kind::ModalSurface | Kind::TrappingPopover => {
+                            shown.set(true);
+                            window.refresh();
+                        }
+                    }
+                    settle(window, cx);
+                    if matches!(kind, Kind::ModalSurface | Kind::TrappingPopover) {
+                        surface_focus.focus(window, cx);
+                        settle(window, cx);
+                    }
+                    if !has_focus {
+                        window.blur(cx);
+                        settle(window, cx);
+                    }
+                });
+                // Simulate switching from another program into this window.
+                gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+                activate(cx, window);
+                if !has_focus {
+                    on(cx, window, |window, cx| {
+                        window.blur(cx);
+                        settle(window, cx);
+                        window.blur(cx);
+                        assert!(window.focused(cx).is_none(), "{case}: really unfocused");
+                    });
+                }
+                // Releasing another key (such as Tab from Alt+Tab) must not
+                // unblock N.
+                wait(cx, 20);
+                on(cx, window, |window, cx| window.key_up("tab", cx));
+                // First repeat arrives within 700 ms, then keeps repeating past
+                // 700 ms at 40 ms intervals (and Alt released while N stays down).
+                wait(cx, 640);
+                for _ in 0..10 {
+                    on(cx, window, |window, cx| {
+                        if !has_focus {
+                            window.blur(cx);
+                        }
+                        window.key_down("alt-n", is_held, cx);
+                    });
+                    wait(cx, 40);
+                }
+                on(cx, window, |window, cx| {
+                    if !has_focus {
+                        window.blur(cx);
+                    }
+                    window.key_down("n", is_held, cx);
+                });
+                assert_eq!(taken(&log), [""; 0], "{case}: swallowed");
+
+                if has_focus {
+                    // Release heard: fresh press answers at once.
+                    on(cx, window, |window, cx| {
+                        window.key_up("alt-n", cx);
+                        window.key_down("alt-n", false, cx);
+                        settle(window, cx);
+                        window.key_up("alt-n", cx);
+                    });
+                    assert_eq!(taken(&log), ["no"], "{case}: after release");
+                } else {
+                    // Release missed (nothing focused): quiet > 700 ms ends the
+                    // swallow so the next real press answers.
+                    wait(cx, 750);
+                    on(cx, window, |window, cx| {
+                        window.blur(cx);
+                        window.key_down("alt-n", false, cx);
+                        settle(window, cx);
+                    });
+                    assert_eq!(taken(&log), ["no"], "{case}: after quiet");
+                }
+                cx.update(|cx| cx.clear_key_bindings());
+            }
+        }
+    }
+
+    // 2. Pressing within 700 ms, releasing, and pressing again still within
+    // 700 ms answers on the second press.
+    {
+        let open = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "first press within 0.7 s swallowed");
+            window.key_up("alt-n", cx);
+        });
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), ["no"], "second press after release answers");
+            window.key_up("alt-n", cx);
+        });
+    }
+
+    // 3. Missed release with focus: after a swallowed key stays quiet > 700 ms
+    // without a KeyUp, the next real press answers (and if the dialog closed,
+    // reaches the page's binding).
+    {
+        let open = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Button::new("page").label("Page").into_any_element(),
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        bind(cx, "alt-n", Some("App"));
+        on(cx, window, |window, cx| {
+            window.click("page", cx);
+            open.open(window, cx);
+            settle(window, cx);
+        });
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0]);
+        });
+        // No key_up (release missed), quiet > 700 ms -> next real press works.
+        wait(cx, 750);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), ["no"], "missed release ends after quiet");
+            window.key_up("alt-n", cx);
+        });
+        // Same if the dialog closed while the key was swallowed: after quiet
+        // > 700 ms, the page binding behind works again.
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0]);
+            open.close(window, cx);
+            settle(window, cx);
+        });
+        wait(cx, 750);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), ["window"], "page binding works after quiet");
+            window.key_up("alt-n", cx);
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+
+    // 4. Key held while closing another window of the same application:
+    // repeats arriving in the newly active window with `is_held: false` are
+    // swallowed without leaking to page bindings.
+    {
+        let confirm = DialogHandle::new(false);
+        let (second, second_log) = mount_app(cx, {
+            let confirm = confirm.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &confirm)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let (first, first_log) = mount_page(cx, {
+            let confirm = confirm.clone();
+            move |log, _, _| {
+                let log = log.clone();
+                let confirm = confirm.clone();
+                vec![
+                    Button::new("close")
+                        .label("Next")
+                        .access_key('n')
+                        .on_click(move |_, window, cx| {
+                            log.borrow_mut().push("close".into());
+                            window.remove_window();
+                            let confirm = confirm.clone();
+                            cx.defer(move |cx| {
+                                let _ = second.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    confirm.open(window, cx);
+                                });
+                            });
+                        })
+                        .into_any_element(),
+                ]
+            }
+        });
+        bind(cx, "alt-n", Some("App"));
+        on(cx, first, |window, cx| {
+            window.key_down("alt-n", false, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(taken(&first_log), ["close"]);
+        wait(cx, 200);
+        on(cx, second, |window, cx| {
+            settle(window, cx);
+            assert!(confirm.is_open());
+            window.key_down("alt-n", false, cx);
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&second_log), [""; 0]);
+            window.key_up("alt-n", cx);
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&second_log), ["no"]);
+            window.key_up("alt-n", cx);
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+}
+
+#[gpui_kit::test]
+fn a_modal_surface_opened_by_key_timer_or_click_ignores_a_held_key(cx: &mut TestAppContext) {
+    // 1. In a window already active > 700 ms, a first real press right after
+    // a new modal dialog opens answers at once.
+    {
+        let dialog = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &dialog)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            dialog.open(window, cx);
+            settle(window, cx);
+            window.dispatch_keystroke(Keystroke::parse("alt-n").unwrap(), cx);
+            settle(window, cx);
+            assert_eq!(taken(&log), ["no"], "first press in long-active window");
+        });
+    }
+
+    for is_held in [false, true] {
+        // 2. Opened by this key: repeats are swallowed without leaking to
+        // page bindings; release + quick real second press answers.
+        {
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_app(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    let open = dialog.clone();
+                    let went = log.clone();
+                    vec![
+                        Button::new("open")
+                            .label("Next")
+                            .access_key('n')
+                            .on_click(move |_, window, cx| {
+                                went.borrow_mut().push("open".into());
+                                open.open(window, cx);
+                            })
+                            .into_any_element(),
+                        Dialog::new("confirm", &dialog)
+                            .title("Save changes?")
+                            .action(button(log, "no", "Don't save", 'n'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            bind(cx, "alt-n", Some("App"));
+            on(cx, window, |window, cx| {
+                window.key_down("alt-n", false, cx);
+                settle(window, cx);
+                assert!(dialog.is_open());
+                assert_eq!(taken(&log), ["open"]);
+                window.key_down("alt-n", is_held, cx);
+                window.key_down("alt-n", is_held, cx);
+                assert_eq!(taken(&log), [""; 0], "opened by key, is_held={is_held}");
+                window.key_up("alt-n", cx);
+                window.key_down("alt-n", false, cx);
+                assert_eq!(taken(&log), ["no"], "second real press");
+                window.key_up("alt-n", cx);
+            });
+            cx.update(|cx| cx.clear_key_bindings());
+        }
+
+        // 3. Opened by a timer while a key is held.
+        {
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_app(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    vec![
+                        Dialog::new("confirm", &dialog)
+                            .title("Save changes?")
+                            .action(button(log, "no", "Don't save", 'n'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            bind(cx, "alt-n", Some("App"));
+            on(cx, window, |window, cx| {
+                window.key_down("alt-n", false, cx);
+                let _ = taken(&log);
+            });
+            let timer_dialog = dialog.clone();
+            cx.spawn({
+                let executor = cx.executor();
+                async move |mut cx| {
+                    executor.timer(Duration::from_millis(100)).await;
+                    let _ = cx.update_window(window, |_, window, cx| {
+                        timer_dialog.open(window, cx);
+                    });
+                }
+            })
+            .detach();
+            wait(cx, 150);
+            cx.run_until_parked();
+            on(cx, window, |window, cx| {
+                settle(window, cx);
+                assert!(dialog.is_open());
+                window.key_down("alt-n", is_held, cx);
+                window.key_down("alt-n", is_held, cx);
+                assert_eq!(taken(&log), [""; 0], "held across timer, is_held={is_held}");
+                window.key_up("alt-n", cx);
+                window.key_down("alt-n", false, cx);
+                assert_eq!(taken(&log), ["no"]);
+                window.key_up("alt-n", cx);
+            });
+            cx.update(|cx| cx.clear_key_bindings());
+        }
+
+        // 4. Opened by a click while a key is held.
+        {
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_app(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    let open = dialog.clone();
+                    vec![
+                        Button::new("trigger")
+                            .label("Ask")
+                            .on_click(move |_, window, cx| open.open(window, cx))
+                            .into_any_element(),
+                        Dialog::new("confirm", &dialog)
+                            .title("Save changes?")
+                            .action(button(log, "no", "Don't save", 'n'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            bind(cx, "alt-n", Some("App"));
+            on(cx, window, |window, cx| {
+                window.key_down("n", false, cx);
+                window.click("trigger", cx);
+                settle(window, cx);
+                assert!(dialog.is_open());
+                window.key_down("alt-n", is_held, cx);
+                window.key_down("alt-n", is_held, cx);
+                assert_eq!(taken(&log), [""; 0], "held across click, is_held={is_held}");
+                window.key_up("alt-n", cx);
+                window.key_down("alt-n", false, cx);
+                assert_eq!(taken(&log), ["no"]);
+                window.key_up("alt-n", cx);
+            });
+            cx.update(|cx| cx.clear_key_bindings());
+        }
+    }
+}
+
+// --- letters without Alt -----------------------------------------------------
+
+#[gpui_kit::test]
+fn a_dialog_with_plain_access_keys_answers_letters_without_alt(cx: &mut TestAppContext) {
+    // Default (off): plain letters do nothing; Alt+letter still works.
+    let dialog = DialogHandle::new(true);
+    let (window, log) = mount_app(cx, {
+        let dialog = dialog.clone();
+        move |log, _, _| {
+            vec![
+                Dialog::new("confirm", &dialog)
+                    .title("Save changes?")
+                    .action(button(log, "save", "Save", 's'))
+                    .action(button(log, "no", "Don't save", 'n'))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        key(window, "n", cx);
+        assert_eq!(taken(&log), [""; 0]);
+        key(window, "alt-n", cx);
+        assert_eq!(taken(&log), ["no"]);
+    });
+
+    // Opt-in on modal Dialog: plain letter, Shift+letter, modifiers, AltGr
+    // ("€" on E, "ń" on N with Modifiers::default as on Linux), disabled,
+    // outside bindings, held key within 0.7 s of activation (focused and
+    // unfocused, with and without outside binding), and underline rules.
+    for os in PLATFORMS {
+        let dialog = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                vec![
+                    button(log, "page", "Page", 'p').into_any_element(),
+                    Dialog::new("confirm", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Save changes?")
+                        .action(button(log, "save", "Save", 's'))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .action(button(log, "export", "Export", 'e'))
+                        .action(button(log, "off", "Skip", 'k').disabled(true))
+                        .into_any_element(),
+                ]
+            }
+        });
+        set_os(cx, os);
+        bind(cx, "n", None);
+        hear_everywhere(cx, &log);
+        on(cx, window, |window, cx| {
+            // Opened with pointer: underlines follow the present rules.
+            window.click("document", cx);
+            dialog.open(window, cx);
+            settle(window, cx);
+            assert_eq!(underlines(window), 0, "{os:?} pointer-opened");
+
+            // Plain letter and Shift+letter answer.
+            key(window, "n", cx);
+            assert_eq!(taken(&log), ["no"], "{os:?} plain letter");
+            key(window, "shift-s", cx);
+            assert_eq!(taken(&log), ["save"], "{os:?} shift+letter");
+            // Modifiers other than Shift do not answer.
+            for rejected in ["ctrl-n", "ctrl-alt-n", "cmd-n", "fn-n"] {
+                key(window, rejected, cx);
+            }
+            // AltGr on Linux drops the modifier and emits a different typed
+            // character on the physical key (e.g. "€" on "e", "ś" on "s"):
+            // must not match 'e' or 's'.
+            type_key(window, "e", "€", Modifiers::default(), cx);
+            type_key(window, "s", "ś", Modifiers::default(), cx);
+            assert_eq!(taken(&log), [""; 0], "{os:?} modifiers and AltGr");
+            type_key(window, "n", "ń", Modifiers::default(), cx);
+            assert!(
+                !taken(&log).iter().any(|entry| entry == "no"),
+                "{os:?} AltGr on n must not activate Don't save"
+            );
+            // Disabled control does not answer; page control is not reached.
+            key(window, "k", cx);
+            key(window, "p", cx);
+            assert_eq!(taken(&log), [""; 0], "{os:?} disabled and page");
+
+            // Held plain key from before opening does not answer or leak.
+            dialog.close(window, cx);
+            settle(window, cx);
+            window.key_down("n", false, cx);
+            let _ = taken(&log);
+            dialog.open(window, cx);
+            settle(window, cx);
+            window.key_down("n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "{os:?} held plain key");
+            window.key_up("n", cx);
+            window.key_down("n", false, cx);
+            assert_eq!(taken(&log), ["no"], "{os:?} fresh plain key after release");
+            window.key_up("n", cx);
+        });
+        // Held plain key arriving within 0.7 s of activation (focused and
+        // unfocused, `is_held: false`) is swallowed without leaking to page.
+        for has_focus in [true, false] {
+            gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+            activate(cx, window);
+            if !has_focus {
+                on(cx, window, |window, cx| {
+                    window.blur(cx);
+                    settle(window, cx);
+                    window.blur(cx);
+                });
+            }
+            wait(cx, 200);
+            on(cx, window, |window, cx| {
+                if !has_focus {
+                    window.blur(cx);
+                }
+                window.key_down("n", false, cx);
+                window.key_down("e", false, cx);
+            });
+            assert_eq!(
+                taken(&log),
+                [""; 0],
+                "{os:?} plain within 0.7s focus={has_focus}"
+            );
+            wait(cx, 750);
+            on(cx, window, |window, cx| {
+                if !has_focus {
+                    window.blur(cx);
+                }
+                window.key_down("e", false, cx);
+                settle(window, cx);
+                window.key_up("e", cx);
+            });
+            assert_eq!(
+                taken(&log),
+                ["export"],
+                "{os:?} plain after quiet focus={has_focus}"
+            );
+        }
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+
+    // A surface WITHOUT the switch over one WITH it never lets plain letters
+    // fall through to the dialog behind.
+    {
+        let behind = DialogHandle::new(true);
+        let front = DialogHandle::new(true);
+        let front_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let behind = behind.clone();
+            let front = front.clone();
+            let front_focus = front_focus.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("behind", &behind)
+                        .access_keys_without_alt(true)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                    Dialog::new("front", &front)
+                        .non_modal()
+                        .title("Details")
+                        .child(div().track_focus(&front_focus).size(px(10.)))
+                        .action(button(log, "close-front", "Close", 'c'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            front_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(
+                taken(&log),
+                [""; 0],
+                "front dialog without switch blocks behind"
+            );
+            front.close(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(
+                taken(&log),
+                ["no"],
+                "behind dialog answers once front closes"
+            );
+        });
+    }
+
+    // Non-modal Dialog and AccessKeySurface: only while focused in the surface.
+    {
+        let non_modal = DialogHandle::new(true);
+        let nm_focus = cx.update(|cx| cx.focus_handle());
+        let custom_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let non_modal = non_modal.clone();
+            let nm_focus = nm_focus.clone();
+            let custom_focus = custom_focus.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("nm", &non_modal)
+                        .non_modal()
+                        .access_keys_without_alt(true)
+                        .title("Choice")
+                        .child(div().track_focus(&nm_focus).size(px(10.)))
+                        .action(button(log, "nm-no", "No", 'n'))
+                        .into_any_element(),
+                    deferred(
+                        AccessKeySurface::new(
+                            &custom_focus,
+                            div()
+                                .track_focus(&custom_focus)
+                                .absolute()
+                                .top(px(200.))
+                                .left(px(200.))
+                                .child(button(log, "surf-go", "Go", 'g')),
+                        )
+                        .with_reach(AccessKeyReach::Anywhere)
+                        .access_keys_without_alt(true),
+                    )
+                    .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            key(window, "n", cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            nm_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), ["nm-no"]);
+            window.click("document", cx);
+            key(window, "n", cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            custom_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), ["surf-go"]);
+        });
+    }
+
+    // Nothing on macOS.
+    {
+        let dialog = DialogHandle::new(true);
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        set_os(cx, OperatingSystem::Mac);
+        on(cx, window, |window, cx| {
+            window.refresh();
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn plain_access_keys_yield_to_typing_composition_and_type_ahead(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
+
+    // 1. Text field, Textarea, Editor, and IME composition.
+    {
+        let dialog = DialogHandle::new(true);
+        let input_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let area_slot: Rc<RefCell<Option<Entity<TextareaState>>>> = Rc::default();
+        let editor_slot: Rc<RefCell<Option<Entity<EditorState>>>> = Rc::default();
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            let input_slot = input_slot.clone();
+            let area_slot = area_slot.clone();
+            let editor_slot = editor_slot.clone();
+            move |log, window, cx| {
+                let input = window.use_keyed_state("in", cx, InputState::new);
+                let area = window.use_keyed_state("area", cx, TextareaState::new);
+                let ed = window.use_keyed_state("ed", cx, EditorState::new);
+                *input_slot.borrow_mut() = Some(input.clone());
+                *area_slot.borrow_mut() = Some(area.clone());
+                *editor_slot.borrow_mut() = Some(ed.clone());
+                vec![
+                    Dialog::new("form", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Edit")
+                        .child(Input::new(&input).id("field"))
+                        .child(Textarea::new(&area).id("area"))
+                        .child(Editor::new(&ed).id("editor"))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = input_slot.borrow().clone().unwrap();
+        let area = area_slot.borrow().clone().unwrap();
+        let ed = editor_slot.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            input.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(input.read(cx).value(), "n");
+
+            TestInput::new(
+                ElementInputHandler::new(Bounds::default(), input.clone()),
+                window,
+            )
+            .compose_text(None, "に", None, cx);
+            window.key_down("n", false, cx);
+            window.key_up("n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert!(input.read(cx).is_composing());
+            key(window, "escape", cx);
+            assert!(!input.read(cx).is_composing());
+            assert!(dialog.is_open());
+
+            area.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(area.read(cx).value(), "n");
+
+            ed.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(ed.read(cx).value(), "n");
+
+            key(window, "alt-n", cx);
+            assert_eq!(taken(&log), ["no"]);
+        });
+    }
+
+    // 2. List and Tree with type-ahead, Dropdown, Menu, and custom on_key_down
+    // win over plain letters.
+    {
+        let dialog = DialogHandle::new(true);
+        let list_slot: Rc<RefCell<Option<Entity<ListState>>>> = Rc::default();
+        let no_ta_slot: Rc<RefCell<Option<Entity<ListState>>>> = Rc::default();
+        let tree_slot: Rc<RefCell<Option<Entity<TreeState>>>> = Rc::default();
+        let dropdown_slot: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+        let custom_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            let list_slot = list_slot.clone();
+            let no_ta_slot = no_ta_slot.clone();
+            let tree_slot = tree_slot.clone();
+            let dropdown_slot = dropdown_slot.clone();
+            let custom_focus = custom_focus.clone();
+            move |log, window, cx| {
+                let list = window.use_keyed_state("list", cx, |_, cx| {
+                    ListState::new(cx)
+                        .with_rows([ListRow::new("a", "Alpha"), ListRow::new("b", "Beta")])
+                });
+                let list_no_ta = window.use_keyed_state("list-no-ta", cx, |_, cx| {
+                    ListState::new(cx)
+                        .type_ahead(false)
+                        .with_rows([ListRow::new("a", "Alpha")])
+                });
+                let tree = window.use_keyed_state("tree", cx, |_, cx| {
+                    TreeState::new(cx).with_items(
+                        [TreeItem::new("a", "Alpha"), TreeItem::new("b", "Beta")],
+                        cx,
+                    )
+                });
+                let dropdown = window.use_keyed_state("dd", cx, DropdownState::new);
+                let custom_log = log.clone();
+                *list_slot.borrow_mut() = Some(list.clone());
+                *no_ta_slot.borrow_mut() = Some(list_no_ta.clone());
+                *tree_slot.borrow_mut() = Some(tree.clone());
+                *dropdown_slot.borrow_mut() = Some(dropdown.clone());
+                vec![
+                    Dialog::new("pick", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Choose")
+                        .child(List::new("ta-list", &list).w(px(200.)))
+                        .child(List::new("plain-list", &list_no_ta).w(px(200.)))
+                        .child(Tree::new("ta-tree", &tree).w(px(200.)))
+                        .child(Dropdown::new("dd", &dropdown).options([
+                            ListboxOption::new("a", "Alpha"),
+                            ListboxOption::new("b", "Beta"),
+                        ]))
+                        .child(
+                            Menu::new("menu")
+                                .trigger(Button::new("menu-btn").label("Menu"))
+                                .item(MenuItem::new("alpha", "Alpha").access_key('a'))
+                                .item(MenuItem::new("beta", "Beta")),
+                        )
+                        .child(
+                            div()
+                                .id("custom")
+                                .track_focus(&custom_focus)
+                                .size(px(20.))
+                                .on_key_down(move |event, _, cx| {
+                                    if event.keystroke.key == "n" {
+                                        custom_log.borrow_mut().push("custom".into());
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                        )
+                        .action(button(log, "btn-b", "Back", 'b'))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let list = list_slot.borrow().clone().unwrap();
+        let list_no_ta = no_ta_slot.borrow().clone().unwrap();
+        let tree = tree_slot.borrow().clone().unwrap();
+        let dropdown = dropdown_slot.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            list.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "b", cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(list.read(cx).cursor(), 1);
+
+            tree.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "b", cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(tree.read(cx).cursor(cx), 1);
+
+            dropdown.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "b", cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            key(window, "escape", cx);
+
+            window.click("menu-btn", cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            key(window, "escape", cx);
+
+            custom_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), ["custom"]);
+
+            list_no_ta.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), ["no"]);
+        });
+    }
+}
+
+// --- focus after an access key -----------------------------------------------
+
+#[gpui_kit::test]
+fn a_button_can_keep_focus_on_its_access_key_while_a_click_still_focuses_it(
+    cx: &mut TestAppContext,
+) {
+    let input_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let input_slot = input_slot.clone();
+        move |log, window, cx| {
+            let input = window.use_keyed_state("query", cx, InputState::new);
+            *input_slot.borrow_mut() = Some(input.clone());
+            vec![
+                Input::new(&input).id("query").into_any_element(),
+                button(log, "next", "Find Next", 'f')
+                    .focus_on_access_key(false)
+                    .into_any_element(),
+                button(log, "both-off", "Count", 'c')
+                    .focus_on_press(false)
+                    .into_any_element(),
+                button(log, "key-only", "Replace", 'r')
+                    .focus_on_press(false)
+                    .focus_on_access_key(true)
+                    .into_any_element(),
+                // Shared letter still focuses even with focus_on_access_key(false).
+                button(log, "share-1", "Match", 'm')
+                    .focus_on_access_key(false)
+                    .into_any_element(),
+                button(log, "share-2", "Mode", 'm')
+                    .focus_on_access_key(false)
+                    .into_any_element(),
+            ]
+        }
+    });
+    let input = input_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        // Focus in the text field: Alt+F runs Find Next and keeps focus in field.
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-f", cx);
+        assert_eq!(taken(&log), ["next"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        // User can keep typing straight into the field.
+        key(window, "a", cx);
+        assert_eq!(input.read(cx).value(), "a");
+
+        // Clicking Find Next DOES focus it, so Space runs it again.
+        window.click("next", cx);
+        settle(window, cx);
+        assert_eq!(taken(&log), ["next"]);
+        assert!(is_focused(window, "next"));
+        key(window, "space", cx);
+        assert_eq!(taken(&log), ["next"]);
+
+        // focus_on_press(false) alone still keeps focus for both click and Alt+C.
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-c", cx);
+        assert_eq!(taken(&log), ["both-off"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        window.click("both-off", cx);
+        settle(window, cx);
+        assert_eq!(taken(&log), ["both-off"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+
+        // focus_on_press(false) + focus_on_access_key(true): click leaves focus,
+        // Alt+R moves focus to the button.
+        window.click("key-only", cx);
+        settle(window, cx);
+        assert_eq!(taken(&log), ["key-only"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        key(window, "alt-r", cx);
+        assert_eq!(taken(&log), ["key-only"]);
+        assert!(is_focused(window, "key-only"));
+
+        // Shared letter still focuses each control.
+        key(window, "alt-m", cx);
+        assert!(is_focused(window, "share-1"));
+        key(window, "alt-m", cx);
+        assert!(is_focused(window, "share-2"));
+        assert_eq!(taken(&log), [""; 0]);
+    });
+
+    // Scrolled out of view with focus_on_access_key(false): scrolls into view,
+    // runs the click handler, and leaves focus where it was.
+    let (scrolled, scrolled_log) = mount_rows(cx, Region::Page, |log, _, _| {
+        let mut rows: Vec<AnyElement> = fillers(0, 15).collect();
+        rows.push(
+            button(log, "far-next", "Find Next", 'f')
+                .focus_on_access_key(false)
+                .into_any_element(),
+        );
+        rows
+    });
+    on(cx, scrolled, |window, _| {
+        assert!(is_out_of_view(window, Region::Page, "far-next"));
+    });
+    press(cx, scrolled, "alt-f");
+    on(cx, scrolled, |window, _| {
+        assert!(is_in_view(window, Region::Page, "far-next"));
+        assert!(is_focused(window, "document"));
+    });
+    assert_eq!(taken(&scrolled_log), ["far-next"]);
+}
+
+// --- underline a letter in a text of one's own -------------------------------
+
+#[gpui_kit::test]
+fn text_access_key_underlines_by_surface_without_becoming_a_target_or_repeating_to_screen_readers(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::base::v_flex;
+
+    // 1. Button with a title over a description as children: named and unnamed,
+    // plus a standalone Text::access_key (not a target), and a modal Dialog.
+    let dialog = DialogHandle::new(false);
+    let (window, log) = mount_page(cx, {
+        let dialog = dialog.clone();
+        move |log, _, _| {
+            let log_named = log.clone();
+            let log_unnamed = log.clone();
+            vec![
+                Button::new("named-header")
+                    .access_key('g')
+                    .accessibility_label("General")
+                    .on_click(move |_, _, _| log_named.borrow_mut().push("named".into()))
+                    .child(
+                        v_flex()
+                            .child(Text::new("General").access_key('g'))
+                            .child(Text::new("Language and appearance").secondary()),
+                    )
+                    .into_any_element(),
+                Button::new("unnamed-header")
+                    .access_key('u')
+                    .on_click(move |_, _, _| log_unnamed.borrow_mut().push("unnamed".into()))
+                    .child(
+                        v_flex()
+                            .child(Text::new("Updates").access_key('u'))
+                            .child(Text::new("Automatic checks").secondary()),
+                    )
+                    .into_any_element(),
+                Text::new("Extra").access_key('x').into_any_element(),
+                Text::empty().access_key('e').into_any_element(),
+                Dialog::new("modal", &dialog)
+                    .title("Confirm")
+                    .action(
+                        Button::new("dlg-btn")
+                            .access_key('d')
+                            .accessibility_label("Discard")
+                            .child(
+                                v_flex()
+                                    .child(Text::new("Discard").access_key('d'))
+                                    .child(Text::new("Lose unsaved edits").secondary()),
+                            ),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+
+    on(cx, window, |window, cx| {
+        let before = bounds_of(window, "named-header");
+        assert_eq!(underlines(window), 0);
+
+        // Alt on page underlines all three texts (named, unnamed, standalone).
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 3);
+        assert_eq!(bounds_of(window, "named-header"), before);
+        hold_alt(window, false, cx);
+        assert_eq!(underlines(window), 0);
+
+        // Standalone Text::access_key is NOT a target: Alt+X does nothing.
+        key(window, "alt-x", cx);
+        assert!(is_focused(window, "document"));
+        assert_eq!(taken(&log), [""; 0]);
+        // The buttons with children still work via their own access_key.
+        key(window, "alt-g", cx);
+        assert_eq!(taken(&log), ["named"]);
+
+        // Keyboard-opened modal Dialog underlines its Text::access_key from
+        // the start, and hides the page's behind it even while Alt is held.
+        dialog.open(window, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 1);
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 1);
+        hold_alt(window, false, cx);
+        dialog.close(window, cx);
+        settle(window, cx);
+
+        // Pointer-opened modal Dialog hides its Text::access_key until Alt.
+        window.click("document", cx);
+        dialog.open(window, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+        tap_alt(window, cx);
+        assert_eq!(underlines(window), 1);
+        dialog.close(window, cx);
+        settle(window, cx);
+
+        // Always-shown global setting underlines Text::access_key too.
+        change_always_show_access_keys(true, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 3);
+    });
+
+    // Screen reader check while underlines are shown: nothing announced twice
+    // and standalone Text carries no shortcut.
+    let nodes = announced(cx, window);
+    let count_text = |text: &str| {
+        nodes
+            .iter()
+            .filter(|(_, aria)| {
+                aria["label"].as_str() == Some(text) || aria["value"].as_str() == Some(text)
+            })
+            .count()
+    };
+    assert_eq!(count_text("General"), 1, "named button announces once");
+    assert_eq!(
+        count_text("Language and appearance"),
+        0,
+        "named button suppresses child text nodes"
+    );
+    assert_eq!(count_text("Updates"), 1, "unnamed button title once");
+    assert_eq!(
+        count_text("Automatic checks"),
+        1,
+        "unnamed button description once"
+    );
+    assert_eq!(count_text("Extra"), 1, "standalone text once");
+    assert!(
+        nodes
+            .iter()
+            .filter(|(_, aria)| aria["value"].as_str() == Some("Extra"))
+            .all(|(_, aria)| aria["keyboard_shortcut"].is_null()),
+        "Text::access_key announces no keyboard shortcut"
+    );
+
+    // Reset global setting and check macOS underlines nothing.
+    on(cx, window, |window, cx| {
+        change_always_show_access_keys(false, cx);
+        settle(window, cx);
+    });
+    set_os(cx, OperatingSystem::Mac);
+    on(cx, window, |window, cx| {
+        window.refresh();
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 0);
+        hold_alt(window, false, cx);
+    });
+
+    // 2. Page whose ONLY access key is a standalone Text::access_key still
+    // underlines when Alt is held (and supports AccessKey::at).
+    let (solo, _) = mount_page(cx, |_, _, _| {
+        vec![
+            Text::new("Match case")
+                .access_key(AccessKey::new('c').at(6))
+                .into_any_element(),
+        ]
+    });
+    on(cx, solo, |window, cx| {
+        assert_eq!(underlines(window), 0);
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 1);
+        hold_alt(window, false, cx);
+        assert_eq!(underlines(window), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn several_controls_with_one_letter_answer_in_tab_order_after_focus(cx: &mut TestAppContext) {
+    // 1. Find dialog case: "Find all" (tab_index 3) drawn before the field
+    // (tab_index 1) and "In selection" (tab_index 2), plus wrap from after,
+    // non-Tab-stop controls, labels standing for a control, equal-tab_index
+    // focus among targets, surface scopes and single-control unchanged.
+    let field_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let after_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let label_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let surface_focus = cx.update(|cx| cx.focus_handle());
+    let (window, log) = mount_page(cx, {
+        let (field_slot, after_slot, label_slot, surface_focus) = (
+            field_slot.clone(),
+            after_slot.clone(),
+            label_slot.clone(),
+            surface_focus.clone(),
+        );
+        move |log, window, cx| {
+            let field = window.use_keyed_state("field-tab", cx, InputState::new);
+            let after = window.use_keyed_state("after-tab", cx, InputState::new);
+            let label_target_input =
+                window.use_keyed_state("label-target-tab", cx, InputState::new);
+            *field_slot.borrow_mut() = Some(field.clone());
+            *after_slot.borrow_mut() = Some(after.clone());
+            *label_slot.borrow_mut() = Some(label_target_input.clone());
+            let _ = field.read(cx).focus_handle(cx).tab_index(1);
+            let _ = after.read(cx).focus_handle(cx).tab_index(4);
+            let _ = label_target_input.read(cx).focus_handle(cx).tab_index(30);
+            vec![
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "find-all", "Find all", 'i').tab_index(3))
+                    .child(Input::new(&field).w(px(100.)))
+                    .child(
+                        Checkbox::new("in-selection")
+                            .label("In selection")
+                            .access_key('i')
+                            .tab_index(2),
+                    )
+                    .child(Input::new(&after).w(px(100.)))
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "stop-1", "Save", 's').tab_index(11))
+                    .child(button(log, "stop-3", "Sort", 's').tab_index(13))
+                    .child(
+                        button(log, "non-stop", "Send", 's')
+                            .tab_index(12)
+                            .tab_stop(false),
+                    )
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        Label::new("Later")
+                            .access_key('l')
+                            .for_control(&label_target_input.read(cx).focus_handle(cx)),
+                    )
+                    .child(button(log, "mid-l", "Link", 'l').tab_index(25))
+                    .child(Input::new(&label_target_input).w(px(100.)))
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "eq-a", "Alpha", 'a'))
+                    .child(button(log, "eq-mid", "Middle", 'm'))
+                    .child(button(log, "eq-b", "Amber", 'a'))
+                    .child(button(log, "solo", "Unique", 'u').tab_index(50))
+                    .into_any_element(),
+                AccessKeySurface::new(
+                    &surface_focus,
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .track_focus(&surface_focus)
+                        .child(button(log, "surf-2", "Query two", 'q').tab_index(20))
+                        .child(button(log, "surf-1", "Query one", 'q').tab_index(1)),
+                )
+                .with_reach(AccessKeyReach::Anywhere)
+                .into_any_element(),
+            ]
+        }
+    });
+
+    let field = field_slot.borrow().clone().unwrap();
+    let after = after_slot.borrow().clone().unwrap();
+    let label_target_input = label_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        // Focus in field (tab_index 1): Alt+I -> in-selection (2) -> find-all (3) -> in-selection.
+        field.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        for id in ["in-selection", "find-all", "in-selection"] {
+            key(window, "alt-i", cx);
+            assert!(is_focused(window, id), "from field: expected {id}");
+        }
+        // Focus after all of them (tab_index 4): wraps round to in-selection (2).
+        after.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-i", cx);
+        assert!(is_focused(window, "in-selection"), "wrap from after");
+
+        // Non-Tab-stop control sits between stop-1 (11) and stop-3 (13).
+        window.click("stop-1", cx);
+        settle(window, cx);
+        let _ = taken(&log);
+        for id in ["non-stop", "stop-3", "stop-1"] {
+            key(window, "alt-s", cx);
+            assert!(is_focused(window, id), "non-tab-stop: expected {id}");
+        }
+
+        // Label standing for a control uses the control's tab_index (30 > 25).
+        field.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-l", cx);
+        assert!(is_focused(window, "mid-l"));
+        key(window, "alt-l", cx);
+        assert!(
+            label_target_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        key(window, "alt-l", cx);
+        assert!(is_focused(window, "mid-l"));
+
+        // Equal tab_index (0): focus on target `eq-mid` between `eq-a` and
+        // `eq-b` starts at `eq-b`, then wraps to `eq-a`.
+        window.click("eq-mid", cx);
+        settle(window, cx);
+        let _ = taken(&log);
+        for id in ["eq-b", "eq-a", "eq-b"] {
+            key(window, "alt-a", cx);
+            assert!(is_focused(window, id), "equal tab_index: expected {id}");
+        }
+
+        // Surface scope: page focus at tab_index 4 does not offset surface 'q'.
+        after.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        for id in ["surf-1", "surf-2", "surf-1"] {
+            key(window, "alt-q", cx);
+            assert!(is_focused(window, id), "surface scope: expected {id}");
+        }
+
+        // Shared keys activated nothing; single control 'u' activates directly.
+        assert_eq!(taken(&log), [""; 0]);
+        key(window, "alt-u", cx);
+        assert_eq!(taken(&log), ["solo"]);
+    });
+
+    // 2. Out-of-view rule kept: prefer the next in-view control in tab_index
+    // order before scrolling to an out-of-view one; once cycling on them,
+    // include the out-of-view one.
+    let mid_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (scroll_win, scroll_log) = mount_page(cx, {
+        let mid_slot = mid_slot.clone();
+        move |log, window, cx| {
+            let mid_field = window.use_keyed_state("mid-field", cx, InputState::new);
+            *mid_slot.borrow_mut() = Some(mid_field.clone());
+            let _ = mid_field.read(cx).focus_handle(cx).tab_index(2);
+            let filler = (0usize..18).map(|i| {
+                Checkbox::new(("pad", i))
+                    .label(format!("Pad {i}"))
+                    .tab_index(100 + i as isize)
+                    .into_any_element()
+            });
+            let mut rows = vec![
+                button(log, "first", "Save first", 's')
+                    .tab_index(1)
+                    .into_any_element(),
+                Input::new(&mid_field).into_any_element(),
+                button(log, "near", "Save near", 's')
+                    .tab_index(4)
+                    .into_any_element(),
+            ];
+            rows.extend(filler);
+            rows.push(
+                button(log, "far", "Save far", 's')
+                    .tab_index(3)
+                    .into_any_element(),
+            );
+            vec![
+                div()
+                    .w(px(600.))
+                    .h(px(300.))
+                    .flex()
+                    .flex_col()
+                    .child(Page::new("page").title("Settings").children(rows))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let mid_field = mid_slot.borrow().clone().unwrap();
+    on(cx, scroll_win, |window, cx| {
+        settle(window, cx);
+        assert!(is_in_view(window, Region::Page, "first"));
+        assert!(is_in_view(window, Region::Page, "near"));
+        assert!(is_out_of_view(window, Region::Page, "far"));
+        mid_field.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-s", cx);
+        assert!(is_focused(window, "near"), "prefers in-view after focus");
+        key(window, "alt-s", cx);
+        assert!(is_focused(window, "first"), "wraps to first in tab order");
+    });
+    press(cx, scroll_win, "alt-s");
+    on(cx, scroll_win, |window, _| {
+        assert!(is_focused(window, "far"), "cycles to out-of-view far");
+        assert!(is_in_view(window, Region::Page, "far"));
+    });
+    assert_eq!(taken(&scroll_log), [""; 0]);
+}
+
+#[gpui_kit::test]
+fn swallowed_keys_do_not_block_shortcuts_missed_releases_or_prior_key_ups(cx: &mut TestAppContext) {
+    // 1. After Alt+N is swallowed within 0.7 s of activation (without KeyUp),
+    // an ordinary shortcut (Ctrl+N) is still delivered instead of swallowed.
+    {
+        let open = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        bind(cx, "ctrl-n", None);
+        hear_everywhere(cx, &log);
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "alt-n within 0.7 s is swallowed");
+        });
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("ctrl-n", false, cx);
+            window.key_up("ctrl-n", cx);
+        });
+        assert_eq!(
+            taken(&log),
+            ["window"],
+            "ctrl-n shortcut must not be swallowed after alt-n"
+        );
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+
+    // 2. A key swallowed because it was already held in this window before a
+    // modal dialog opened must stop being swallowed once quiet > 0.7 s even if
+    // its release was missed.
+    {
+        let open = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                let trigger = open.clone();
+                vec![
+                    Button::new("trigger")
+                        .label("Ask")
+                        .on_click(move |_, window, cx| trigger.open(window, cx))
+                        .into_any_element(),
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            window.key_down("n", false, cx);
+            window.click("trigger", cx);
+            settle(window, cx);
+            assert!(open.is_open());
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "held key from before open swallowed");
+        });
+        // Release missed: quiet > 0.7 s ends the swallow.
+        wait(cx, 750);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            settle(window, cx);
+            window.key_up("alt-n", cx);
+        });
+        assert_eq!(
+            taken(&log),
+            ["no"],
+            "same-window swallowed key must recover after > 0.7 s quiet"
+        );
+    }
+
+    // 3. Releasing a key that became `over` (another key went down before the
+    // release) within 0.7 s of activation still unblocks a fresh press of it.
+    {
+        let open = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0]);
+            window.key_down("tab", false, cx);
+            window.key_up("alt-n", cx);
+            window.key_up("tab", cx);
+        });
+        wait(cx, 50);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            settle(window, cx);
+            window.key_up("alt-n", cx);
+        });
+        assert_eq!(
+            taken(&log),
+            ["no"],
+            "prior key-up within 0.7 s must unblock a fresh press"
+        );
+    }
+
+    // 4. Within 0.7 s of activation, Alt underlines, page access keys,
+    // non-modal dialogs, non-letter keys (Enter/Escape) and typing in a text
+    // field inside a modal dialog still answer immediately.
+    {
+        let modal = DialogHandle::new(false);
+        let non_modal = DialogHandle::new(false);
+        let input_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let nm_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let modal = modal.clone();
+            let non_modal = non_modal.clone();
+            let input_slot = input_slot.clone();
+            let nm_focus = nm_focus.clone();
+            move |log, window, cx| {
+                let input = window.use_keyed_state("fast-input", cx, InputState::new);
+                *input_slot.borrow_mut() = Some(input.clone());
+                vec![
+                    button(log, "page", "Page", 'p').into_any_element(),
+                    Dialog::new("nm", &non_modal)
+                        .non_modal()
+                        .title("Non-modal")
+                        .child(div().track_focus(&nm_focus).size(px(10.)))
+                        .action(button(log, "nm-ok", "Okay", 'o'))
+                        .into_any_element(),
+                    Dialog::new("m", &modal)
+                        .title("Modal")
+                        .child(Input::new(&input).id("modal-field"))
+                        .default_action(button(log, "ok", "OK", 'k'))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = input_slot.borrow().clone().unwrap();
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 50);
+        on(cx, window, |window, cx| {
+            // Alt underlines and page access key work at once.
+            hold_alt(window, true, cx);
+            assert!(underlines(window) > 0, "Alt underlines show at once");
+            hold_alt(window, false, cx);
+            key(window, "alt-p", cx);
+            assert_eq!(taken(&log), ["page"], "page key answers within 0.7 s");
+
+            // Non-modal dialog answers at once.
+            non_modal.open(window, cx);
+            settle(window, cx);
+            nm_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "alt-o", cx);
+            assert_eq!(taken(&log), ["nm-ok"], "non-modal answers within 0.7 s");
+            non_modal.close(window, cx);
+            settle(window, cx);
+
+            // Modal dialog: typing in field, Enter default action and Escape
+            // all work within 0.7 s.
+            modal.open(window, cx);
+            settle(window, cx);
+            input.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(input.read(cx).value(), "n", "typing in modal field works");
+            key(window, "enter", cx);
+            assert_eq!(taken(&log), ["ok"], "Enter works within 0.7 s");
+            key(window, "escape", cx);
+            assert!(!modal.is_open(), "Escape works within 0.7 s");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn equal_tab_index_cycles_past_focused_field_and_label_targets(cx: &mut TestAppContext) {
+    let mid_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let after_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let mid_slot = mid_slot.clone();
+        let after_slot = after_slot.clone();
+        move |log, window, cx| {
+            let mid = window.use_keyed_state("eq-mid-field", cx, InputState::new);
+            let after = window.use_keyed_state("eq-after-label", cx, InputState::new);
+            *mid_slot.borrow_mut() = Some(mid.clone());
+            *after_slot.borrow_mut() = Some(after.clone());
+            vec![
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "eq-first", "Alpha", 'a'))
+                    .child(button(log, "eq-mid-btn", "Jump", 'j'))
+                    .child(
+                        Field::new("eq-field", "Middle")
+                            .access_key('m')
+                            .child(Input::new(&mid).w(px(80.))),
+                    )
+                    .child(
+                        Label::new("Amber")
+                            .access_key('a')
+                            .for_control(&after.read(cx).focus_handle(cx)),
+                    )
+                    .child(Input::new(&after).w(px(80.)))
+                    .child(button(log, "eq-last", "Again", 'a'))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let mid = mid_slot.borrow().clone().unwrap();
+    let after = after_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        // Focus on a plain button before the label target (all tab_index 0):
+        // Alt+A must go forward to the label's control, not back to eq-first.
+        window.click("eq-mid-btn", cx);
+        settle(window, cx);
+        let _ = taken(&log);
+        key(window, "alt-a", cx);
+        assert!(
+            after.read(cx).focus_handle(cx).is_focused(window),
+            "from plain button: expected label's control next"
+        );
+
+        // Focus inside a Field (box target) before the label target:
+        // Alt+A must go forward to the label's control, then eq-last, then eq-first.
+        mid.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-a", cx);
+        assert!(
+            after.read(cx).focus_handle(cx).is_focused(window),
+            "from focused Field: expected label's control next"
+        );
+        key(window, "alt-a", cx);
+        assert!(is_focused(window, "eq-last"), "expected eq-last next");
+        key(window, "alt-a", cx);
+        assert!(is_focused(window, "eq-first"), "expected wrap to eq-first");
+        assert_eq!(taken(&log), [""; 0]);
     });
 }

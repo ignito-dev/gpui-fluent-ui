@@ -85,6 +85,12 @@ control's focus handle. The key and a click on the label then focus the control:
 Label::new("Name").access_key('n').for_control(&self.name.focus_handle(cx))
 ```
 
+For a control whose visible content you build from child elements yourself —
+such as a `Button` with a title over a description in place of `Button::label` —
+give `access_key` to the control as usual and `Text::access_key` to the title
+text so the letter is underlined whenever the surface it is drawn in shows its
+access keys. `Text::access_key` only draws the underline and is not a target.
+
 Any letter a key types without AltGr can be an access key: `'н'`, `'ö'`, `'ı'`.
 On a keyboard layout with letters of another script, a key first stands for the
 letter it types, everywhere in the window, and only if no control has that for
@@ -104,9 +110,15 @@ is open. A menu that the keyboard opened underlines them, and its submenus do
 too. One that the pointer opened does not. On macOS only the menus of a
 `MenuBar` underline them.
 
-The key acts as a click does and takes focus with it. A `Field` focuses its
-control. Where several controls have the same letter, each press moves focus
-to the next and activates none.
+The key acts as a click does and takes focus with it (unless a `Button` sets
+`focus_on_access_key(false)` or `focus_on_press(false)`). A `Field` focuses its
+control. Where several controls on the same surface have the same letter, each
+press moves focus to the next in `tab_index` then drawing order (using the
+control a label stands for, and including controls that are not Tab stops),
+beginning after the control that has focus and wrapping round, and activates
+none. When focus is on none of them and one is in view, it prefers the next one
+in view in that order. `tab_group` order is not consulted because GPUI exposes
+no read-only Tab-stop tree.
 
 A text field of one line that the key of a `Field` or a label focuses has its
 whole text selected, as in a dialog of Windows, so typing replaces it. This goes
@@ -115,10 +127,19 @@ field, whose text can then be copied, and for a field that has the keyboard
 already. A `Textarea` and an `Editor` keep their caret, and Tab, a click and
 `Window::focus` select nothing.
 
-The key acts once, however long it is held, and presses nothing in a dialog it
-opened until it is released and pressed again. While nothing in the window has
-focus the library cannot hear the release. A second press within about a second
-of the first may then not count.
+The key acts once, however long it is held, and presses nothing in a modal
+`Dialog` or `Drawer`, an `AccessKeySurface` with reach `Modal`, or a trapping
+`Popover` (or `AccessKeySurface` with reach `Trapping`) if it was already held
+before the surface opened, or if its first event arrives within 0.7 s of the
+window opening or becoming active without this window having heard it released.
+Such a key is swallowed — and not passed to bindings behind the surface — until
+it is released or stays quiet for longer than 0.7 s. Who opens or switches to
+the window and presses within 0.7 s must press again, and UI tests on a
+simulated clock must advance past 0.7 s after opening or activating a window.
+In a window that has been active longer, a fresh press answers at once, however
+new the surface is. While nothing in the window has focus the library cannot
+hear the release; a second press within about a second of the first may then not
+count.
 
 The key also works for a control that is scrolled out of view in a `Page`, a
 `Dialog`, a `Drawer` or a region with
@@ -237,6 +258,18 @@ Of two surfaces on the page, the one that opened later counts as over the other.
 `deferred` surface: put one that belongs over them in their content. A `MenuBar`
 in a surface answers its letters from the page too, as one in a non-modal
 `Dialog` does; `window_keys(false)` turns that off.
+
+A `Dialog` or an `AccessKeySurface` can opt into `access_keys_without_alt(true)`
+(off by default) so a plain letter presses a control with that access key
+without Alt, as in a Windows message box. Use it only on dialogs without a text
+field. Only the topmost active surface answers — a surface without the switch
+above it never lets plain letters fall through — and a key counts only when the
+character typed is the letter itself (ignoring case), so Shift works and AltGr
+(such as `€` on E) does not. It yields to Fluent text fields, editors, IME
+composition, held keys and focused lists, trees, pickers or menus with
+type-ahead (a custom application `EntityInputHandler` needs an `"Input"` key
+context or its own `on_key_down` handler). Underlines follow the usual rules
+and macOS does nothing.
 
 ## Actions
 

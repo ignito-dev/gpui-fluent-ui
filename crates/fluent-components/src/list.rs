@@ -2061,6 +2061,7 @@ impl RenderOnce for List {
             .on_action(window.listener_for(&self.state, ListState::on_extended_space))
             .when(type_ahead, |this| {
                 this.on_key_down(window.listener_for(&self.state, ListState::on_key_down))
+                    .child(crate::access_key::type_ahead_guard(&focus_handle))
             })
             .when_some(collection.clone(), |this, collection| {
                 let on_tab = |forward: bool| {

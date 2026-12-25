@@ -84,7 +84,9 @@ impl FluentSurface {
         #[cfg(any(feature = "dropdown", feature = "messagebar", feature = "politestatus"))]
         crate::live_status::register_live_status_root(window, cx);
         let activation = cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
+            if window.is_window_active() {
+                this.access_keys.activated(cx);
+            } else {
                 this.tab_focus.clear(window, cx);
                 this.access_keys.clear(window, cx);
                 #[cfg(feature = "dialog")]

@@ -84,6 +84,7 @@ impl Render for Project {
 | Initial focus | `initial_focus(&FocusHandle)` | Focus the control that tracks this handle when the dialog opens. If it is absent or outside the dialog, the usual first tab stop wins |
 | Default action | `default_action(Button)` | Places `Button` in the trailing action row and runs its `on_click` handler (with a keyboard `ClickEvent` carrying the button's painted bounds) on plain Enter unless the focused control uses Enter itself; an `Input` whose own Enter handling should win sets `default_action_on_enter(false)`. See below for the full rule |
 | Start actions | `start_action(impl IntoElement)` | A button at the start of the action row, apart from the others, for an action that is not an answer to the dialog, such as "More options". The start group comes first in the tab order. Fluent's `DialogActions position="start"` |
+| Letters without Alt | `access_keys_without_alt(bool)` | Off by default. When on, a plain letter (when the character typed is the letter itself, ignoring case, so Shift works and AltGr does not) presses the control with that access key without Alt, as in a Windows message box. Intended for dialogs without a text field; yields to Fluent text fields, editors, IME composition, held keys and focused lists, trees, pickers or menus with type-ahead. Does nothing on macOS |
 | Open change | `on_open_change(impl Fn(&bool, &mut Window, &mut App) + 'static)` | Called when the dialog opens and when it closes, with whether it is now open, whatever the cause. Dropping / unmounting the dialog detaches the listener |
 
 The handle holds the state, so `on_open_change` reports a change that has
@@ -389,7 +390,9 @@ finally the actions. Put the safest action first.
 | Enter, Space | Activate the control that has focus. Plain, unmodified Enter runs the `default_action` button's `on_click` handler (when the button is neither disabled nor loading) from the yielding controls listed under [Default action on Enter](#default-action-on-enter) |
 
 The [access keys](README.md#when-the-letters-show) in it are underlined from the
-start when the keyboard opened it, and otherwise once Alt is pressed.
+start when the keyboard opened it, and otherwise once Alt is pressed. A dialog
+with `access_keys_without_alt(true)` keeps the same underline rule; pass it
+only on dialogs without a text field, such as a confirmation prompt.
 
 Under `LayoutDirection::Rtl`, the title sits on the right with the close
 button on the left (including on a titleless closable non-modal dialog), the

@@ -80,7 +80,8 @@ impl Render for Document {
 | Name | `accessibility_label(impl Into<SharedString>)` | Replaces the label as the name. Required for an icon-only button |
 | Description | `accessibility_description(impl Into<SharedString>)` | More about the button than its name says, read after the name |
 | Focus | `track_focus(&FocusHandle)`, `tab_index(isize)` (0 by default), `tab_stop(bool)` (on by default) | A button that is not a tab stop can still be focused by the pointer or through its handle |
-| Focus on press | `focus_on_press(bool)` | Whether a pointer press moves focus to the button. `true` by default. With `false` the button still shows its pressed look and runs its click, but focus stays where it was, as WinUI's `AllowFocusOnInteraction` set to `false` does. Tab and keyboard activation still focus it |
+| Focus on press | `focus_on_press(bool)` | Whether a pointer press (and, unless `focus_on_access_key` says otherwise, its access key) moves focus to the button. `true` by default. With `false` the button still shows its pressed look and runs its click, but focus stays where it was, as WinUI's `AllowFocusOnInteraction` set to `false` does. Tab and Enter/Space still focus it |
+| Focus on access key | `focus_on_access_key(bool)` | Whether the button's `access_key` moves focus to it. Follows `focus_on_press` when unset. With `false`, the access key presses the button and leaves focus where it was while a click still focuses it (for example, a Find Next button beside a search field). Where several controls share the letter, the key still focuses each in turn |
 
 Call `selected` only on a button that is a toggle, and then with both
 values, `selected(self.bold)`: a button it was called on announces "not
@@ -123,9 +124,11 @@ says expanded or collapsed.
 
 A button is a tab stop unless `tab_stop(false)`. Enter and Space activate
 it. A click moves focus to it, unless the button was given
-`focus_on_press(false)`: then the click still runs it, and still shows it
-pressed, but leaves focus where it was, so a command that acts on a field
-does not take focus from it. Tab and keyboard activation still focus it. The
+`focus_on_press(false)`: then the click and the access key still run it (and a
+click still shows it pressed), but leave focus where it was, so a command that
+acts on a field does not take focus from it. Give `focus_on_access_key(false)`
+when only the access key should leave focus where it is while a click still
+focuses the button. Tab and Enter/Space still focus it. The
 focus indicator, a ring inside the button's edge, is drawn for keyboard
 focus and not for a click.
 
