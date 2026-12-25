@@ -90,6 +90,7 @@ fn mount_page(
     });
     cx.update(|cx| cx.set_reduce_motion(true));
     activate(cx, window);
+    wait(cx, 750);
     on(cx, window, |window, cx| {
         document.focus(window, cx);
         settle(window, cx);
@@ -4435,6 +4436,7 @@ fn a_dialog_in_one_window_leaves_the_bindings_of_another(cx: &mut TestAppContext
     assert_eq!(taken(&second_log), ["window"]);
     assert_eq!(taken(&first_log), [""; 0]);
     activate(cx, first);
+    wait(cx, 750);
     on(cx, first, |window, cx| key(window, "alt-s", cx));
     assert_eq!(taken(&first_log), ["save"]);
     assert_eq!(taken(&second_log), [""; 0]);
@@ -6580,4 +6582,463 @@ fn the_key_of_a_field_leaves_a_text_that_is_composed(cx: &mut TestAppContext) {
         assert_eq!(editor.read(cx).selected_range(), before);
         assert_eq!(editor.read(cx).value(), "にほん");
     });
+}
+
+// --- keys held before a surface opens ----------------------------------------
+
+#[gpui_kit::test]
+fn a_held_key_from_another_window_does_not_answer_a_new_modal_surface(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Kind {
+        ModalDialog,
+        ModalDrawer,
+        ModalSurface,
+        TrappingPopover,
+    }
+    let kinds = [
+        Kind::ModalDialog,
+        Kind::ModalDrawer,
+        Kind::ModalSurface,
+        Kind::TrappingPopover,
+    ];
+
+    // 1. Key held in another program arrives within 700 ms of window
+    // activation, with `is_held: false` (X11) and `is_held: true` (Windows),
+    // both with something focused and (for modal surfaces) with nothing
+    // focused. Swallowed without leaking to a binding on the page behind.
+    for is_held in [false, true] {
+        for kind in kinds {
+            let focus_modes: &[bool] = match kind {
+                Kind::TrappingPopover => &[true],
+                _ => &[true, false],
+            };
+            for &has_focus in focus_modes {
+                let case = format!("{kind:?} is_held={is_held} focus={has_focus}");
+                let open = DialogHandle::new(false);
+                let shown = Rc::new(Cell::new(false));
+                let surface_focus = cx.update(|cx| cx.focus_handle());
+                let (window, log) = mount_app(cx, {
+                    let open = open.clone();
+                    let shown = shown.clone();
+                    let surface_focus = surface_focus.clone();
+                    move |log, _, _| {
+                        let no = button(log, "no", "Don't save", 'n');
+                        let surface = match kind {
+                            Kind::ModalDialog => Dialog::new("confirm", &open)
+                                .title("Save changes?")
+                                .action(no)
+                                .into_any_element(),
+                            Kind::ModalDrawer => Drawer::new("confirm")
+                                .with_modal_type(DrawerModalType::Modal)
+                                .open(shown.get())
+                                .title("Save changes?")
+                                .action(no)
+                                .into_any_element(),
+                            Kind::ModalSurface => {
+                                if shown.get() {
+                                    deferred(
+                                        AccessKeySurface::new(
+                                            &surface_focus,
+                                            div().track_focus(&surface_focus).absolute().child(no),
+                                        )
+                                        .with_reach(AccessKeyReach::Modal),
+                                    )
+                                    .into_any_element()
+                                } else {
+                                    div().into_any_element()
+                                }
+                            }
+                            Kind::TrappingPopover => Popover::new("confirm")
+                                .open(shown.get())
+                                .trap_focus(true)
+                                .trigger(Button::new("trigger").label("Trigger"))
+                                .child(div().track_focus(&surface_focus).child(no))
+                                .into_any_element(),
+                        };
+                        vec![surface]
+                    }
+                });
+                bind(cx, "alt-n", None);
+                hear_everywhere(cx, &log);
+                on(cx, window, |window, cx| {
+                    match kind {
+                        Kind::ModalDialog => open.open(window, cx),
+                        Kind::ModalDrawer | Kind::ModalSurface | Kind::TrappingPopover => {
+                            shown.set(true);
+                            window.refresh();
+                        }
+                    }
+                    settle(window, cx);
+                    if matches!(kind, Kind::ModalSurface | Kind::TrappingPopover) {
+                        surface_focus.focus(window, cx);
+                        settle(window, cx);
+                    }
+                    if !has_focus {
+                        window.blur(cx);
+                        settle(window, cx);
+                    }
+                });
+                // Simulate switching from another program into this window.
+                gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+                activate(cx, window);
+                if !has_focus {
+                    on(cx, window, |window, cx| {
+                        window.blur(cx);
+                        settle(window, cx);
+                        window.blur(cx);
+                        assert!(window.focused(cx).is_none(), "{case}: really unfocused");
+                    });
+                }
+                // Releasing another key (such as Tab from Alt+Tab) must not
+                // unblock N.
+                wait(cx, 20);
+                on(cx, window, |window, cx| window.key_up("tab", cx));
+                // First repeat arrives within 700 ms, then keeps repeating past
+                // 700 ms at 40 ms intervals (and Alt released while N stays down).
+                wait(cx, 640);
+                for _ in 0..10 {
+                    on(cx, window, |window, cx| {
+                        if !has_focus {
+                            window.blur(cx);
+                        }
+                        window.key_down("alt-n", is_held, cx);
+                    });
+                    wait(cx, 40);
+                }
+                on(cx, window, |window, cx| {
+                    if !has_focus {
+                        window.blur(cx);
+                    }
+                    window.key_down("n", is_held, cx);
+                });
+                assert_eq!(taken(&log), [""; 0], "{case}: swallowed");
+
+                if has_focus {
+                    // Release heard: fresh press answers at once.
+                    on(cx, window, |window, cx| {
+                        window.key_up("alt-n", cx);
+                        window.key_down("alt-n", false, cx);
+                        settle(window, cx);
+                        window.key_up("alt-n", cx);
+                    });
+                    assert_eq!(taken(&log), ["no"], "{case}: after release");
+                } else {
+                    // Release missed (nothing focused): quiet > 700 ms ends the
+                    // swallow so the next real press answers.
+                    wait(cx, 750);
+                    on(cx, window, |window, cx| {
+                        window.blur(cx);
+                        window.key_down("alt-n", false, cx);
+                        settle(window, cx);
+                    });
+                    assert_eq!(taken(&log), ["no"], "{case}: after quiet");
+                }
+                cx.update(|cx| cx.clear_key_bindings());
+            }
+        }
+    }
+
+    // 2. Pressing within 700 ms, releasing, and pressing again still within
+    // 700 ms answers on the second press.
+    {
+        let open = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "first press within 0.7 s swallowed");
+            window.key_up("alt-n", cx);
+        });
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), ["no"], "second press after release answers");
+            window.key_up("alt-n", cx);
+        });
+    }
+
+    // 3. Missed release with focus: after a swallowed key stays quiet > 700 ms
+    // without a KeyUp, the next real press answers (and if the dialog closed,
+    // reaches the page's binding).
+    {
+        let open = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Button::new("page").label("Page").into_any_element(),
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        bind(cx, "alt-n", Some("App"));
+        on(cx, window, |window, cx| {
+            window.click("page", cx);
+            open.open(window, cx);
+            settle(window, cx);
+        });
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0]);
+        });
+        // No key_up (release missed), quiet > 700 ms -> next real press works.
+        wait(cx, 750);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), ["no"], "missed release ends after quiet");
+            window.key_up("alt-n", cx);
+        });
+        // Same if the dialog closed while the key was swallowed: after quiet
+        // > 700 ms, the page binding behind works again.
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0]);
+            open.close(window, cx);
+            settle(window, cx);
+        });
+        wait(cx, 750);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), ["window"], "page binding works after quiet");
+            window.key_up("alt-n", cx);
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+
+    // 4. Key held while closing another window of the same application:
+    // repeats arriving in the newly active window with `is_held: false` are
+    // swallowed without leaking to page bindings.
+    {
+        let confirm = DialogHandle::new(false);
+        let (second, second_log) = mount_app(cx, {
+            let confirm = confirm.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &confirm)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let (first, first_log) = mount_page(cx, {
+            let confirm = confirm.clone();
+            move |log, _, _| {
+                let log = log.clone();
+                let confirm = confirm.clone();
+                vec![
+                    Button::new("close")
+                        .label("Next")
+                        .access_key('n')
+                        .on_click(move |_, window, cx| {
+                            log.borrow_mut().push("close".into());
+                            window.remove_window();
+                            let confirm = confirm.clone();
+                            cx.defer(move |cx| {
+                                let _ = second.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    confirm.open(window, cx);
+                                });
+                            });
+                        })
+                        .into_any_element(),
+                ]
+            }
+        });
+        bind(cx, "alt-n", Some("App"));
+        on(cx, first, |window, cx| {
+            window.key_down("alt-n", false, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(taken(&first_log), ["close"]);
+        wait(cx, 200);
+        on(cx, second, |window, cx| {
+            settle(window, cx);
+            assert!(confirm.is_open());
+            window.key_down("alt-n", false, cx);
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&second_log), [""; 0]);
+            window.key_up("alt-n", cx);
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&second_log), ["no"]);
+            window.key_up("alt-n", cx);
+        });
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+}
+
+#[gpui_kit::test]
+fn a_modal_surface_opened_by_key_timer_or_click_ignores_a_held_key(cx: &mut TestAppContext) {
+    // 1. In a window already active > 700 ms, a first real press right after
+    // a new modal dialog opens answers at once.
+    {
+        let dialog = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &dialog)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            dialog.open(window, cx);
+            settle(window, cx);
+            window.dispatch_keystroke(Keystroke::parse("alt-n").unwrap(), cx);
+            settle(window, cx);
+            assert_eq!(taken(&log), ["no"], "first press in long-active window");
+        });
+    }
+
+    for is_held in [false, true] {
+        // 2. Opened by this key: repeats are swallowed without leaking to
+        // page bindings; release + quick real second press answers.
+        {
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_app(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    let open = dialog.clone();
+                    let went = log.clone();
+                    vec![
+                        Button::new("open")
+                            .label("Next")
+                            .access_key('n')
+                            .on_click(move |_, window, cx| {
+                                went.borrow_mut().push("open".into());
+                                open.open(window, cx);
+                            })
+                            .into_any_element(),
+                        Dialog::new("confirm", &dialog)
+                            .title("Save changes?")
+                            .action(button(log, "no", "Don't save", 'n'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            bind(cx, "alt-n", Some("App"));
+            on(cx, window, |window, cx| {
+                window.key_down("alt-n", false, cx);
+                settle(window, cx);
+                assert!(dialog.is_open());
+                assert_eq!(taken(&log), ["open"]);
+                window.key_down("alt-n", is_held, cx);
+                window.key_down("alt-n", is_held, cx);
+                assert_eq!(taken(&log), [""; 0], "opened by key, is_held={is_held}");
+                window.key_up("alt-n", cx);
+                window.key_down("alt-n", false, cx);
+                assert_eq!(taken(&log), ["no"], "second real press");
+                window.key_up("alt-n", cx);
+            });
+            cx.update(|cx| cx.clear_key_bindings());
+        }
+
+        // 3. Opened by a timer while a key is held.
+        {
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_app(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    vec![
+                        Dialog::new("confirm", &dialog)
+                            .title("Save changes?")
+                            .action(button(log, "no", "Don't save", 'n'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            bind(cx, "alt-n", Some("App"));
+            on(cx, window, |window, cx| {
+                window.key_down("alt-n", false, cx);
+                let _ = taken(&log);
+            });
+            let timer_dialog = dialog.clone();
+            cx.spawn({
+                let executor = cx.executor();
+                async move |mut cx| {
+                    executor.timer(Duration::from_millis(100)).await;
+                    let _ = cx.update_window(window, |_, window, cx| {
+                        timer_dialog.open(window, cx);
+                    });
+                }
+            })
+            .detach();
+            wait(cx, 150);
+            cx.run_until_parked();
+            on(cx, window, |window, cx| {
+                settle(window, cx);
+                assert!(dialog.is_open());
+                window.key_down("alt-n", is_held, cx);
+                window.key_down("alt-n", is_held, cx);
+                assert_eq!(taken(&log), [""; 0], "held across timer, is_held={is_held}");
+                window.key_up("alt-n", cx);
+                window.key_down("alt-n", false, cx);
+                assert_eq!(taken(&log), ["no"]);
+                window.key_up("alt-n", cx);
+            });
+            cx.update(|cx| cx.clear_key_bindings());
+        }
+
+        // 4. Opened by a click while a key is held.
+        {
+            let dialog = DialogHandle::new(false);
+            let (window, log) = mount_app(cx, {
+                let dialog = dialog.clone();
+                move |log, _, _| {
+                    let open = dialog.clone();
+                    vec![
+                        Button::new("trigger")
+                            .label("Ask")
+                            .on_click(move |_, window, cx| open.open(window, cx))
+                            .into_any_element(),
+                        Dialog::new("confirm", &dialog)
+                            .title("Save changes?")
+                            .action(button(log, "no", "Don't save", 'n'))
+                            .into_any_element(),
+                    ]
+                }
+            });
+            bind(cx, "alt-n", Some("App"));
+            on(cx, window, |window, cx| {
+                window.key_down("n", false, cx);
+                window.click("trigger", cx);
+                settle(window, cx);
+                assert!(dialog.is_open());
+                window.key_down("alt-n", is_held, cx);
+                window.key_down("alt-n", is_held, cx);
+                assert_eq!(taken(&log), [""; 0], "held across click, is_held={is_held}");
+                window.key_up("alt-n", cx);
+                window.key_down("alt-n", false, cx);
+                assert_eq!(taken(&log), ["no"]);
+                window.key_up("alt-n", cx);
+            });
+            cx.update(|cx| cx.clear_key_bindings());
+        }
+    }
 }

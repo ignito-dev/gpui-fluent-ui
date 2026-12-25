@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Behaviour change:** a modal `Dialog` or `Drawer`, an `AccessKeySurface`
+  with reach `Modal`, or a trapping `Popover` (or `AccessKeySurface` with
+  reach `Trapping`) now swallows a key that was already held before it opened
+  or whose first event arrives within 0.7 s of the window opening or becoming
+  active, without passing it to bindings behind the surface, until the key is
+  released or stays quiet for longer than 0.7 s. Who switches to the window
+  and presses within 0.7 s must press again; in a window active longer, a
+  fresh press answers at once.
+
 ## 0.3.2-alpha (2026-12-24)
 
 - `AccessKeySurface` says that a floating window you draw yourself is a surface

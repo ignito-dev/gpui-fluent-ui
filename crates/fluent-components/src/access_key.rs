@@ -336,12 +336,16 @@ pub enum AccessKeyReach {
     /// `MenuBar`. For a tool window that is used along with the page.
     Anywhere,
     /// While the keyboard is in the surface, only its letters answer. While it is
-    /// elsewhere, they do nothing. This is how a `Popover` that traps focus
-    /// behaves.
+    /// elsewhere, they do nothing. A key already held before the surface opened,
+    /// or arriving within 0.7 s of the window opening or becoming active, is
+    /// swallowed until released or quiet for longer than 0.7 s. This is how a
+    /// `Popover` that traps focus behaves.
     Trapping,
     /// Only the surface's letters answer, wherever the keyboard is, and Alt
-    /// underlines none behind it. This is how a modal `Dialog` or `Drawer`
-    /// behaves.
+    /// underlines none behind it. A key already held before the surface opened,
+    /// or arriving within 0.7 s of the window opening or becoming active, is
+    /// swallowed until released or quiet for longer than 0.7 s. This is how a
+    /// modal `Dialog` or `Drawer` behaves.
     Modal,
 }
 
@@ -527,9 +531,20 @@ struct Pressed {
     heard: bool,
     /// The key pressed before it, if that is still held.
     over: Option<String>,
-    /// Whether it was answered before the application's bindings. The window
-    /// hears nothing more of it until it is released.
+    /// Whether it was answered or swallowed before the application's bindings.
+    /// The window hears nothing more of it until it is released.
     early: bool,
+    /// Whether this key was swallowed as held from elsewhere (arrived within
+    /// [`AFTER_ACTIVE`] of window open or activation). Ends once quiet for
+    /// longer than [`AFTER_ACTIVE`], even if its release was missed.
+    swallowed: bool,
+}
+
+/// Outcome of checking surfaces over the page before bindings.
+enum Early {
+    None,
+    Answered,
+    Swallowed,
 }
 
 /// A text field or a text area that is drawn and can be typed in.
@@ -564,6 +579,13 @@ const HELD: Duration = Duration::from_millis(1100);
 /// Presses of one key that are closer than this are a held key's: a finger is
 /// not so fast. Platforms repeat a key every 25 to 40 ms unless told otherwise.
 const RAPID: Duration = Duration::from_millis(75);
+
+/// How long after a window opened or became active a first key event that this
+/// window did not hear go down counts as held from elsewhere in a modal or
+/// trapping surface, and how long such a swallowed key must stay quiet to end
+/// when its release was missed. Covers the longest system repeat delay (660 ms
+/// on X11) plus margin.
+const AFTER_ACTIVE: Duration = Duration::from_millis(700);
 
 /// The access keys of one window. Everything drawn is held by the painted
 /// frame, a cached view's included, so a control answers while it is drawn.
@@ -603,6 +625,11 @@ pub(crate) struct AccessKeys {
     /// Whether [`finish`](Self::finish) ran in this keystroke's interceptor,
     /// leaving targets and surfaces behind what it did.
     stale: Cell<bool>,
+    /// When the window opened or last became active.
+    active_since: Cell<Option<Instant>>,
+    /// Keys whose release this window heard within [`AFTER_ACTIVE`] of
+    /// [`active_since`](Self::active_since), so a fresh second press answers.
+    released_since_active: RefCell<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -1038,6 +1065,7 @@ impl AccessKeyListeners {
         let id = window.window_handle();
         let keys = Rc::new(AccessKeys {
             reach,
+            active_since: Cell::new(Some(cx.background_executor().now())),
             ..AccessKeys::default()
         });
         let windows = &mut cx.default_global::<Windows>().keys;
@@ -1099,6 +1127,16 @@ impl AccessKeyListeners {
         &self.keys
     }
 
+    /// Notes that the window became active, starting the short window during
+    /// which an unseen key arriving in a modal or trapping surface counts as
+    /// held from elsewhere.
+    pub(crate) fn activated(&self, cx: &App) {
+        self.keys
+            .active_since
+            .set(Some(cx.background_executor().now()));
+        self.keys.released_since_active.borrow_mut().clear();
+    }
+
     /// Drops a key that waits, and takes the underlines away, when focus or
     /// activation is lost.
     pub(crate) fn clear(&self, window: &mut Window, cx: &mut App) {
@@ -1109,6 +1147,7 @@ impl AccessKeyListeners {
         // held. In another window the release is not heard.
         if !window.is_window_active() {
             self.keys.pressed.take();
+            self.keys.released_since_active.borrow_mut().clear();
             self.keys.alt.set(false);
             self.keys.lone_alt.set(false);
         }
@@ -1199,7 +1238,7 @@ impl AccessKeys {
             }
         });
         let keys = self.clone();
-        window.on_key_event(move |event: &KeyUpEvent, phase, _, _| {
+        window.on_key_event(move |event: &KeyUpEvent, phase, _, cx| {
             if phase == DispatchPhase::Capture {
                 // Any key but the one held before it: with Shift let go of or
                 // the layout changed, the platform has another name for a key.
@@ -1211,6 +1250,12 @@ impl AccessKeys {
                 if !prior {
                     pressed.take();
                     keys.answered.take();
+                    if keys.is_recently_active(cx.background_executor().now()) {
+                        let mut released = keys.released_since_active.borrow_mut();
+                        if !released.iter().any(|k| k == key) {
+                            released.push(key.clone());
+                        }
+                    }
                 }
             }
         });
@@ -1284,27 +1329,53 @@ impl AccessKeys {
         let keys = self.clone();
         window.defer(cx, move |window, cx| {
             if let Some(pressed) = keys.pressed.borrow_mut().as_mut() {
-                pressed.heard |= window
+                pressed.heard = window
                     .focused(cx)
                     .is_some_and(|focus| focus.is_rendered(window));
             }
         });
     }
 
+    fn is_recently_active(&self, now: Instant) -> bool {
+        self.active_since
+            .get()
+            .is_some_and(|since| now - since < AFTER_ACTIVE)
+    }
+
+    /// Whether a first event of `key` arriving at `now` may be a repeat of a
+    /// key held in another window or program before this window became active.
+    fn is_from_elsewhere(&self, key: &str, now: Instant) -> bool {
+        self.is_recently_active(now)
+            && !self
+                .released_since_active
+                .borrow()
+                .iter()
+                .any(|released| released == key)
+    }
+
     /// Notes that `keystroke` was pressed or repeats. Returns whether it is a key
-    /// answered early that is still held.
-    fn press(&self, keystroke: &Keystroke, cx: &App) -> bool {
+    /// answered or swallowed early that is still held.
+    fn press(&self, keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
         if keystroke.is_modifier_key() {
             return false;
         }
         let now = cx.background_executor().now();
+        let has_focus = window
+            .focused(cx)
+            .is_some_and(|focus| focus.is_rendered(window));
         let mut pressed = self.pressed.borrow_mut();
-        let last = pressed
-            .take_if(|last| last.key == keystroke.key && (last.heard || now - last.at < HELD));
+        let last = pressed.take_if(|last| {
+            last.key == keystroke.key
+                && if last.swallowed {
+                    now - last.seen < AFTER_ACTIVE
+                } else {
+                    last.heard || now - last.at < HELD
+                }
+        });
         let over = pressed.take().map(|last| last.key);
         let last = pressed.insert(match last {
             Some(last) => Pressed {
-                at: if last.heard || now - last.seen < RAPID {
+                at: if last.heard || last.swallowed || now - last.seen < RAPID {
                     now
                 } else {
                     last.at
@@ -1318,9 +1389,10 @@ impl AccessKeys {
                 at: now,
                 seen: now,
                 repeated: false,
-                heard: false,
+                heard: has_focus,
                 over: over.filter(|over| *over != keystroke.key),
                 early: false,
+                swallowed: false,
             },
         });
         last.early
@@ -1328,36 +1400,50 @@ impl AccessKeys {
 
     /// Answers a key for a surface over the page before the application's
     /// bindings of it hear it. Returns whether it did, or whether the key is
-    /// still held from when it did. A held key that closed a dialog must not
-    /// go on to the page, and the platform may not say that it is held.
+    /// still held from when it did or from before a modal or trapping surface
+    /// opened (also from another window or program within [`AFTER_ACTIVE`] of
+    /// window activation). A held or swallowed key must not go on to the page.
     ///
     /// This runs before the window's own dispatch, for which the frame it began
     /// with has to stay as it is: nothing may be drawn here.
     fn answer_early(&self, event: &KeystrokeEvent, window: &mut Window, cx: &mut App) -> bool {
         let keystroke = &event.keystroke;
-        if self.press(keystroke, cx) {
+        if self.press(keystroke, window, cx) {
             return true;
         }
-        let repeated = self.pressed.borrow().as_ref().is_some_and(|p| p.repeated);
-        if repeated || self.stale.get() || self.composing.get() || window.has_pending_keystrokes() {
+        if self.stale.get() || self.composing.get() || window.has_pending_keystrokes() {
             return false;
         }
+        let repeated = self.pressed.borrow().as_ref().is_some_and(|p| p.repeated);
         let Some(letters) = asked(keystroke, event.input_preference, cx) else {
             return false;
         };
-        let answered = self.search_surfaces(event, letters, window, cx);
-        if answered {
-            if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
-                pressed.early = true;
+        let now = cx.background_executor().now();
+        let held_from_elsewhere = !repeated && self.is_from_elsewhere(&keystroke.key, now);
+        match self.search_surfaces(event, letters, repeated, held_from_elsewhere, window, cx) {
+            Early::Answered => {
+                if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
+                    pressed.early = true;
+                }
+                self.answered.replace(Some(keystroke.key.clone()));
+                true
             }
-            self.answered.replace(Some(keystroke.key.clone()));
+            Early::Swallowed => {
+                if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
+                    pressed.early = true;
+                    pressed.swallowed = held_from_elsewhere;
+                }
+                true
+            }
+            Early::None => false,
         }
-        answered
     }
 
     /// Finds what the letters are for in the surfaces over the page that come
-    /// before it, and does it unless what has focus in the surface has a binding
-    /// of its own for the keystroke. Returns whether it did.
+    /// before it, and acts on it unless what has focus in the surface has a
+    /// binding of its own for the keystroke, or the key is held (from earlier in
+    /// this window or from elsewhere within [`AFTER_ACTIVE`] of activation) in a
+    /// modal or trapping surface, in which case it is swallowed.
     ///
     /// A surface that leaves the page in reach answers for what is in view in
     /// it, while it has focus. All else is left for [`search`](Self::search).
@@ -1365,9 +1451,11 @@ impl AccessKeys {
         &self,
         event: &KeystrokeEvent,
         letters: Letters,
+        repeated: bool,
+        held_from_elsewhere: bool,
         window: &mut Window,
         cx: &mut App,
-    ) -> bool {
+    ) -> Early {
         let bars = live(&self.bars);
         if live(&self.surfaces).is_empty()
             || is_focus_in_popup(window, cx)
@@ -1375,7 +1463,7 @@ impl AccessKeys {
                 .iter()
                 .any(|bar| bar.menu_with_focus(window, cx).is_some())
         {
-            return false;
+            return Early::None;
         }
         for letter in letters.each() {
             let (layers, trapped) = self.layers(letter, window, cx);
@@ -1389,7 +1477,7 @@ impl AccessKeys {
             let found = match found {
                 None if is_closed => {
                     if !trapped && bars.iter().any(|bar| bar.has(letter, window, cx)) {
-                        return false;
+                        return Early::None;
                     }
                     layers.iter().find_map(|layer| {
                         let matching = self.matching(layer, window, cx);
@@ -1401,10 +1489,17 @@ impl AccessKeys {
             };
             if let Some((surface, matching)) = found {
                 if is_bound_inside(event, &surface.root, window, cx) {
-                    return false;
+                    return Early::None;
+                }
+                if repeated || (held_from_elsewhere && surface.reach.is_closed()) {
+                    return if surface.reach.is_closed() {
+                        Early::Swallowed
+                    } else {
+                        Early::None
+                    };
                 }
                 self.go_to(&event.keystroke.key, letter, &matching, window, cx);
-                return true;
+                return Early::Answered;
             }
             let has_it = !is_closed
                 && layers.iter().any(|layer| {
@@ -1414,10 +1509,10 @@ impl AccessKeys {
                         .any(|target| target.in_view || !target.way(window, cx).is_empty())
                 });
             if has_it || self.is_claimed(letter, window, cx) {
-                return false;
+                return Early::None;
             }
         }
-        false
+        Early::None
     }
 
     /// Answers Alt and the key the platform names `key` once, however long it
