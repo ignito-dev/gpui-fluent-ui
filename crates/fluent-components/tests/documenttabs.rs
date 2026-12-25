@@ -6601,3 +6601,88 @@ fn a_strip_without_on_reorder_cannot_be_dragged_onto_an_external_target(cx: &mut
         "a strip without on_reorder must not start a tab drag"
     );
 }
+
+#[gpui_kit::test]
+fn closing_a_tab_during_a_drag_does_not_reorder_stale_indices(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+
+    let tabs: Rc<RefCell<Vec<(&'static str, &'static str)>>> = Rc::new(RefCell::new(vec![
+        ("doc-a", "First"),
+        ("doc-b", "Second"),
+        ("doc-c", "Third"),
+    ]));
+    let reordered: Rc<RefCell<Vec<(String, usize, usize)>>> = Rc::default();
+    let tabs_render = tabs.clone();
+    let reordered_cb = reordered.clone();
+
+    let window = mount(cx, size(px(600.), px(240.)), move |window, cx| {
+        let state = window
+            .use_keyed_state("mid-drag-s", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let reordered_cb = reordered_cb.clone();
+        let mut strip = DocumentTabs::new("mid-drag", &state)
+            .selected_value("doc-a")
+            .on_reorder(move |mv: &TabMove, _, _| {
+                reordered_cb
+                    .borrow_mut()
+                    .push((mv.id().to_string(), mv.from(), mv.to()));
+            });
+        for (id, title) in tabs_render.borrow().iter() {
+            strip = strip.tab(DocumentTab::new(*id, *title));
+        }
+        vec![div().w_full().child(strip).into_any_element()]
+    });
+    settle(cx, window);
+
+    // 1. Start dragging doc-b (index 1), close doc-b mid-drag, then drop on doc-a.
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("doc-b")).center();
+        let mid = point(from.x - px(24.), from.y);
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        window.pointer_move(mid, Some(MouseButton::Left), cx);
+        window.render_frame(cx);
+        assert!(cx.has_active_drag(), "drag must be active before closing");
+    });
+    tabs.borrow_mut().retain(|(id, _)| *id != "doc-b");
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let to = bounds_of(window, part::tab("doc-a")).center();
+        window.pointer_move(to, Some(MouseButton::Left), cx);
+        window.pointer_up(to, MouseButton::Left, cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        reordered.borrow().is_empty(),
+        "dropping a closed tab back on the strip must not emit on_reorder: {:?}",
+        reordered.borrow()
+    );
+
+    // 2. Start dragging doc-b (index 1), close doc-a (index 0) mid-drag so doc-b
+    // shifts to index 0, then drop on doc-c (now index 1): from must be 0, not stale 1.
+    *tabs.borrow_mut() = vec![("doc-a", "First"), ("doc-b", "Second"), ("doc-c", "Third")];
+    settle(cx, window);
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("doc-b")).center();
+        let mid = point(from.x + px(24.), from.y);
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        window.pointer_move(mid, Some(MouseButton::Left), cx);
+        window.render_frame(cx);
+        assert!(cx.has_active_drag());
+    });
+    tabs.borrow_mut().retain(|(id, _)| *id != "doc-a");
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let to = bounds_of(window, part::tab("doc-c")).center();
+        window.pointer_move(to, Some(MouseButton::Left), cx);
+        window.pointer_up(to, MouseButton::Left, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(
+        *reordered.borrow(),
+        vec![("doc-b".to_owned(), 0, 1)],
+        "on_reorder must use the dragged tab's current index after an earlier tab closes"
+    );
+}

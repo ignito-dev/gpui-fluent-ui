@@ -1036,12 +1036,13 @@ impl Focusable for DocumentTabsState {
 ///
 /// Attach `on_drop::<TabDrag>` or `drag_over::<TabDrag>` to an element outside
 /// the strip to accept tabs dragged from it. A strip only starts a drag when
-/// [`DocumentTabs::on_reorder`] is set.
+/// [`DocumentTabs::on_reorder`] is set. If a tab is closed while it is being
+/// dragged, the strip ignores a drop back onto itself, and an external drop
+/// target should check that [`tab_id`](Self::tab_id) is still open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabDrag {
     strip_id: ElementId,
     tab_id: SharedString,
-    from: usize,
     pinned: bool,
 }
 
@@ -2394,6 +2395,7 @@ impl RenderOnce for DocumentTabs {
                 // Drag insertion line (2px brand stroke at the drop edge).
                 let insertion = reorderable.then(|| {
                     let strip_id = strip_id.clone();
+                    let drag_ids = ids.clone();
                     let brand = colors.compound_brand_stroke;
                     let thick = theme.stroke.thick;
                     div()
@@ -2404,10 +2406,13 @@ impl RenderOnce for DocumentTabs {
                         .drag_over::<TabDrag>(move |style, drag, _, cx| {
                             if drag.strip_id == strip_id
                                 && drag.pinned == is_pinned
-                                && drag.from != ix
+                                && let Some(from) =
+                                    drag_ids.iter().position(|id| *id == drag.tab_id)
+                                && (from < pinned_count) == is_pinned
+                                && from != ix
                             {
                                 let rtl = LayoutDirection::global(cx).is_rtl();
-                                let right_edge = (drag.from < ix) ^ rtl;
+                                let right_edge = (from < ix) ^ rtl;
                                 if right_edge {
                                     style.border_r(thick).border_color(brand)
                                 } else {
@@ -2796,10 +2801,10 @@ impl RenderOnce for DocumentTabs {
                     let drag_payload = TabDrag {
                         strip_id: strip_id.clone(),
                         tab_id: tab_id.clone(),
-                        from: ix,
                         pinned: is_pinned,
                     };
                     let drop_strip_id = strip_id.clone();
+                    let drop_ids = ids.clone();
                     let on_reorder = on_reorder.clone();
                     tab_div = tab_div
                         .on_drag(drag_payload, move |_, _, _, cx| {
@@ -2818,13 +2823,16 @@ impl RenderOnce for DocumentTabs {
                         .on_drop(move |drag: &TabDrag, window, cx| {
                             if drag.strip_id == drop_strip_id
                                 && drag.pinned == is_pinned
-                                && drag.from != ix
+                                && let Some(from) =
+                                    drop_ids.iter().position(|id| *id == drag.tab_id)
+                                && (from < pinned_count) == is_pinned
+                                && from != ix
                                 && let Some(handler) = &on_reorder
                             {
                                 handler(
                                     &TabMove {
                                         id: drag.tab_id.clone(),
-                                        from: drag.from,
+                                        from,
                                         to: ix,
                                     },
                                     window,

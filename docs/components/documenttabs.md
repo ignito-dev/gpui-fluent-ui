@@ -498,7 +498,9 @@ their own strip, and a strip without `on_reorder` cannot be dragged.
 While a tab is dragged, the drag carries a public `TabDrag` payload with
 `strip_id()` and `tab_id()`. Any element outside the strip can accept drops
 with `on_drop::<TabDrag>` (and highlight with `drag_over::<TabDrag>`) without
-reordering the strip:
+reordering the strip. If a tab closes while it is being dragged, the strip
+ignores a drop back onto itself, and an external target should check that
+`tab_id()` is still open:
 
 ```rust
 use gpui_fluent_ui::{component::TabDrag, *};
