@@ -12,11 +12,11 @@ use gpui_kit::base::{
     FocusTrapElement as _, LayoutDirection, Selectable, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, BoxShadow, DefiniteLength, Div, Element, ElementId,
-    FontFeatures, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement,
-    LayoutId, Length, Overflow, ParentElement, Pixels, Point, RenderOnce, Rgba, Role, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowId, canvas, div,
-    prelude::FluentBuilder as _, px, relative,
+    AbsoluteLength, Anchor, AnyElement, App, Bounds, BoxShadow, DefiniteLength, Div, Element,
+    ElementId, FontFeatures, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _,
+    IntoElement, LayoutId, Length, Overflow, ParentElement, Pixels, Point, RenderOnce, Rgba, Role,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowId,
+    canvas, div, prelude::FluentBuilder as _, px, relative,
 };
 use smallvec::SmallVec;
 
@@ -445,95 +445,159 @@ fn paint_shadow(
 // Popover
 // ---------------------------------------------------------------------------
 
+/// Intrinsic minimum width floor of a trigger when its own `StyleRefinement`
+/// does not set an explicit `min_w`.
+#[derive(Clone, Copy, Default)]
+pub(crate) enum IntrinsicMin {
+    #[default]
+    Zero,
+    #[cfg(feature = "button")]
+    Button(crate::button::ButtonMinInfo),
+    #[cfg(feature = "splitbutton")]
+    SplitButton(Option<FluentSize>),
+}
+
+impl IntrinsicMin {
+    fn resolve(self, cx: &App) -> Pixels {
+        let _ = cx;
+        match self {
+            Self::Zero => px(0.),
+            #[cfg(feature = "button")]
+            Self::Button(info) => crate::Button::resolve_min_width(info, cx),
+            #[cfg(feature = "splitbutton")]
+            Self::SplitButton(size) => crate::splitbutton::intrinsic_min_width(size, cx),
+        }
+    }
+}
+
+fn abs_margin(edge: Option<Length>) -> Option<AbsoluteLength> {
+    match edge {
+        None => Some(AbsoluteLength::Pixels(px(0.))),
+        Some(Length::Definite(DefiniteLength::Absolute(len))) => Some(len),
+        Some(Length::Auto | Length::Definite(DefiniteLength::Fraction(_))) => None,
+    }
+}
+
 /// Width constraints copied from a trigger's own style onto the wrapper box(es)
 /// a menu, popover or tooltip puts around it, so the wrapper lets a trigger
 /// that allows shrinking or sets a maximum width shrink as it would on its own,
 /// while a trigger with none keeps its content's width.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct TriggerLimits {
-    /// Minimum width for the wrapper box(es), when the trigger may shrink
-    /// below its content width.
-    pub(crate) min_width: Option<Length>,
-    /// Maximum width for the outer wrapper box, when the trigger sets one.
-    pub(crate) max_width: Option<Length>,
+    /// Explicit pixel/rem `min_w` from the trigger's own style.
+    explicit_min: Option<AbsoluteLength>,
+    /// Intrinsic minimum width when `explicit_min` is `None`.
+    intrinsic_min: IntrinsicMin,
+    /// Horizontal margins of the trigger, added to the wrapper's `min_w` so the
+    /// wrapper never shrinks narrower than trigger + its own margins.
+    margin_x: Option<(AbsoluteLength, AbsoluteLength)>,
+    /// Whether the trigger may shrink below its content width.
+    shrinks: bool,
+    /// Whether the trigger caps its width (wrappers cap at `100%` so the
+    /// trigger's own `max_w` and horizontal margins are never squeezed).
+    cap_max_width: bool,
 }
 
 impl TriggerLimits {
     pub(crate) fn from_style(style: &StyleRefinement) -> Self {
-        let max_width = match style.max_size.width {
-            Some(width @ Length::Definite(DefiniteLength::Absolute(_))) => Some(width),
-            Some(width @ Length::Definite(DefiniteLength::Fraction(f))) if f >= 1. => Some(width),
-            _ => None,
+        Self::from_style_with_min(style, IntrinsicMin::Zero)
+    }
+
+    pub(crate) fn from_style_with_min(
+        style: &StyleRefinement,
+        intrinsic_min: IntrinsicMin,
+    ) -> Self {
+        let cap_max_width = match style.max_size.width {
+            Some(Length::Definite(DefiniteLength::Absolute(_))) => true,
+            Some(Length::Definite(DefiniteLength::Fraction(f))) if f >= 1. => true,
+            _ => false,
         };
-        let min_width = if style.flex_shrink == Some(0.) {
-            None
+        let (shrinks, explicit_min) = if style.flex_shrink == Some(0.) {
+            (false, None)
         } else {
             match style.min_size.width {
-                Some(width @ Length::Definite(DefiniteLength::Absolute(_))) => Some(width),
-                Some(Length::Definite(DefiniteLength::Fraction(_))) => None,
+                Some(Length::Definite(DefiniteLength::Absolute(len))) => (true, Some(len)),
+                Some(Length::Definite(DefiniteLength::Fraction(_))) => (false, None),
                 Some(Length::Auto) | None => {
                     let shrinks_by_overflow = style.overflow.x.is_some_and(|overflow| {
                         matches!(overflow, Overflow::Hidden | Overflow::Scroll)
                     });
-                    (shrinks_by_overflow || max_width.is_some()).then(|| px(0.).into())
+                    (shrinks_by_overflow || cap_max_width, None)
                 }
             }
         };
+        let margin_x = abs_margin(style.margin.left).zip(abs_margin(style.margin.right));
         Self {
-            min_width,
-            max_width,
+            explicit_min,
+            intrinsic_min,
+            margin_x,
+            shrinks,
+            cap_max_width,
         }
     }
 
     pub(crate) fn constrains(self) -> bool {
-        self.min_width.is_some() || self.max_width.is_some()
+        self.shrinks || self.cap_max_width
     }
 
-    /// Applies these limits to the outer wrapper around a trigger.
-    pub(crate) fn apply_outer<S: Styled>(self, mut element: S) -> S {
-        if let Some(width) = self.min_width {
-            element = element.min_w(width);
+    fn resolved_min_width(self, window: &Window, cx: &App) -> Option<Pixels> {
+        if !self.shrinks {
+            return None;
         }
-        if let Some(width) = self.max_width {
-            element = element.max_w(width);
-        }
-        element
+        let (ml, mr) = self.margin_x?;
+        let rem = window.rem_size();
+        let base = match self.explicit_min {
+            Some(len) => len.to_pixels(rem),
+            None => self.intrinsic_min.resolve(cx),
+        };
+        Some(base + ml.to_pixels(rem) + mr.to_pixels(rem))
     }
 
-    /// Applies these limits to an inner box inside the outer wrapper: turns it
-    /// into a flex row when constrained (so the trigger inside shrinks with
-    /// it), keeps the same minimum width, and caps at 100% of the outer
-    /// wrapper so a percentage maximum is never compounded.
-    pub(crate) fn apply_inner<S: Styled>(self, mut element: S) -> S {
-        if self.constrains() {
-            element = element.flex().items_start();
-        }
-        if let Some(width) = self.min_width {
+    /// Applies these limits to a wrapper box around a trigger: keeps the
+    /// trigger's minimum width (including its own horizontal margins) and caps
+    /// at `100%` of its parent so the trigger's own `max_w` and margins are
+    /// never squeezed. Leaves the wrapper's display mode untouched so a block
+    /// inner wrapper avoids flexbox's intrinsic max-size + margin clamping.
+    pub(crate) fn apply<S: Styled>(self, mut element: S, window: &Window, cx: &App) -> S {
+        if let Some(width) = self.resolved_min_width(window, cx) {
             element = element.min_w(width);
         }
-        if self.max_width.is_some() {
+        if self.cap_max_width {
             element = element.max_w_full();
         }
         element
     }
 }
 
-/// Reads the trigger's own style constraints for any [`Selectable`] control
-/// whose style is known (`Button`, `InteractionTag`, `gpui_kit::base::Button`).
-pub(crate) fn selectable_trigger_limits<T: 'static>(trigger: &mut T) -> TriggerLimits {
+/// Reads the trigger's own style constraints (and intrinsic minimum width) for
+/// known library triggers (`Button`, `SplitButton`, `InteractionTag`,
+/// `gpui_kit::base::Button`).
+pub(crate) fn known_trigger_limits<T: 'static>(trigger: &mut T) -> Option<TriggerLimits> {
     let any: &mut dyn std::any::Any = trigger;
     #[cfg(feature = "button")]
     if let Some(button) = any.downcast_mut::<crate::Button>() {
-        return TriggerLimits::from_style(button.style());
+        let min = IntrinsicMin::Button(button.trigger_min_info());
+        return Some(TriggerLimits::from_style_with_min(button.style(), min));
+    }
+    #[cfg(feature = "splitbutton")]
+    if let Some(split) = any.downcast_mut::<crate::SplitButton>() {
+        let min = IntrinsicMin::SplitButton(split.configured_size());
+        return Some(TriggerLimits::from_style_with_min(split.style(), min));
     }
     #[cfg(feature = "tag")]
     if let Some(tag) = any.downcast_mut::<crate::InteractionTag>() {
-        return TriggerLimits::from_style(tag.style());
+        return Some(TriggerLimits::from_style(tag.style()));
     }
     if let Some(button) = any.downcast_mut::<gpui_kit::base::Button>() {
-        return TriggerLimits::from_style(button.style());
+        return Some(TriggerLimits::from_style(button.style()));
     }
-    TriggerLimits::default()
+    None
+}
+
+/// Reads the trigger's own style constraints for any [`Selectable`] control
+/// whose style is known (`Button`, `InteractionTag`, `gpui_kit::base::Button`).
+pub(crate) fn selectable_trigger_limits<T: 'static>(trigger: &mut T) -> TriggerLimits {
+    known_trigger_limits(trigger).unwrap_or_default()
 }
 
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
@@ -691,8 +755,8 @@ impl Popover {
     /// Sets the element that opens the popover, usually a `Button`.
     ///
     /// Base marks it as expanded while the popover is open, through
-    /// [`Selectable::open`]. A trigger with a `min_w`, a `max_w` (such as
-    /// `max_w_full()`) or `overflow_hidden()` shrinks in a row or column as
+    /// [`Selectable::open`]. A trigger with a pixel/rem `min_w` or `max_w`,
+    /// `max_w_full()`, or `overflow_hidden()` shrinks in a row or column as
     /// it does without a popover.
     pub fn trigger<T>(mut self, mut trigger: T) -> Self
     where
@@ -989,7 +1053,7 @@ impl RenderOnce for Popover {
             Some(trigger) => popover.trigger_with(trigger),
             None => popover,
         };
-        let popover = self.trigger_limits.apply_inner(popover);
+        let popover = self.trigger_limits.apply(popover, window, cx);
         // Base's Popover anchors its surface to its own box, which a block
         // parent would stretch to its width, and the trigger with it. In a
         // row of its own the popover is as wide as its trigger and no wider,
@@ -997,7 +1061,7 @@ impl RenderOnce for Popover {
         // The row carries the popover's id, so that a dialog drawn in the
         // surface is known to be inside this popover.
         self.trigger_limits
-            .apply_outer(div().id(host_id).flex().items_start())
+            .apply(div().id(host_id).flex().items_start(), window, cx)
             .child(popover)
             .child(marker)
     }

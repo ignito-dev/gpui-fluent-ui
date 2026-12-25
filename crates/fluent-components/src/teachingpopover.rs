@@ -297,7 +297,7 @@ impl TeachingPopover {
 
     /// Sets the element that opens the popover, usually a [`crate::Button`].
     ///
-    /// A trigger with a `min_w`, a `max_w` (such as `max_w_full()`) or
+    /// A trigger with a pixel/rem `min_w` or `max_w`, `max_w_full()`, or
     /// `overflow_hidden()` shrinks in a row or column as it does without a
     /// teaching popover.
     pub fn trigger<T>(mut self, mut trigger: T) -> Self
@@ -772,13 +772,13 @@ impl RenderOnce for TeachingPopover {
             Some(trigger) => popover.trigger_with(trigger),
             None => popover,
         };
-        let popover = self.trigger_limits.apply_inner(popover);
+        let popover = self.trigger_limits.apply(popover, window, cx);
         // As for `Popover`: in a row of its own the popover is as wide as its
         // trigger, so the surface is centred on the trigger.
         // The row carries the popover's id, so that a dialog drawn in the
         // surface is known to be inside this popover.
         self.trigger_limits
-            .apply_outer(div().id(host_id).flex().items_start())
+            .apply(div().id(host_id).flex().items_start(), window, cx)
             .child(popover)
             .child(marker)
     }

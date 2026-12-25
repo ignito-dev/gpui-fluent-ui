@@ -11286,3 +11286,190 @@ fn a_menu_trigger_with_enough_room_keeps_its_exact_bounds_in_every_layout(cx: &m
     assert!(!plain[6].intersects(&plain[7]));
     assert!(!plain[7].intersects(&plain[8]));
 }
+
+#[gpui_kit::test]
+fn a_narrow_row_below_button_min_width_keeps_siblings_disjoint_and_surfaces_aligned(
+    cx: &mut TestAppContext,
+) {
+    use fluent_components::MenuAlign;
+    use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, TestSupportExt as _};
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for (control, row_w) in [(FluentSize::Small, px(90.)), (FluentSize::Medium, px(120.))] {
+            cx.update(|cx| direction.set_global(cx));
+            let window = mount(cx, size(px(500.), px(240.)), move |_, cx| {
+                vec![
+                    div()
+                        .pl(px(160.))
+                        .child(
+                            div()
+                                .id("row")
+                                .test_support()
+                                .w(row_w)
+                                .flex_row_dir(cx)
+                                .child(
+                                    Menu::new("tight-menu")
+                                        .with_align(MenuAlign::End)
+                                        .trigger(
+                                            Button::new("tight-btn")
+                                                .with_size(control)
+                                                .menu_button()
+                                                .max_w_full()
+                                                .label(EMAIL),
+                                        )
+                                        .item(MenuItem::new("a", "Action")),
+                                )
+                                .child(
+                                    div()
+                                        .id("side")
+                                        .test_support()
+                                        .flex_none()
+                                        .w(px(40.))
+                                        .h(px(32.)),
+                                ),
+                        )
+                        .into_any_element(),
+                ]
+            });
+            on(cx, window, |window, cx| {
+                window.render_frame(cx);
+                let btn = bounds_of(window, "tight-btn");
+                let side = bounds_of(window, "side");
+                assert!(
+                    !btn.intersects(&side),
+                    "{direction:?} {control:?}: button {btn:?} must not overlap sibling {side:?}"
+                );
+                window.click("tight-btn", cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                let surface = bounds_of(window, part::SURFACE);
+                if direction.is_rtl() {
+                    assert!(
+                        (surface.left() - btn.left()).abs() <= px(1.),
+                        "RTL {control:?}: MenuAlign::End surface {surface:?} must align with button {btn:?}"
+                    );
+                } else {
+                    assert!(
+                        (surface.right() - btn.right()).abs() <= px(1.),
+                        "LTR {control:?}: MenuAlign::End surface {surface:?} must align with button {btn:?}"
+                    );
+                }
+            });
+        }
+    }
+    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}
+
+#[gpui_kit::test]
+fn a_menu_trigger_with_horizontal_margin_matches_bare_button_with_max_w_and_min_w(
+    cx: &mut TestAppContext,
+) {
+    use fluent_components::button::part as button_part;
+    use gpui_kit::base::TestSupportExt as _;
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    let measure = |cx: &mut TestAppContext, wrapped: bool| {
+        let window = mount(cx, size(px(500.), px(240.)), move |_, _| {
+            let capped = Button::new("capped")
+                .max_w(px(120.))
+                .mx(px(10.))
+                .label("Medium label");
+            let min_btn = Button::new("min-btn")
+                .min_w(px(80.))
+                .mx(px(10.))
+                .label(EMAIL);
+            let (first, second) = if wrapped {
+                (
+                    Menu::new("m-cap")
+                        .trigger(capped)
+                        .item(MenuItem::new("a", "A"))
+                        .into_any_element(),
+                    Menu::new("m-min")
+                        .trigger(min_btn)
+                        .item(MenuItem::new("a", "A"))
+                        .into_any_element(),
+                )
+            } else {
+                (capped.into_any_element(), min_btn.into_any_element())
+            };
+            vec![
+                div().w(px(400.)).flex().child(first).into_any_element(),
+                div()
+                    .w(px(120.))
+                    .flex()
+                    .child(second)
+                    .child(
+                        div()
+                            .id("side")
+                            .test_support()
+                            .flex_none()
+                            .w(px(40.))
+                            .h(px(32.)),
+                    )
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            (
+                bounds_of(window, "capped"),
+                bounds_of(window, "min-btn"),
+                bounds_of(window, "side"),
+                window
+                    .within("capped")
+                    .find(button_part::LABEL)
+                    .bounds()
+                    .size,
+            )
+        })
+    };
+    let (bare_cap, bare_min, bare_side, bare_label) = measure(cx, false);
+    let (wrap_cap, wrap_min, wrap_side, wrap_label) = measure(cx, true);
+    assert_eq!(wrap_cap.size, bare_cap.size, "max_w + mx must match bare");
+    assert_eq!(wrap_label, bare_label, "label must not be squeezed by mx");
+    assert_eq!(wrap_min.size, bare_min.size, "min_w + mx must match bare");
+    assert_eq!(
+        wrap_side.left(),
+        bare_side.left(),
+        "sibling must not overlap"
+    );
+    assert!(!wrap_min.intersects(&wrap_side));
+}
+
+#[gpui_kit::test]
+fn an_interaction_tag_menu_trigger_with_max_w_full_shrinks_in_a_narrow_row(
+    cx: &mut TestAppContext,
+) {
+    use fluent_components::InteractionTag;
+    use gpui_kit::base::TestSupportExt as _;
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    let window = mount(cx, size(px(320.), px(200.)), |_, _| {
+        vec![
+            div()
+                .id("row")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .child(
+                    Menu::new("tag-menu")
+                        .trigger(InteractionTag::new("tag-trigger", EMAIL).max_w_full())
+                        .item(MenuItem::new("a", "Action")),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let row = bounds_of(window, "row");
+        let tag = bounds_of(window, "tag-trigger");
+        assert!(
+            tag.size.width <= row.size.width + px(0.5),
+            "InteractionTag menu trigger {tag:?} must fit in 200px row {row:?}"
+        );
+    });
+}

@@ -1429,6 +1429,10 @@ impl MenuTrigger for InteractionTag {
         self.is_menu_trigger = true;
         self.on_click(toggle).into_any_element()
     }
+
+    fn style_for_menu(&mut self) -> Option<&StyleRefinement> {
+        Some(self.style())
+    }
 }
 
 impl RenderOnce for InteractionTag {

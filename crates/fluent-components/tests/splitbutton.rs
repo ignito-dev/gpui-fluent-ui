@@ -625,3 +625,76 @@ fn a_long_label_in_a_split_button_shrinks_in_a_narrow_row_and_inside_a_menu(
         assert!(side.right() <= row_sib.right() + px(0.5));
     });
 }
+
+#[gpui_kit::test]
+fn a_split_button_keeps_disjoint_below_min_width_and_fills_explicit_min_w(cx: &mut TestAppContext) {
+    use gpui_kit::base::TestSupportExt as _;
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    let window = mount(cx, size(px(400.), px(260.)), |_, _| {
+        vec![
+            div()
+                .w(px(120.))
+                .flex()
+                .child(SplitButton::new("sb-tight").max_w_full().label(EMAIL))
+                .child(
+                    div()
+                        .id("side-bare")
+                        .test_support()
+                        .flex_none()
+                        .w(px(40.))
+                        .h(px(32.)),
+                )
+                .into_any_element(),
+            div()
+                .w(px(120.))
+                .flex()
+                .child(
+                    Menu::new("sb-tight-m")
+                        .trigger(SplitButton::new("sb-tight-menu").max_w_full().label(EMAIL))
+                        .item(MenuItem::new("a", "Action")),
+                )
+                .child(
+                    div()
+                        .id("side-menu")
+                        .test_support()
+                        .flex_none()
+                        .w(px(40.))
+                        .h(px(32.)),
+                )
+                .into_any_element(),
+            div()
+                .w(px(360.))
+                .flex()
+                .child(SplitButton::new("sb-min").min_w(px(160.)).label("OK"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let bare_menu = window.within("sb-tight").find(part::MENU_BUTTON).bounds();
+        let side_bare = bounds_of(window, "side-bare");
+        assert!(
+            !bare_menu.intersects(&side_bare),
+            "bare SplitButton menu half {bare_menu:?} must not overlap sibling {side_bare:?}"
+        );
+        let in_menu_half = window
+            .within("sb-tight-menu")
+            .find(part::MENU_BUTTON)
+            .bounds();
+        let side_menu = bounds_of(window, "side-menu");
+        assert!(
+            !in_menu_half.intersects(&side_menu),
+            "Menu SplitButton menu half {in_menu_half:?} must not overlap sibling {side_menu:?}"
+        );
+        let sb_min = bounds_of(window, "sb-min");
+        let primary = window.within("sb-min").find(part::PRIMARY_ACTION).bounds();
+        let menu = window.within("sb-min").find(part::MENU_BUTTON).bounds();
+        assert_eq!(sb_min.size.width, px(160.));
+        assert!(
+            (primary.size.width + menu.size.width - sb_min.size.width).abs() <= px(0.5),
+            "primary {primary:?} + menu {menu:?} must fill SplitButton {sb_min:?} with no gap"
+        );
+    });
+}

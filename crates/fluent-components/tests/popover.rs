@@ -1394,3 +1394,68 @@ fn a_long_label_in_a_popovers_button_shrinks_in_a_narrow_row(cx: &mut TestAppCon
     }
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
 }
+
+#[gpui_kit::test]
+fn a_narrow_row_keeps_popover_trigger_disjoint_from_siblings_and_preserves_margins(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    let measure = |cx: &mut TestAppContext, wrapped: bool| {
+        let window = mount(cx, size(px(400.), px(240.)), move |_, _| {
+            let tight = Button::new("tight").max_w_full().label(EMAIL);
+            let margined = Button::new("margined")
+                .max_w(px(120.))
+                .mx(px(10.))
+                .label("Medium label");
+            let (first, second) = if wrapped {
+                (
+                    Popover::new("p-tight")
+                        .trigger(tight)
+                        .child("Body")
+                        .into_any_element(),
+                    Popover::new("p-margin")
+                        .trigger(margined)
+                        .child("Body")
+                        .into_any_element(),
+                )
+            } else {
+                (tight.into_any_element(), margined.into_any_element())
+            };
+            vec![
+                div()
+                    .w(px(120.))
+                    .flex()
+                    .child(first)
+                    .child(
+                        div()
+                            .id("side")
+                            .test_support()
+                            .flex_none()
+                            .w(px(40.))
+                            .h(px(32.)),
+                    )
+                    .into_any_element(),
+                div().w(px(360.)).flex().child(second).into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            (
+                bounds_of(window, "tight"),
+                bounds_of(window, "side"),
+                bounds_of(window, "margined"),
+            )
+        })
+    };
+    let (bare_tight, bare_side, bare_margined) = measure(cx, false);
+    let (wrap_tight, wrap_side, wrap_margined) = measure(cx, true);
+    assert!(
+        !wrap_tight.intersects(&wrap_side),
+        "wrapped popover trigger {wrap_tight:?} must not overlap sibling {wrap_side:?}"
+    );
+    assert_eq!(wrap_tight.size, bare_tight.size);
+    assert_eq!(wrap_side.left(), bare_side.left());
+    assert_eq!(wrap_margined.size, bare_margined.size);
+}

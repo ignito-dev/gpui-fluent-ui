@@ -989,6 +989,47 @@ impl Metrics {
     }
 }
 
+/// Size facts a wrapper reads from a [`Button`] before `cx` is available, so
+/// the wrapper does not shrink narrower than the button's own minimum width.
+#[cfg(any(
+    feature = "menu",
+    feature = "popover",
+    feature = "teachingpopover",
+    feature = "tooltip"
+))]
+#[derive(Clone, Copy)]
+pub(crate) struct ButtonMinInfo {
+    size: Option<FluentSize>,
+    icon_only: bool,
+    min_width: Option<Pixels>,
+}
+
+#[cfg(any(
+    feature = "menu",
+    feature = "popover",
+    feature = "teachingpopover",
+    feature = "tooltip"
+))]
+impl Button {
+    pub(crate) fn trigger_min_info(&self) -> ButtonMinInfo {
+        ButtonMinInfo {
+            size: self.size,
+            icon_only: self.is_icon_only(),
+            min_width: self.min_width,
+        }
+    }
+
+    pub(crate) fn resolve_min_width(info: ButtonMinInfo, cx: &App) -> Pixels {
+        let size = crate::size::resolve_control_size(info.size, cx);
+        let mut min_width =
+            Metrics::new(size, ButtonShape::default(), info.icon_only, cx.fluent()).min_width;
+        if let Some(explicit) = info.min_width.filter(|_| !info.icon_only) {
+            min_width = explicit;
+        }
+        min_width
+    }
+}
+
 /// The weight of a button's label: the one it was given, or its size's.
 /// Fluent sets a label semibold, except at the small tier, where the heavier
 /// weight would crowd a 12px label.
@@ -1894,7 +1935,7 @@ fn paint_wrapped_chevron(bounds: Bounds<Pixels>, phase: f32, window: &mut Window
 /// an inline `<svg>` on its baseline: at large that sets it 1px below the
 /// slot's top (`reference/measurements/menubutton.md`, parts `menuIcon` and
 /// `menuIconSvg`).
-fn menu_icon_metrics(size: FluentSize) -> (Pixels, Pixels) {
+pub(crate) fn menu_icon_metrics(size: FluentSize) -> (Pixels, Pixels) {
     match size {
         FluentSize::Small | FluentSize::Medium => (px(12.), px(0.)),
         FluentSize::Large => (px(16.), px(1.)),

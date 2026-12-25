@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use fluent_theme::FluentTheme;
+use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::{LogicalStyledExt as _, TestSupportExt as _};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Hsla, InteractiveElement as _,
@@ -81,6 +81,17 @@ impl Half {
     pub(crate) fn menu_min_width() -> Pixels {
         MENU_MIN_WIDTH
     }
+}
+
+/// The minimum width of a [`SplitButton`] when the caller did not set `min_w`
+/// on it: its primary half's minimum width plus its menu half's width.
+pub(crate) fn intrinsic_min_width(size: Option<FluentSize>, cx: &App) -> Pixels {
+    let size = crate::size::resolve_control_size(size, cx);
+    let theme = cx.fluent();
+    let primary = crate::button::Metrics::new(size, ButtonShape::default(), false, theme).min_width;
+    let (edge, _) = crate::button::menu_icon_metrics(size);
+    let menu = Half::menu_min_width().max(edge + Half::menu_padding(size) * 2. + theme.stroke.thin);
+    primary + menu
 }
 
 /// The line between the halves, where it is not the primary half's own
@@ -474,6 +485,12 @@ impl Styled for SplitButton {
     }
 }
 
+impl SplitButton {
+    pub(crate) fn configured_size(&self) -> Option<FluentSize> {
+        self.size
+    }
+}
+
 /// The menu opens from the second half, and marks that half expanded.
 impl MenuTrigger for SplitButton {
     fn into_menu_trigger(
@@ -497,6 +514,7 @@ impl RenderOnce for SplitButton {
         let size = crate::size::resolve_control_size(self.size, cx);
         let limits = crate::popover::TriggerLimits::from_style(&self.style);
         let shrinks = limits.constrains();
+        let explicit_min = self.style.min_size.width.is_some();
         // The line between the halves follows the pointer on either half.
         let hover = Hover::of(self.id.clone(), window);
 
@@ -518,9 +536,7 @@ impl RenderOnce for SplitButton {
                 .disabled_focusable(self.disabled_focusable)
         };
         let primary = half(part::PRIMARY_ACTION, Half::Primary)
-            .when(self.style.min_size.width.is_some(), |button| {
-                button.min_w_0()
-            })
+            .when(explicit_min, |button| button.flex_1().min_w_0())
             .split_hovered(hover.is_on())
             .with_icon_position(self.icon_position)
             .when_some(self.label, Button::label)
@@ -572,7 +588,9 @@ impl RenderOnce for SplitButton {
                 .relative()
                 .flex_row_dir(cx)
                 .when(!shrinks, |this| this.flex_none())
-                .when_some(limits.min_width, |this, width| this.min_w(width))
+                .when(shrinks && !explicit_min, |this| {
+                    this.min_w(intrinsic_min_width(self.size, cx))
+                })
                 .child(primary)
                 .child(menu)
                 .refine_style(&self.style),

@@ -100,8 +100,8 @@ impl Render for Tour {
 | Name | `accessibility_label(text)` | Names the surface; by default its title, or the first page's |
 
 `trigger` takes any element that is `Selectable`, usually a `Button`, and
-`TeachingPopover` is `Styled`. A trigger with a `min_w`, a `max_w` (such as
-`max_w_full()`) or `overflow_hidden()` shrinks in a row or column as it does
+`TeachingPopover` is `Styled`. A trigger with a pixel/rem `min_w` or `max_w`,
+`max_w_full()`, or `overflow_hidden()` shrinks in a row or column as it does
 without a teaching popover. The readers `appearance()`, `placement()`,
 `is_dismissible()`, `is_footer_vertical()`, `is_carousel()`,
 `active_page()`, `carousel_layout()`, `has_page_count()` and

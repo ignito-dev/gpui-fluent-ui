@@ -67,7 +67,7 @@ takes accessibility attributes, and `Button`. The readers `appearance()`,
 `placement()`, `has_arrow()` and `relationship()` give back what the
 builders set.
 
-A trigger with a `min_w` of its own, a `max_w` (such as `max_w_full()`), or
+A trigger with a pixel/rem `min_w` or `max_w`, `max_w_full()`, or
 `overflow_hidden()`, shrinks in a row or column as far as it would without
 the tooltip, so a long name can end in an ellipsis. A trigger with none of
 those keeps its content's width, and one that is `flex_none()` keeps its

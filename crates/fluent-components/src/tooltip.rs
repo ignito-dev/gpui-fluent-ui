@@ -33,7 +33,8 @@ use crate::Button;
 use crate::dialog::is_layer_blocked_by_modal;
 use crate::paint::border_on;
 use crate::popover::{
-    ARROW_HEIGHT_SMALL, SurfacePlacement, SurfaceShape, TriggerLimits, elevated, physical_placement,
+    ARROW_HEIGHT_SMALL, SurfacePlacement, SurfaceShape, TriggerLimits, elevated,
+    known_trigger_limits, physical_placement,
 };
 
 #[cfg(not(feature = "dialog"))]
@@ -210,7 +211,7 @@ impl Tooltip {
     /// [relationship](Self::with_relationship) is.
     ///
     /// In a row or column the trigger shrinks as it does without a tooltip: as
-    /// far as its own `min_w`, `max_w` (such as `max_w_full()`) or hidden
+    /// far as its own pixel/rem `min_w` or `max_w`, `max_w_full()`, or hidden
     /// overflow lets it.
     pub fn trigger<T: TooltipTarget + 'static>(self, trigger: T) -> Self {
         self.trigger_with(trigger, IntoElement::into_any_element)
@@ -224,10 +225,12 @@ impl Tooltip {
         mut trigger: T,
         finish: impl FnOnce(T) -> AnyElement + 'static,
     ) -> Self {
-        self.trigger_limits = trigger
-            .style_for_tooltip()
-            .map(TriggerLimits::from_style)
-            .unwrap_or_default();
+        self.trigger_limits = known_trigger_limits(&mut trigger).unwrap_or_else(|| {
+            trigger
+                .style_for_tooltip()
+                .map(TriggerLimits::from_style)
+                .unwrap_or_default()
+        });
         self.trigger = Some(Box::new(move |relationship, text| {
             finish(match relationship {
                 TooltipRelationship::Description => trigger.described_by_tooltip(text),
@@ -1379,7 +1382,7 @@ impl RenderOnce for Tooltip {
         };
 
         self.trigger_limits
-            .apply_outer(
+            .apply(
                 div()
                     .on_children_prepainted({
                         let state = state.clone();
@@ -1409,6 +1412,8 @@ impl RenderOnce for Tooltip {
                     // with `min_w`, `max_w` or hidden overflow shrink as on its own.
                     .flex()
                     .items_start(),
+                window,
+                cx,
             )
             .key_context(KEY_CONTEXT)
             .track_focus(&focus)
