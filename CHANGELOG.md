@@ -7,9 +7,10 @@
   reach `Trapping`) now swallows a key that was already held before it opened
   or whose first event arrives within 0.7 s of the window opening or becoming
   active, without passing it to bindings behind the surface, until the key is
-  released or stays quiet for longer than 0.7 s. Who switches to the window
-  and presses within 0.7 s must press again; in a window active longer, a
-  fresh press answers at once.
+  released or stays quiet for longer than 0.7 s. Who opens or switches to the
+  window and presses within 0.7 s must press again (UI tests on a simulated
+  clock must advance past 0.7 s after opening or activating a window); in a
+  window active longer, a fresh press answers at once.
 - `Dialog::access_keys_without_alt` and
   `AccessKeySurface::access_keys_without_alt` (off by default) let a plain
   letter press a control with that access key without Alt, as in a Windows

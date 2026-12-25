@@ -654,6 +654,9 @@ pub(crate) struct AccessKeys {
     /// Whether [`finish`](Self::finish) ran in this keystroke's interceptor,
     /// leaving targets and surfaces behind what it did.
     stale: Cell<bool>,
+    /// Whether the window is currently active, so repeated activation
+    /// notifications (such as X11 focus flicker) do not restart the window.
+    active: Cell<bool>,
     /// When the window opened or last became active.
     active_since: Cell<Option<Instant>>,
     /// Keys whose release this window heard within [`AFTER_ACTIVE`] of
@@ -1143,6 +1146,7 @@ impl AccessKeyListeners {
         let id = window.window_handle();
         let keys = Rc::new(AccessKeys {
             reach,
+            active: Cell::new(window.is_window_active()),
             active_since: Cell::new(Some(cx.background_executor().now())),
             ..AccessKeys::default()
         });
@@ -1218,10 +1222,7 @@ impl AccessKeyListeners {
     /// which an unseen key arriving in a modal or trapping surface counts as
     /// held from elsewhere.
     pub(crate) fn activated(&self, cx: &App) {
-        self.keys
-            .active_since
-            .set(Some(cx.background_executor().now()));
-        self.keys.released_since_active.borrow_mut().clear();
+        self.keys.note_activated(cx.background_executor().now());
     }
 
     /// Drops a key that waits, and takes the underlines away, when focus or
@@ -1233,6 +1234,7 @@ impl AccessKeyListeners {
         // A dialog that closes can leave nothing focused while its key is still
         // held. In another window the release is not heard.
         if !window.is_window_active() {
+            self.keys.active.set(false);
             self.keys.pressed.take();
             self.keys.released_since_active.borrow_mut().clear();
             self.keys.alt.set(false);
@@ -1330,6 +1332,12 @@ impl AccessKeys {
                 // Any key but the one held before it: with Shift let go of or
                 // the layout changed, the platform has another name for a key.
                 let key = &event.keystroke.key;
+                if keys.is_recently_active(cx.background_executor().now()) {
+                    let mut released = keys.released_since_active.borrow_mut();
+                    if !released.iter().any(|k| k == key) {
+                        released.push(key.clone());
+                    }
+                }
                 let mut pressed = keys.pressed.borrow_mut();
                 let prior = pressed
                     .as_mut()
@@ -1337,12 +1345,6 @@ impl AccessKeys {
                 if !prior {
                     pressed.take();
                     keys.answered.take();
-                    if keys.is_recently_active(cx.background_executor().now()) {
-                        let mut released = keys.released_since_active.borrow_mut();
-                        if !released.iter().any(|k| k == key) {
-                            released.push(key.clone());
-                        }
-                    }
                 }
             }
         });
@@ -1432,6 +1434,14 @@ impl AccessKeys {
         });
     }
 
+    fn note_activated(&self, now: Instant) {
+        if self.active.replace(true) {
+            return;
+        }
+        self.active_since.set(Some(now));
+        self.released_since_active.borrow_mut().clear();
+    }
+
     fn is_recently_active(&self, now: Instant) -> bool {
         self.active_since
             .get()
@@ -1459,9 +1469,13 @@ impl AccessKeys {
         let has_focus = window
             .focused(cx)
             .is_some_and(|focus| focus.is_rendered(window));
+        let is_shortcut = keystroke.modifiers.control
+            || keystroke.modifiers.platform
+            || keystroke.modifiers.function;
         let mut pressed = self.pressed.borrow_mut();
         let last = pressed.take_if(|last| {
-            last.key == keystroke.key
+            !(last.early && is_shortcut)
+                && last.key == keystroke.key
                 && if last.swallowed {
                     now - last.seen < AFTER_ACTIVE
                 } else {
@@ -1525,10 +1539,10 @@ impl AccessKeys {
         } else {
             Early::None
         };
-        self.record_early(&keystroke.key, outcome, held_from_elsewhere)
+        self.record_early(&keystroke.key, outcome)
     }
 
-    fn record_early(&self, key: &str, outcome: Early, held_from_elsewhere: bool) -> bool {
+    fn record_early(&self, key: &str, outcome: Early) -> bool {
         match outcome {
             Early::Answered => {
                 if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
@@ -1540,7 +1554,7 @@ impl AccessKeys {
             Early::Swallowed => {
                 if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
                     pressed.early = true;
-                    pressed.swallowed = held_from_elsewhere;
+                    pressed.swallowed = true;
                 }
                 true
             }
@@ -1739,9 +1753,7 @@ impl AccessKeys {
         let now = cx.background_executor().now();
         let held_from_elsewhere = !held && self.is_from_elsewhere(&event.keystroke.key, now);
         let outcome = self.search_plain(event, letter, held, held_from_elsewhere, window, cx);
-        if self.record_early(&event.keystroke.key, outcome, held_from_elsewhere)
-            || (held && was_answered)
-        {
+        if self.record_early(&event.keystroke.key, outcome) || (held && was_answered) {
             cx.stop_propagation();
         }
     }
@@ -2331,5 +2343,28 @@ mod tests {
         assert_eq!(split("Fit F)", 'F'), ("", "F"));
         assert_eq!(position("()", 'f'), None);
         assert_eq!(position("(", 'f'), None);
+    }
+
+    #[test]
+    fn duplicate_activation_does_not_reset_window() {
+        let keys = AccessKeys::default();
+        let t0 = Instant::now();
+        keys.note_activated(t0);
+        assert!(keys.is_recently_active(t0 + Duration::from_millis(100)));
+        keys.released_since_active.borrow_mut().push("n".into());
+
+        // A second activation notification while already active must neither
+        // clear released keys nor restart the 0.7 s window.
+        keys.note_activated(t0 + Duration::from_millis(200));
+        assert!(!keys.is_from_elsewhere("n", t0 + Duration::from_millis(250)));
+
+        let later = t0 + Duration::from_millis(800);
+        keys.note_activated(later);
+        assert!(!keys.is_recently_active(later));
+
+        // After a real deactivation, activating again starts a fresh window.
+        keys.active.set(false);
+        keys.note_activated(later + Duration::from_millis(100));
+        assert!(keys.is_from_elsewhere("n", later + Duration::from_millis(150)));
     }
 }

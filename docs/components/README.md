@@ -133,11 +133,13 @@ The key acts once, however long it is held, and presses nothing in a modal
 before the surface opened, or if its first event arrives within 0.7 s of the
 window opening or becoming active without this window having heard it released.
 Such a key is swallowed — and not passed to bindings behind the surface — until
-it is released or stays quiet for longer than 0.7 s. Who switches to the window
-and presses within 0.7 s must press again. In a window that has been active
-longer, a fresh press answers at once, however new the surface is. While
-nothing in the window has focus the library cannot hear the release; a second
-press within about a second of the first may then not count.
+it is released or stays quiet for longer than 0.7 s. Who opens or switches to
+the window and presses within 0.7 s must press again, and UI tests on a
+simulated clock must advance past 0.7 s after opening or activating a window.
+In a window that has been active longer, a fresh press answers at once, however
+new the surface is. While nothing in the window has focus the library cannot
+hear the release; a second press within about a second of the first may then not
+count.
 
 The key also works for a control that is scrolled out of view in a `Page`, a
 `Dialog`, a `Drawer` or a region with

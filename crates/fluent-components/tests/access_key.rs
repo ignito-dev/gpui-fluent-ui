@@ -7984,3 +7984,194 @@ fn several_controls_with_one_letter_answer_in_tab_order_after_focus(cx: &mut Tes
     });
     assert_eq!(taken(&scroll_log), [""; 0]);
 }
+
+#[gpui_kit::test]
+fn swallowed_keys_do_not_block_shortcuts_missed_releases_or_prior_key_ups(cx: &mut TestAppContext) {
+    // 1. After Alt+N is swallowed within 0.7 s of activation (without KeyUp),
+    // an ordinary shortcut (Ctrl+N) is still delivered instead of swallowed.
+    {
+        let open = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        bind(cx, "ctrl-n", None);
+        hear_everywhere(cx, &log);
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "alt-n within 0.7 s is swallowed");
+        });
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("ctrl-n", false, cx);
+            window.key_up("ctrl-n", cx);
+        });
+        assert_eq!(
+            taken(&log),
+            ["window"],
+            "ctrl-n shortcut must not be swallowed after alt-n"
+        );
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+
+    // 2. A key swallowed because it was already held in this window before a
+    // modal dialog opened must stop being swallowed once quiet > 0.7 s even if
+    // its release was missed.
+    {
+        let open = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                let trigger = open.clone();
+                vec![
+                    Button::new("trigger")
+                        .label("Ask")
+                        .on_click(move |_, window, cx| trigger.open(window, cx))
+                        .into_any_element(),
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            window.key_down("n", false, cx);
+            window.click("trigger", cx);
+            settle(window, cx);
+            assert!(open.is_open());
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "held key from before open swallowed");
+        });
+        // Release missed: quiet > 0.7 s ends the swallow.
+        wait(cx, 750);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            settle(window, cx);
+            window.key_up("alt-n", cx);
+        });
+        assert_eq!(
+            taken(&log),
+            ["no"],
+            "same-window swallowed key must recover after > 0.7 s quiet"
+        );
+    }
+
+    // 3. Releasing a key that became `over` (another key went down before the
+    // release) within 0.7 s of activation still unblocks a fresh press of it.
+    {
+        let open = DialogHandle::new(true);
+        let (window, log) = mount_app(cx, {
+            let open = open.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &open)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 100);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            assert_eq!(taken(&log), [""; 0]);
+            window.key_down("tab", false, cx);
+            window.key_up("alt-n", cx);
+            window.key_up("tab", cx);
+        });
+        wait(cx, 50);
+        on(cx, window, |window, cx| {
+            window.key_down("alt-n", false, cx);
+            settle(window, cx);
+            window.key_up("alt-n", cx);
+        });
+        assert_eq!(
+            taken(&log),
+            ["no"],
+            "prior key-up within 0.7 s must unblock a fresh press"
+        );
+    }
+
+    // 4. Within 0.7 s of activation, Alt underlines, page access keys,
+    // non-modal dialogs, non-letter keys (Enter/Escape) and typing in a text
+    // field inside a modal dialog still answer immediately.
+    {
+        let modal = DialogHandle::new(false);
+        let non_modal = DialogHandle::new(false);
+        let input_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let nm_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let modal = modal.clone();
+            let non_modal = non_modal.clone();
+            let input_slot = input_slot.clone();
+            let nm_focus = nm_focus.clone();
+            move |log, window, cx| {
+                let input = window.use_keyed_state("fast-input", cx, InputState::new);
+                *input_slot.borrow_mut() = Some(input.clone());
+                vec![
+                    button(log, "page", "Page", 'p').into_any_element(),
+                    Dialog::new("nm", &non_modal)
+                        .non_modal()
+                        .title("Non-modal")
+                        .child(div().track_focus(&nm_focus).size(px(10.)))
+                        .action(button(log, "nm-ok", "Okay", 'o'))
+                        .into_any_element(),
+                    Dialog::new("m", &modal)
+                        .title("Modal")
+                        .child(Input::new(&input).id("modal-field"))
+                        .default_action(button(log, "ok", "OK", 'k'))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = input_slot.borrow().clone().unwrap();
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        activate(cx, window);
+        wait(cx, 50);
+        on(cx, window, |window, cx| {
+            // Alt underlines and page access key work at once.
+            hold_alt(window, true, cx);
+            assert!(underlines(window) > 0, "Alt underlines show at once");
+            hold_alt(window, false, cx);
+            key(window, "alt-p", cx);
+            assert_eq!(taken(&log), ["page"], "page key answers within 0.7 s");
+
+            // Non-modal dialog answers at once.
+            non_modal.open(window, cx);
+            settle(window, cx);
+            nm_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "alt-o", cx);
+            assert_eq!(taken(&log), ["nm-ok"], "non-modal answers within 0.7 s");
+            non_modal.close(window, cx);
+            settle(window, cx);
+
+            // Modal dialog: typing in field, Enter default action and Escape
+            // all work within 0.7 s.
+            modal.open(window, cx);
+            settle(window, cx);
+            input.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(input.read(cx).value(), "n", "typing in modal field works");
+            key(window, "enter", cx);
+            assert_eq!(taken(&log), ["ok"], "Enter works within 0.7 s");
+            key(window, "escape", cx);
+            assert!(!modal.is_open(), "Escape works within 0.7 s");
+        });
+    }
+}
