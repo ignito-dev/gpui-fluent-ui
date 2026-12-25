@@ -20,7 +20,7 @@ every control that takes an icon accept via `.icon(FluentIcon::PEOPLE_TEAM_20_RE
 It is off by default and adds about 3 MB to a binary when enabled:
 
 ```toml
-gpui-fluent-ui = { version = "=0.3.2-alpha", features = ["all-icons"] }
+gpui-fluent-ui = { version = "=0.3.3-alpha", features = ["all-icons"] }
 ```
 
 The crate has no GPUI dependency. The SVGs are those of the npm package

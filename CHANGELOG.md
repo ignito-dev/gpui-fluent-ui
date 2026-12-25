@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3-alpha (2026-12-25)
 
 - **Behaviour change:** a modal `Dialog` or `Drawer`, a trapping `Popover` and an
   `AccessKeySurface` with reach `Modal` or `Trapping` ignore a key that was held
