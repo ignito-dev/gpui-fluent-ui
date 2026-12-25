@@ -50,6 +50,7 @@ use crate::icon::IconSlot;
 use crate::icon::glyph_pair;
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
+use crate::popover::TriggerLimits;
 use crate::tooltip::TooltipTarget;
 use crate::{Button, FluentSize, Icon, Sizable, Tooltip};
 
@@ -195,6 +196,13 @@ pub trait MenuTrigger: IntoElement {
         open: bool,
         toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement;
+
+    /// The style the trigger was given, where the menu reads how far it may
+    /// shrink or cap its width.
+    #[doc(hidden)]
+    fn style_for_menu(&mut self) -> Option<&StyleRefinement> {
+        None
+    }
 }
 
 impl MenuTrigger for Button {
@@ -211,6 +219,10 @@ impl MenuTrigger for Button {
             inert_menu_trigger(element)
         }
     }
+
+    fn style_for_menu(&mut self) -> Option<&StyleRefinement> {
+        Some(self.style())
+    }
 }
 
 impl<E: StatefulInteractiveElement + IntoElement> MenuTrigger for E {
@@ -223,6 +235,10 @@ impl<E: StatefulInteractiveElement + IntoElement> MenuTrigger for E {
         crate::expand::on_click(self.aria_expanded(open), open, None, &toggle)
             .on_click(move |event, window, cx| toggle(event, window, cx))
             .into_any_element()
+    }
+
+    fn style_for_menu(&mut self) -> Option<&StyleRefinement> {
+        Some(&self.interactivity().base_style)
     }
 }
 
@@ -1141,6 +1157,7 @@ impl MenuAlign {
 pub struct Menu {
     id: ElementId,
     trigger: Option<BuildTrigger>,
+    trigger_limits: TriggerLimits,
     at: Option<Point<Pixels>>,
     align: MenuAlign,
     list: MenuList,
@@ -1162,6 +1179,7 @@ impl Menu {
         Self {
             id: id.into(),
             trigger: None,
+            trigger_limits: TriggerLimits::default(),
             at: None,
             align: MenuAlign::default(),
             list: MenuList::new(),
@@ -1179,7 +1197,15 @@ impl Menu {
     }
 
     /// What the menu opens from.
-    pub fn trigger<T: MenuTrigger + 'static>(mut self, trigger: T) -> Self {
+    ///
+    /// A trigger with a `min_w`, a `max_w` (such as `max_w_full()`) or
+    /// `overflow_hidden()` shrinks in a row or column as it does without a
+    /// menu.
+    pub fn trigger<T: MenuTrigger + 'static>(mut self, mut trigger: T) -> Self {
+        self.trigger_limits = trigger
+            .style_for_menu()
+            .map(TriggerLimits::from_style)
+            .unwrap_or_default();
         self.trigger = Some(Box::new(move |open, toggle: Toggle| {
             trigger.into_menu_trigger(open, move |event, window, cx| toggle(event, window, cx))
         }));
@@ -1191,10 +1217,15 @@ impl Menu {
     /// An icon-only trigger wants both: the tooltip names or describes the
     /// trigger as it would on its own, and it is not shown while the menu is
     /// open. Any trigger the tooltip already has is replaced.
-    pub fn trigger_with_tooltip<T>(mut self, trigger: T, tooltip: Tooltip) -> Self
+    pub fn trigger_with_tooltip<T>(mut self, mut trigger: T, tooltip: Tooltip) -> Self
     where
         T: MenuTrigger + TooltipTarget + 'static,
     {
+        self.trigger_limits = trigger
+            .style_for_menu()
+            .map(TriggerLimits::from_style)
+            .or_else(|| trigger.style_for_tooltip().map(TriggerLimits::from_style))
+            .unwrap_or_default();
         self.trigger = Some(Box::new(move |open, toggle: Toggle| {
             let tooltip = if open {
                 tooltip.visible(false)
@@ -6080,13 +6111,12 @@ impl RenderOnce for Menu {
                 child: build(open, toggle),
                 slot: trigger_slot,
             };
-            return div()
-                .id(self.id)
-                .flex()
-                .items_start()
+            return self
+                .trigger_limits
+                .apply_outer(div().id(self.id).flex().items_start())
                 .child(
-                    div()
-                        .relative()
+                    self.trigger_limits
+                        .apply_inner(div().relative())
                         .key_context(TRIGGER_CONTEXT)
                         .on_action({
                             let host = host.clone();
@@ -6169,8 +6199,9 @@ impl RenderOnce for Menu {
                 cx,
             )
         });
-        let anchored = div()
-            .id(self.id)
+        let anchored = self
+            .trigger_limits
+            .apply_inner(div().id(self.id))
             .key_context(TRIGGER_CONTEXT)
             .on_action(move |_: &SelectDown, window, cx| {
                 let (can_toggle, is_open) = {
@@ -6194,9 +6225,8 @@ impl RenderOnce for Menu {
         // The surface hangs from this box, which a block parent would stretch
         // to its width, and the trigger with it. In a row of its own the box
         // is as wide as its trigger and no wider.
-        div()
-            .flex()
-            .items_start()
+        self.trigger_limits
+            .apply_outer(div().flex().items_start())
             .child(anchored)
             .children(fallback_release_guard(window, cx))
             .into_any_element()

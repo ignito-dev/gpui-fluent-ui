@@ -81,6 +81,9 @@ A split button whose second half opens something other than a `Menu` sets
 Each half has its own hover, pressed and focus look, and its own focus ring,
 square on the side where the halves meet. `track_focus` and
 `track_menu_focus` give each half a focus handle of the application's own.
+With `max_w_full()` (or a `min_w`), the primary half shrinks in a row —
+including when the split button is a `Menu`'s trigger — while the menu half
+keeps its width.
 
 ## Keyboard and accessibility
 

@@ -72,7 +72,7 @@ On `Menu`:
 
 | What | Builder | Values |
 | --- | --- | --- |
-| Trigger | `trigger(impl MenuTrigger)` | What the menu opens from: a `Button`, or any element that takes a click. The click that opens or closes the menu ends at the trigger |
+| Trigger | `trigger(impl MenuTrigger)` | What the menu opens from: a `Button`, or any element that takes a click. The click that opens or closes the menu ends at the trigger. A trigger with a `min_w`, a `max_w` (such as `max_w_full()`) or `overflow_hidden()` shrinks in a row or column as it does on its own, so a long button label ends in an ellipsis |
 | Trigger with a tooltip | `trigger_with_tooltip(trigger, Tooltip)` | For an icon-only trigger: the tooltip names or describes it, and is not shown while the menu is open |
 | Alignment | `with_align(MenuAlign)` | `Start` (default): the menu's leading edge is in line with its trigger's. `End`: the trailing edges are in line, for a trigger at the end of a field or a toolbar. The edges follow the layout direction |
 | At a point | `at(Point<Pixels>)` | Opens the menu with its top leading corner at a place in the window: a context menu. With no room below, the menu opens upwards from that place. A menu with no trigger takes no room in the layout; one with a trigger keeps it. `with_align(MenuAlign::End)` puts the trailing corner there |

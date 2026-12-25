@@ -1327,3 +1327,71 @@ fn a_compact_field_can_keep_standard_option_rows(cx: &mut TestAppContext) {
         assert_eq!(window.find(part::GROUP_LABEL).bounds().size.height, px(32.));
     });
 }
+
+#[gpui_kit::test]
+fn a_dropdown_with_min_width_shrinks_with_long_label_in_a_narrow_row(cx: &mut TestAppContext) {
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    let window = mount(cx, size(px(320.), px(240.)), |window, cx| {
+        let s1 = window
+            .use_keyed_state("dd-1", cx, |window, cx| {
+                cx.new(|cx| DropdownState::new(window, cx))
+            })
+            .read(cx)
+            .clone();
+        let s2 = window
+            .use_keyed_state("dd-2", cx, |window, cx| {
+                cx.new(|cx| DropdownState::new(window, cx))
+            })
+            .read(cx)
+            .clone();
+        vec![
+            div()
+                .id("row-alone")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .child(
+                    Dropdown::new("dd-alone", &s1)
+                        .with_min_width(px(80.))
+                        .max_w_full()
+                        .option(ListboxOption::new("long", EMAIL))
+                        .selected_values(["long"]),
+                )
+                .into_any_element(),
+            div()
+                .id("row-sib")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .child(
+                    Dropdown::new("dd-sib", &s2)
+                        .with_min_width(px(80.))
+                        .max_w_full()
+                        .option(ListboxOption::new("long", EMAIL))
+                        .selected_values(["long"]),
+                )
+                .child(
+                    div()
+                        .id("side")
+                        .test_support()
+                        .flex_none()
+                        .w(px(60.))
+                        .h(px(32.)),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let alone = bounds_of(window, "dd-alone");
+        let sib = bounds_of(window, "dd-sib");
+        let side = bounds_of(window, "side");
+        let row_sib = bounds_of(window, "row-sib");
+        assert_eq!(alone.size.width, px(200.));
+        assert_eq!(sib.size.width, px(140.));
+        assert_eq!(side.left(), sib.right());
+        assert!(side.right() <= row_sib.right() + px(0.5));
+    });
+}

@@ -559,3 +559,69 @@ fn rtl_mirrors_split_button_halves_divider_and_menu_trigger(cx: &mut TestAppCont
         "dismissing press on RTL primary half must not fire action"
     );
 }
+
+#[gpui_kit::test]
+fn a_long_label_in_a_split_button_shrinks_in_a_narrow_row_and_inside_a_menu(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::base::TestSupportExt as _;
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+
+    // Alone in a 200px row (both bare and as Menu::trigger), and beside a 40px sibling.
+    let window = mount(cx, size(px(320.), px(280.)), |_, _| {
+        vec![
+            div()
+                .id("row-bare")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .child(SplitButton::new("sb-bare").max_w_full().label(EMAIL))
+                .into_any_element(),
+            div()
+                .id("row-menu")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .child(
+                    Menu::new("sb-m")
+                        .trigger(SplitButton::new("sb-menu").max_w_full().label(EMAIL))
+                        .item(MenuItem::new("a", "Action")),
+                )
+                .into_any_element(),
+            div()
+                .id("row-sib")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .child(
+                    Menu::new("sb-sib-m")
+                        .trigger(SplitButton::new("sb-sib").max_w_full().label(EMAIL))
+                        .item(MenuItem::new("a", "Action")),
+                )
+                .child(
+                    div()
+                        .id("side")
+                        .test_support()
+                        .flex_none()
+                        .w(px(40.))
+                        .h(px(32.)),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let bare = bounds_of(window, "sb-bare");
+        let in_menu = bounds_of(window, "sb-menu");
+        let with_sib = bounds_of(window, "sb-sib");
+        let side = bounds_of(window, "side");
+        let row_sib = bounds_of(window, "row-sib");
+        assert_eq!(bare.size.width, px(200.));
+        assert_eq!(in_menu.size.width, px(200.));
+        assert_eq!(with_sib.size.width, px(160.));
+        assert_eq!(side.left(), with_sib.right());
+        assert!(side.right() <= row_sib.right() + px(0.5));
+    });
+}

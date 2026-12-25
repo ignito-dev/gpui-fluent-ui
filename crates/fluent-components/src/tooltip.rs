@@ -21,12 +21,11 @@ use gpui_kit::base::{
     TooltipPositioner, TooltipRequest,
 };
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, DefiniteLength,
-    Element, ElementId, Entity, EntityId, FocusHandle, Global, GlobalElementId, InspectorElementId,
-    InteractiveElement as _, IntoElement, KeyBinding, LayoutId, Length, MouseMoveEvent, Overflow,
-    ParentElement as _, Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement,
-    Style, StyleRefinement, Styled as _, Subscription, WeakEntity, Window, WindowId, actions,
-    canvas, deferred, div, prelude::FluentBuilder as _, px,
+    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Element,
+    ElementId, Entity, EntityId, FocusHandle, Global, GlobalElementId, InspectorElementId,
+    InteractiveElement as _, IntoElement, KeyBinding, LayoutId, MouseMoveEvent, ParentElement as _,
+    Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement, Style, StyleRefinement,
+    Styled as _, Subscription, WeakEntity, Window, WindowId, actions, canvas, deferred, div, px,
 };
 
 use crate::Button;
@@ -34,7 +33,7 @@ use crate::Button;
 use crate::dialog::is_layer_blocked_by_modal;
 use crate::paint::border_on;
 use crate::popover::{
-    ARROW_HEIGHT_SMALL, SurfacePlacement, SurfaceShape, elevated, physical_placement,
+    ARROW_HEIGHT_SMALL, SurfacePlacement, SurfaceShape, TriggerLimits, elevated, physical_placement,
 };
 
 #[cfg(not(feature = "dialog"))]
@@ -158,24 +157,6 @@ impl TooltipTarget for Button {
     }
 }
 
-/// The least width a control with this style takes in a row, where it is less
-/// than its content's: the one it was given, or none where it cuts off what
-/// does not fit. A control that keeps its size has no other.
-fn least_width(style: &StyleRefinement) -> Option<Length> {
-    if style.flex_shrink == Some(0.) {
-        return None;
-    }
-    match style.min_size.width {
-        Some(width @ Length::Definite(DefiniteLength::Absolute(_))) => Some(width),
-        Some(Length::Definite(DefiniteLength::Fraction(_))) => None,
-        Some(Length::Auto) | None => style
-            .overflow
-            .x
-            .is_some_and(|overflow| matches!(overflow, Overflow::Hidden | Overflow::Scroll))
-            .then(|| px(0.).into()),
-    }
-}
-
 type VisibleChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 type TriggerBuilder = Box<dyn FnOnce(TooltipRelationship, SharedString) -> AnyElement>;
 
@@ -195,8 +176,8 @@ pub struct Tooltip {
     id: ElementId,
     text: SharedString,
     trigger: Option<TriggerBuilder>,
-    /// How narrow the trigger's own style lets it be.
-    least_width: Option<Length>,
+    /// Width constraints copied from the trigger's own style.
+    trigger_limits: TriggerLimits,
     appearance: TooltipAppearance,
     placement: SurfacePlacement,
     arrow: bool,
@@ -213,7 +194,7 @@ impl Tooltip {
             id: id.into(),
             text: text.into(),
             trigger: None,
-            least_width: None,
+            trigger_limits: TriggerLimits::default(),
             appearance: TooltipAppearance::default(),
             placement: SurfacePlacement::default(),
             arrow: false,
@@ -228,8 +209,9 @@ impl Tooltip {
     /// its name or its description, whichever the
     /// [relationship](Self::with_relationship) is.
     ///
-    /// In a row the trigger shrinks as it does without a tooltip: as far as
-    /// its own `min_w` or hidden overflow lets it.
+    /// In a row or column the trigger shrinks as it does without a tooltip: as
+    /// far as its own `min_w`, `max_w` (such as `max_w_full()`) or hidden
+    /// overflow lets it.
     pub fn trigger<T: TooltipTarget + 'static>(self, trigger: T) -> Self {
         self.trigger_with(trigger, IntoElement::into_any_element)
     }
@@ -242,7 +224,10 @@ impl Tooltip {
         mut trigger: T,
         finish: impl FnOnce(T) -> AnyElement + 'static,
     ) -> Self {
-        self.least_width = trigger.style_for_tooltip().and_then(least_width);
+        self.trigger_limits = trigger
+            .style_for_tooltip()
+            .map(TriggerLimits::from_style)
+            .unwrap_or_default();
         self.trigger = Some(Box::new(move |relationship, text| {
             finish(match relationship {
                 TooltipRelationship::Description => trigger.described_by_tooltip(text),
@@ -1373,37 +1358,38 @@ impl RenderOnce for Tooltip {
             }
         };
 
-        div()
-            .on_children_prepainted({
-                let state = state.clone();
-                move |children, window, cx| {
-                    // The trigger is the first child; a tooltip held visible
-                    // is the second.
-                    let bounds = children.first().copied();
-                    let before = trigger_bounds.replace(bounds);
-                    if before != bounds {
-                        // What is laid out against the trigger follows it:
-                        // a tooltip held visible on the next frame, and one
-                        // Base's overlay shows once it is asked again,
-                        // which is not for the middle of a frame.
-                        if state.read(cx).controlled {
-                            window.request_animation_frame();
-                        } else if before.is_some() {
-                            let state = state.clone();
-                            window.defer(cx, move |window, cx| follow(&state, window, cx));
+        self.trigger_limits
+            .apply_outer(
+                div()
+                    .on_children_prepainted({
+                        let state = state.clone();
+                        move |children, window, cx| {
+                            // The trigger is the first child; a tooltip held visible
+                            // is the second.
+                            let bounds = children.first().copied();
+                            let before = trigger_bounds.replace(bounds);
+                            if before != bounds {
+                                // What is laid out against the trigger follows it:
+                                // a tooltip held visible on the next frame, and one
+                                // Base's overlay shows once it is asked again,
+                                // which is not for the middle of a frame.
+                                if state.read(cx).controlled {
+                                    window.request_animation_frame();
+                                } else if before.is_some() {
+                                    let state = state.clone();
+                                    window.defer(cx, move |window, cx| follow(&state, window, cx));
+                                }
+                            }
                         }
-                    }
-                }
-            })
-            .id(self.id)
-            .test_support()
-            // A row that does not stretch what is in it: the trigger keeps
-            // the size it has without a tooltip.
-            .flex()
-            .items_start()
-            // Without this the box would be no narrower than the text in the
-            // trigger, whatever the trigger allows.
-            .when_some(self.least_width, |this, width| this.min_w(width))
+                    })
+                    .id(self.id)
+                    .test_support()
+                    // A row that does not stretch what is in it: the trigger keeps
+                    // the size it has without a tooltip, while still letting a trigger
+                    // with `min_w`, `max_w` or hidden overflow shrink as on its own.
+                    .flex()
+                    .items_start(),
+            )
             .key_context(KEY_CONTEXT)
             .track_focus(&focus)
             .on_action({

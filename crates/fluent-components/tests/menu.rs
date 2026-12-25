@@ -11008,3 +11008,281 @@ fn reordering_items_preserves_active_row_id(cx: &mut TestAppContext) {
         assert_menu_active(window, "third");
     });
 }
+
+// --- trigger width & shrinking in narrow containers -------------------------
+
+#[gpui_kit::test]
+fn a_long_label_in_a_menus_button_shrinks_and_truncates_in_a_narrow_row(cx: &mut TestAppContext) {
+    use fluent_components::button::part as button_part;
+    use fluent_theme::FluentTheme;
+    use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, TestSupportExt as _};
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+
+    // Test LTR/RTL, Small/Medium, 1x/2x text scale, 320px window, and both frames.
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for control in [FluentSize::Small, FluentSize::Medium] {
+            for scale in [1., 2.] {
+                cx.update(|cx| {
+                    direction.set_global(cx);
+                    FluentTheme::update(|theme| theme.set_text_scale(scale), cx);
+                });
+                let measure = |cx: &mut TestAppContext, mode: u8| {
+                    let window = mount(cx, size(px(320.), px(240.)), move |_, cx| {
+                        let button = Button::new("name")
+                            .with_size(control)
+                            .menu_button()
+                            .max_w_full()
+                            .label(EMAIL);
+                        let item = match mode {
+                            0 => button.into_any_element(),
+                            1 => Menu::new("account")
+                                .trigger(button)
+                                .item(MenuItem::new("sign-out", "Sign out"))
+                                .into_any_element(),
+                            2 => Menu::new("account")
+                                .trigger_with_tooltip(button, Tooltip::new("tip", EMAIL))
+                                .item(MenuItem::new("sign-out", "Sign out"))
+                                .into_any_element(),
+                            _ => Menu::new("account")
+                                .at(point(px(20.), px(80.)))
+                                .trigger(button)
+                                .item(MenuItem::new("sign-out", "Sign out"))
+                                .into_any_element(),
+                        };
+                        vec![
+                            div()
+                                .id("row")
+                                .test_support()
+                                .w(px(200.))
+                                .flex_row_dir(cx)
+                                .child(item)
+                                .into_any_element(),
+                        ]
+                    });
+                    [(); 2].map(|()| {
+                        on(cx, window, |window, cx| {
+                            window.render_frame(cx);
+                            (
+                                bounds_of(window, "row"),
+                                bounds_of(window, "name"),
+                                bounds_of(window, button_part::LABEL),
+                                bounds_of(window, button_part::MENU_ICON),
+                            )
+                        })
+                    })
+                };
+                let bare = measure(cx, 0);
+                for (name, mode) in [
+                    ("Menu::trigger", 1),
+                    ("Menu::trigger_with_tooltip", 2),
+                    ("Menu::at", 3),
+                ] {
+                    let wrapped = measure(cx, mode);
+                    for (frame, ((row, btn, label, chevron), (_, bare_btn, bare_label, _))) in
+                        wrapped.into_iter().zip(bare).enumerate()
+                    {
+                        let case = format!("{name} {direction:?} {control:?} {scale}x f{frame}");
+                        assert_eq!(btn.size, bare_btn.size, "{case}: button size");
+                        assert_eq!(label.size, bare_label.size, "{case}: label size");
+                        assert!(
+                            btn.size.width <= row.size.width + px(0.5),
+                            "{case}: button {btn:?} exceeds 200px row {row:?}"
+                        );
+                        assert!(
+                            label.right() <= btn.right() + px(0.5)
+                                && chevron.right() <= btn.right() + px(0.5),
+                            "{case}: label {label:?} and chevron {chevron:?} must stay inside {btn:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    cx.update(|cx| {
+        LayoutDirection::Ltr.set_global(cx);
+        FluentTheme::update(|theme| theme.set_text_scale(1.), cx);
+    });
+
+    // Also works alongside a fixed sibling in a 200px row, and in a 200px column.
+    let window = mount(cx, size(px(320.), px(300.)), |_, cx| {
+        vec![
+            div()
+                .id("row-with-sibling")
+                .test_support()
+                .w(px(200.))
+                .flex_row_dir(cx)
+                .child(
+                    Menu::new("sib-menu")
+                        .trigger(
+                            Button::new("sib-btn")
+                                .menu_button()
+                                .max_w_full()
+                                .label(EMAIL),
+                        )
+                        .item(MenuItem::new("a", "A")),
+                )
+                .child(
+                    div()
+                        .id("side")
+                        .test_support()
+                        .flex_none()
+                        .w(px(60.))
+                        .h(px(32.)),
+                )
+                .into_any_element(),
+            div()
+                .id("col-start")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(
+                    Menu::new("col-start-menu")
+                        .trigger(
+                            Button::new("col-start-btn")
+                                .menu_button()
+                                .max_w_full()
+                                .label(EMAIL),
+                        )
+                        .item(MenuItem::new("a", "A")),
+                )
+                .into_any_element(),
+            div()
+                .id("col-stretch")
+                .test_support()
+                .w(px(200.))
+                .flex()
+                .flex_col()
+                .child(
+                    Menu::new("col-stretch-menu")
+                        .trigger(
+                            Button::new("col-stretch-btn")
+                                .menu_button()
+                                .max_w_full()
+                                .label(EMAIL),
+                        )
+                        .item(MenuItem::new("a", "A")),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let row = bounds_of(window, "row-with-sibling");
+        let sib_btn = bounds_of(window, "sib-btn");
+        let side = bounds_of(window, "side");
+        assert_eq!(sib_btn.size.width, px(140.));
+        assert_eq!(side.left(), sib_btn.right());
+        assert!(side.right() <= row.right() + px(0.5));
+        assert_eq!(bounds_of(window, "col-start-btn").size.width, px(200.));
+        assert_eq!(bounds_of(window, "col-stretch-btn").size.width, px(200.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_menu_trigger_with_enough_room_keeps_its_exact_bounds_in_every_layout(cx: &mut TestAppContext) {
+    use gpui_kit::base::TestSupportExt as _;
+
+    // Row with room, column (items_start and stretched), stretched row, wrapping row,
+    // and tight row with plain buttons that must not overlap.
+    let measure = |cx: &mut TestAppContext, max_w: bool| {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            let mk = |id: &'static str, btn_id: &'static str, label: &'static str| {
+                let mut button = Button::new(btn_id).menu_button().label(label);
+                if max_w {
+                    button = button.max_w_full();
+                }
+                Menu::new(id)
+                    .trigger(button)
+                    .item(MenuItem::new("a", "Action"))
+            };
+            vec![
+                div()
+                    .w(px(500.))
+                    .flex()
+                    .child(mk("m-row", "b-row", "Edit"))
+                    .into_any_element(),
+                div()
+                    .w(px(500.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(mk("m-col-s", "b-col-s", "Edit"))
+                    .into_any_element(),
+                div()
+                    .w(px(500.))
+                    .flex()
+                    .flex_col()
+                    .child(mk("m-col-st", "b-col-st", "Edit"))
+                    .into_any_element(),
+                div()
+                    .w(px(500.))
+                    .h(px(64.))
+                    .flex()
+                    .child(mk("m-stretch-row", "b-stretch-row", "Edit"))
+                    .into_any_element(),
+                div()
+                    .w(px(200.))
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(mk("m-wrap-1", "b-wrap-1", "Open file"))
+                    .child(mk("m-wrap-2", "b-wrap-2", "Save copy"))
+                    .into_any_element(),
+                div()
+                    .w(px(60.))
+                    .flex()
+                    .child(
+                        Menu::new("m-tight-1")
+                            .trigger(Button::new("b-tight-1").icon(IconName::Save))
+                            .item(MenuItem::new("a", "A")),
+                    )
+                    .child(
+                        Menu::new("m-tight-2")
+                            .trigger(Button::new("b-tight-2").label("Save a copy"))
+                            .item(MenuItem::new("a", "A")),
+                    )
+                    .child(
+                        div()
+                            .id("b-tight-3")
+                            .test_support()
+                            .flex_none()
+                            .size(px(24.)),
+                    )
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            [
+                "b-row",
+                "b-col-s",
+                "b-col-st",
+                "b-stretch-row",
+                "b-wrap-1",
+                "b-wrap-2",
+                "b-tight-1",
+                "b-tight-2",
+                "b-tight-3",
+            ]
+            .map(|id| bounds_of(window, id))
+        })
+    };
+
+    let plain = measure(cx, false);
+    let capped = measure(cx, true);
+    assert_eq!(
+        plain, capped,
+        "a trigger with enough room must not change by a pixel with max_w_full"
+    );
+    // In the wrapping row, the second button wraps cleanly onto line 2 without shrinking.
+    assert!(plain[5].top() > plain[4].bottom());
+    // In the stretched row, the button keeps its 32px height.
+    assert_eq!(plain[3].size.height, px(32.));
+    // In the tight row, plain triggers do not overlap each other.
+    assert!(!plain[6].intersects(&plain[7]));
+    assert!(!plain[7].intersects(&plain[8]));
+}

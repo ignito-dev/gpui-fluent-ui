@@ -2034,6 +2034,11 @@ impl RenderOnce for Dropdown {
             .group(group)
             .key_context(LIST_CONTEXT)
             .flex()
+            .when(
+                self.style.flex_shrink != Some(0.)
+                    && (self.min_width < FIELD_MIN_WIDTH || self.style.max_size.width.is_some()),
+                |this| this.min_w(self.min_width),
+            )
             .when(!disabled, |this| {
                 let step = |delta: isize| {
                     let state = weak_state.clone();

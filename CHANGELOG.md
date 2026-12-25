@@ -11,6 +11,11 @@
   and those created internally by other components, including arrows), and
   `Tooltip::observe_shown(handler, window, cx)` notifies a caller whenever that
   set or its geometry changes.
+- A trigger with `max_w_full()` (or a `max_w`, `min_w` or `overflow_hidden()`)
+  now shrinks and truncates its long label inside `Menu` (including
+  `Menu::trigger_with_tooltip` and `Menu::at`), `Popover`, `TeachingPopover`,
+  and `Tooltip`, and for `SplitButton` and `Dropdown` alongside siblings in a
+  narrow row; triggers with enough room keep their exact bounds.
 
 ## 0.3.2-alpha (2026-12-24)
 

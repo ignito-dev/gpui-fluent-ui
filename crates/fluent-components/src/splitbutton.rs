@@ -484,6 +484,10 @@ impl MenuTrigger for SplitButton {
         self.is_menu_trigger = true;
         self.expanded(open).on_menu_click(toggle).into_any_element()
     }
+
+    fn style_for_menu(&mut self) -> Option<&StyleRefinement> {
+        Some(self.style())
+    }
 }
 
 impl RenderOnce for SplitButton {
@@ -491,6 +495,8 @@ impl RenderOnce for SplitButton {
         use gpui_kit::base::StyledExt as _;
 
         let size = crate::size::resolve_control_size(self.size, cx);
+        let limits = crate::popover::TriggerLimits::from_style(&self.style);
+        let shrinks = limits.constrains();
         // The line between the halves follows the pointer on either half.
         let hover = Hover::of(self.id.clone(), window);
 
@@ -512,6 +518,9 @@ impl RenderOnce for SplitButton {
                 .disabled_focusable(self.disabled_focusable)
         };
         let primary = half(part::PRIMARY_ACTION, Half::Primary)
+            .when(self.style.min_size.width.is_some(), |button| {
+                button.min_w_0()
+            })
             .split_hovered(hover.is_on())
             .with_icon_position(self.icon_position)
             .when_some(self.label, Button::label)
@@ -523,7 +532,7 @@ impl RenderOnce for SplitButton {
                 button.on_click(move |event, window, cx| handler(event, window, cx))
             });
         let menu = half(part::MENU_BUTTON, Half::Menu)
-            .when(self.wrap_label, |button| button.flex_none())
+            .when(self.wrap_label || shrinks, |button| button.flex_none())
             .menu_button()
             .expanded(self.expanded)
             .when_some(self.menu_icon, Button::split_menu_icon)
@@ -547,7 +556,7 @@ impl RenderOnce for SplitButton {
             div()
                 .relative()
                 .flex()
-                .when(self.wrap_label, |this| this.flex_none())
+                .when(self.wrap_label || shrinks, |this| this.flex_none())
                 .child(menu)
                 .child(measure)
                 .into_any_element()
@@ -562,7 +571,8 @@ impl RenderOnce for SplitButton {
                 .group(SPLIT_GROUP)
                 .relative()
                 .flex_row_dir(cx)
-                .flex_none()
+                .when(!shrinks, |this| this.flex_none())
+                .when_some(limits.min_width, |this, width| this.min_w(width))
                 .child(primary)
                 .child(menu)
                 .refine_style(&self.style),

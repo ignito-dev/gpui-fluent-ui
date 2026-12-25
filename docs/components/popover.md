@@ -59,8 +59,10 @@ impl Render for Filters {
 | Name | `accessibility_label(impl Into<SharedString>)` | Names the surface |
 | Open change | `on_open_change(impl Fn(&bool, &mut Window, &mut App) + 'static)` | Called with `true` when the trigger is activated, and `false` on Escape, on a press outside and when the trigger is activated again |
 
-`trigger` takes any element that is `Selectable`, usually a `Button`. The
-surface's content is the popover's children (`Popover` is a
+`trigger` takes any element that is `Selectable`, usually a `Button`. A
+trigger with a `min_w`, a `max_w` (such as `max_w_full()`) or
+`overflow_hidden()` shrinks in a row or column as it does without a popover.
+The surface's content is the popover's children (`Popover` is a
 `ParentElement`), and `Popover` is `Styled`. The readers `appearance()`,
 `placement()`, `has_arrow()`, `is_focus_trapped()` and
 `is_overlay_closable()` give back what the builders set. The surface slides

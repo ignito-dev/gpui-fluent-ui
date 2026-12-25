@@ -72,7 +72,7 @@ every value it would like chosen, or none.
 | Option size | `with_listbox_size(FluentSize)` | Overrides the field tier for options and group labels. Use `Medium` to keep Fluent UI React’s 32px rows, and the 2px between them, in a compact field |
 | Appearance | `with_appearance(InputAppearance)` | `Outline` (default), `Underline`, `FilledDarker`, `FilledLighter`: the frame, as an `Input`'s. `FilledLighter` has Background 1's fill (`neutral_background_1`) and is for a surface that is not: Fluent shows it on Background 3 (`neutral_background_3`), and `FilledDarker` on Background 1 |
 | Button text | `display_text(impl Into<SharedString>)`, `placeholder(impl Into<SharedString>)` | What the button shows; without it, the chosen options' texts joined by commas. A value longer than the button truncates with an ellipsis without widening the control. The placeholder is shown while nothing is chosen |
-| Width | `with_min_width(Pixels)` | 250px unless set, Fluent's minimum for a field. A narrower one lets the dropdown fit a toolbar, and the value is truncated. A width set through `Styled` cannot go below it. The open list is at least 160px |
+| Width | `with_min_width(Pixels)` | 250px unless set, Fluent's minimum for a field. A narrower one lets the dropdown fit a toolbar or shrink alongside siblings in a row, and the value is truncated. A width set through `Styled` cannot go below it. The open list is at least 160px |
 | Invalid | `invalid(bool)` | Marks the selection as failing validation, as on an `Input` |
 | Disabled | `disabled(bool)` | Shows the dropdown without letting it be opened or focused |
 | Name | `accessibility_label(impl Into<SharedString>)` | The name of the dropdown and of its list |

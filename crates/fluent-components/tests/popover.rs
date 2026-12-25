@@ -1341,3 +1341,56 @@ mod popups_inside {
         assert!(!is_registered(cx));
     }
 }
+
+#[gpui_kit::test]
+fn a_long_label_in_a_popovers_button_shrinks_in_a_narrow_row(cx: &mut TestAppContext) {
+    use fluent_components::button::part as button_part;
+    use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _};
+    use gpui_kit::size;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for control in [FluentSize::Small, FluentSize::Medium] {
+            cx.update(|cx| direction.set_global(cx));
+            let measure = |cx: &mut TestAppContext, wrapped: bool| {
+                let window = mount(cx, size(px(320.), px(240.)), move |_, cx| {
+                    let button = Button::new("name")
+                        .with_size(control)
+                        .max_w_full()
+                        .label(EMAIL);
+                    let item = if wrapped {
+                        Popover::new("account")
+                            .trigger(button)
+                            .child("Details")
+                            .into_any_element()
+                    } else {
+                        button.into_any_element()
+                    };
+                    vec![
+                        div()
+                            .id("row")
+                            .test_support()
+                            .w(px(200.))
+                            .flex_row_dir(cx)
+                            .child(item)
+                            .into_any_element(),
+                    ]
+                });
+                on(cx, window, |window, cx| {
+                    window.render_frame(cx);
+                    (
+                        bounds_of(window, "row"),
+                        bounds_of(window, "name"),
+                        bounds_of(window, button_part::LABEL),
+                    )
+                })
+            };
+            let (row, btn, label) = measure(cx, true);
+            let (_, bare_btn, bare_label) = measure(cx, false);
+            assert_eq!(btn.size, bare_btn.size, "{direction:?} {control:?}");
+            assert_eq!(label.size, bare_label.size, "{direction:?} {control:?}");
+            assert!(btn.size.width <= row.size.width + px(0.5));
+        }
+    }
+    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}

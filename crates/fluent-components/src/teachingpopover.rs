@@ -35,8 +35,8 @@ use crate::focus::{inner_focus_ring, is_focus_visible, outline, snapped_stroke};
 use crate::paint::border_on;
 use crate::pointer::{Hover, HoverStyle as _};
 use crate::popover::{
-    ARROW_HEIGHT_MEDIUM, SurfaceShape, TriggerBuilder, elevated, entrance, physical_placement,
-    trigger_builder,
+    ARROW_HEIGHT_MEDIUM, SurfaceShape, TriggerBuilder, TriggerLimits, elevated, entrance,
+    physical_placement, selectable_trigger_limits, trigger_builder,
 };
 use crate::{BuiltinText as Msg, TextOverrides};
 use crate::{ButtonAppearance, ButtonShape, FluentSize, Icon, SurfacePlacement, Text, TextRole};
@@ -230,6 +230,7 @@ struct Action {
 pub struct TeachingPopover {
     id: ElementId,
     trigger: Option<TriggerBuilder>,
+    trigger_limits: TriggerLimits,
     appearance: TeachingPopoverAppearance,
     placement: SurfacePlacement,
     header: Option<SharedString>,
@@ -264,6 +265,7 @@ impl TeachingPopover {
         Self {
             id: id.into(),
             trigger: None,
+            trigger_limits: TriggerLimits::default(),
             appearance: TeachingPopoverAppearance::default(),
             placement: SurfacePlacement::default(),
             header: None,
@@ -294,10 +296,15 @@ impl TeachingPopover {
     }
 
     /// Sets the element that opens the popover, usually a [`crate::Button`].
-    pub fn trigger<T>(mut self, trigger: T) -> Self
+    ///
+    /// A trigger with a `min_w`, a `max_w` (such as `max_w_full()`) or
+    /// `overflow_hidden()` shrinks in a row or column as it does without a
+    /// teaching popover.
+    pub fn trigger<T>(mut self, mut trigger: T) -> Self
     where
         T: Selectable + IntoElement + 'static,
     {
+        self.trigger_limits = selectable_trigger_limits(&mut trigger);
         self.trigger = Some(trigger_builder(trigger));
         self
     }
@@ -765,14 +772,13 @@ impl RenderOnce for TeachingPopover {
             Some(trigger) => popover.trigger_with(trigger),
             None => popover,
         };
+        let popover = self.trigger_limits.apply_inner(popover);
         // As for `Popover`: in a row of its own the popover is as wide as its
         // trigger, so the surface is centred on the trigger.
         // The row carries the popover's id, so that a dialog drawn in the
         // surface is known to be inside this popover.
-        div()
-            .id(host_id)
-            .flex()
-            .items_start()
+        self.trigger_limits
+            .apply_outer(div().id(host_id).flex().items_start())
             .child(popover)
             .child(marker)
     }

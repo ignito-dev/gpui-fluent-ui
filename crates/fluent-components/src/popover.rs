@@ -12,9 +12,9 @@ use gpui_kit::base::{
     FocusTrapElement as _, LayoutDirection, Selectable, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, BoxShadow, Div, Element, ElementId, FontFeatures,
-    GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
-    ParentElement, Pixels, Point, RenderOnce, Rgba, Role, SharedString,
+    Anchor, AnyElement, App, Bounds, BoxShadow, DefiniteLength, Div, Element, ElementId,
+    FontFeatures, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement,
+    LayoutId, Length, Overflow, ParentElement, Pixels, Point, RenderOnce, Rgba, Role, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowId, canvas, div,
     prelude::FluentBuilder as _, px, relative,
 };
@@ -445,6 +445,97 @@ fn paint_shadow(
 // Popover
 // ---------------------------------------------------------------------------
 
+/// Width constraints copied from a trigger's own style onto the wrapper box(es)
+/// a menu, popover or tooltip puts around it, so the wrapper lets a trigger
+/// that allows shrinking or sets a maximum width shrink as it would on its own,
+/// while a trigger with none keeps its content's width.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TriggerLimits {
+    /// Minimum width for the wrapper box(es), when the trigger may shrink
+    /// below its content width.
+    pub(crate) min_width: Option<Length>,
+    /// Maximum width for the outer wrapper box, when the trigger sets one.
+    pub(crate) max_width: Option<Length>,
+}
+
+impl TriggerLimits {
+    pub(crate) fn from_style(style: &StyleRefinement) -> Self {
+        let max_width = match style.max_size.width {
+            Some(width @ Length::Definite(DefiniteLength::Absolute(_))) => Some(width),
+            Some(width @ Length::Definite(DefiniteLength::Fraction(f))) if f >= 1. => Some(width),
+            _ => None,
+        };
+        let min_width = if style.flex_shrink == Some(0.) {
+            None
+        } else {
+            match style.min_size.width {
+                Some(width @ Length::Definite(DefiniteLength::Absolute(_))) => Some(width),
+                Some(Length::Definite(DefiniteLength::Fraction(_))) => None,
+                Some(Length::Auto) | None => {
+                    let shrinks_by_overflow = style.overflow.x.is_some_and(|overflow| {
+                        matches!(overflow, Overflow::Hidden | Overflow::Scroll)
+                    });
+                    (shrinks_by_overflow || max_width.is_some()).then(|| px(0.).into())
+                }
+            }
+        };
+        Self {
+            min_width,
+            max_width,
+        }
+    }
+
+    pub(crate) fn constrains(self) -> bool {
+        self.min_width.is_some() || self.max_width.is_some()
+    }
+
+    /// Applies these limits to the outer wrapper around a trigger.
+    pub(crate) fn apply_outer<S: Styled>(self, mut element: S) -> S {
+        if let Some(width) = self.min_width {
+            element = element.min_w(width);
+        }
+        if let Some(width) = self.max_width {
+            element = element.max_w(width);
+        }
+        element
+    }
+
+    /// Applies these limits to an inner box inside the outer wrapper: turns it
+    /// into a flex row when constrained (so the trigger inside shrinks with
+    /// it), keeps the same minimum width, and caps at 100% of the outer
+    /// wrapper so a percentage maximum is never compounded.
+    pub(crate) fn apply_inner<S: Styled>(self, mut element: S) -> S {
+        if self.constrains() {
+            element = element.flex().items_start();
+        }
+        if let Some(width) = self.min_width {
+            element = element.min_w(width);
+        }
+        if self.max_width.is_some() {
+            element = element.max_w_full();
+        }
+        element
+    }
+}
+
+/// Reads the trigger's own style constraints for any [`Selectable`] control
+/// whose style is known (`Button`, `InteractionTag`, `gpui_kit::base::Button`).
+pub(crate) fn selectable_trigger_limits<T: 'static>(trigger: &mut T) -> TriggerLimits {
+    let any: &mut dyn std::any::Any = trigger;
+    #[cfg(feature = "button")]
+    if let Some(button) = any.downcast_mut::<crate::Button>() {
+        return TriggerLimits::from_style(button.style());
+    }
+    #[cfg(feature = "tag")]
+    if let Some(tag) = any.downcast_mut::<crate::InteractionTag>() {
+        return TriggerLimits::from_style(tag.style());
+    }
+    if let Some(button) = any.downcast_mut::<gpui_kit::base::Button>() {
+        return TriggerLimits::from_style(button.style());
+    }
+    TriggerLimits::default()
+}
+
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 pub(crate) type TriggerBuilder = Box<dyn FnOnce(bool, &Window, &App) -> AnyElement>;
 
@@ -560,6 +651,7 @@ impl Element for Trigger {
 pub struct Popover {
     id: ElementId,
     trigger: Option<TriggerBuilder>,
+    trigger_limits: TriggerLimits,
     children: SmallVec<[AnyElement; 2]>,
     appearance: PopoverAppearance,
     size: FluentSize,
@@ -580,6 +672,7 @@ impl Popover {
         Self {
             id: id.into(),
             trigger: None,
+            trigger_limits: TriggerLimits::default(),
             children: SmallVec::new(),
             appearance: PopoverAppearance::default(),
             size: FluentSize::default(),
@@ -598,11 +691,14 @@ impl Popover {
     /// Sets the element that opens the popover, usually a `Button`.
     ///
     /// Base marks it as expanded while the popover is open, through
-    /// [`Selectable::open`].
-    pub fn trigger<T>(mut self, trigger: T) -> Self
+    /// [`Selectable::open`]. A trigger with a `min_w`, a `max_w` (such as
+    /// `max_w_full()`) or `overflow_hidden()` shrinks in a row or column as
+    /// it does without a popover.
+    pub fn trigger<T>(mut self, mut trigger: T) -> Self
     where
         T: Selectable + IntoElement + 'static,
     {
+        self.trigger_limits = selectable_trigger_limits(&mut trigger);
         self.trigger = Some(trigger_builder(trigger));
         self
     }
@@ -893,16 +989,15 @@ impl RenderOnce for Popover {
             Some(trigger) => popover.trigger_with(trigger),
             None => popover,
         };
+        let popover = self.trigger_limits.apply_inner(popover);
         // Base's Popover anchors its surface to its own box, which a block
         // parent would stretch to its width, and the trigger with it. In a
         // row of its own the popover is as wide as its trigger and no wider,
         // so a surface is centred on the trigger and not on the parent.
         // The row carries the popover's id, so that a dialog drawn in the
         // surface is known to be inside this popover.
-        div()
-            .id(host_id)
-            .flex()
-            .items_start()
+        self.trigger_limits
+            .apply_outer(div().id(host_id).flex().items_start())
             .child(popover)
             .child(marker)
     }

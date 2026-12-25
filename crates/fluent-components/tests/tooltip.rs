@@ -1939,3 +1939,62 @@ fn decision_card_blocks_acceptance_on_the_frame_a_tooltip_covers_its_question(
     });
     cx.update(|cx| assert_eq!(card.read(cx).accepted, 2));
 }
+
+#[gpui_kit::test]
+fn a_max_w_full_button_trigger_shrinks_with_a_tooltip_too(cx: &mut TestAppContext) {
+    use fluent_components::button::part as button_part;
+
+    const EMAIL: &str = "a.very.long.name@example.com";
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        for control in [FluentSize::Small, FluentSize::Medium] {
+            cx.update(|cx| direction.set_global(cx));
+            let measure = |cx: &mut TestAppContext, wrapped: bool| {
+                let window = mount(cx, size(px(320.), px(240.)), move |_, cx| {
+                    let button = Button::new("name")
+                        .with_size(control)
+                        .menu_button()
+                        .max_w_full()
+                        .label(EMAIL);
+                    let item = if wrapped {
+                        Tooltip::new("tip", EMAIL)
+                            .trigger(button)
+                            .into_any_element()
+                    } else {
+                        button.into_any_element()
+                    };
+                    vec![
+                        div()
+                            .id("row")
+                            .test_support()
+                            .w(px(200.))
+                            .flex_row_dir(cx)
+                            .child(item)
+                            .into_any_element(),
+                    ]
+                });
+                on(cx, window, |window, cx| {
+                    window.render_frame(cx);
+                    (
+                        bounds_of(window, "row"),
+                        bounds_of(window, "name"),
+                        bounds_of(window, button_part::LABEL),
+                    )
+                })
+            };
+            let (row, wrapped_btn, wrapped_label) = measure(cx, true);
+            let (_, bare_btn, bare_label) = measure(cx, false);
+            assert_eq!(
+                wrapped_btn.size, bare_btn.size,
+                "{direction:?} {control:?}: wrapped button must match bare button"
+            );
+            assert_eq!(wrapped_label.size, bare_label.size);
+            assert!(
+                wrapped_btn.size.width <= row.size.width + px(0.5),
+                "{direction:?} {control:?}: button {:?} must fit in 200px row {:?}",
+                wrapped_btn,
+                row
+            );
+        }
+    }
+    cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}
