@@ -10,6 +10,15 @@
   released or stays quiet for longer than 0.7 s. Who switches to the window
   and presses within 0.7 s must press again; in a window active longer, a
   fresh press answers at once.
+- `Dialog::access_keys_without_alt` and
+  `AccessKeySurface::access_keys_without_alt` (off by default) let a plain
+  letter press a control with that access key without Alt, as in a Windows
+  message box, for dialogs without a text field. Only the topmost active
+  surface answers, only when the character typed is the letter itself
+  (ignoring case, so Shift works and AltGr such as `€` on E does not); it
+  yields to Fluent text fields, editors, IME composition, held keys and
+  focused lists, trees, pickers or menus with type-ahead, keeps the usual
+  underline rules and does nothing on macOS.
 
 ## 0.3.2-alpha (2026-12-24)
 

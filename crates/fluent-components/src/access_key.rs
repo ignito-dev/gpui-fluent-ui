@@ -31,10 +31,10 @@ use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, DispatchPhase, Element, ElementId, FocusHandle, Global,
     GlobalElementId, HighlightStyle, InputPreference, InspectorElementId, IntoElement, KeyBinding,
-    KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, Keystroke, KeystrokeEvent,
-    LayoutId, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseUpEvent, OperatingSystem,
-    Pixels, SharedString, Styled as _, StyledText, Subscription, UnderlineStyle, Window, WindowId,
-    canvas,
+    KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, Keystroke,
+    KeystrokeEvent, LayoutId, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseUpEvent,
+    OperatingSystem, Pixels, SharedString, Styled as _, StyledText, Subscription, UnderlineStyle,
+    Window, WindowId, canvas,
 };
 use web_time::{Duration, Instant};
 
@@ -244,6 +244,28 @@ fn is_alt(modifiers: Modifiers, cx: &App) -> bool {
     modifiers.alt
         && !(modifiers.control || modifiers.platform || modifiers.function)
         && cx.platform_info().os != OperatingSystem::Mac
+}
+
+/// The character of a plain letter keystroke (with optional Shift) for a
+/// surface with [`AccessKeySurface::access_keys_without_alt`]. Counts only the
+/// character actually typed — never falling back to the physical key — so AltGr
+/// (`€` on E, `ń` on N) cannot match the underlying letter on any platform.
+fn asked_plain(keystroke: &Keystroke, preference: InputPreference, cx: &App) -> Option<char> {
+    let m = keystroke.modifiers;
+    if m.alt
+        || m.control
+        || m.platform
+        || m.function
+        || preference == InputPreference::CharacterInput
+        || cx.platform_info().os == OperatingSystem::Mac
+    {
+        return None;
+    }
+    let single = |text: &str| single_char(text).filter(|c| !(c.is_control() || c.is_whitespace()));
+    match keystroke.key_char.as_deref() {
+        Some(typed) => single(typed),
+        None => single(&keystroke.key),
+    }
 }
 
 type Activate = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -487,6 +509,7 @@ impl Target {
 struct Surface {
     root: FocusHandle,
     reach: AccessKeyReach,
+    without_alt: bool,
     scope: Scope,
     /// The layer it is drawn in.
     at: Place,
@@ -549,6 +572,8 @@ enum Early {
 
 /// A text field or a text area that is drawn and can be typed in.
 pub(crate) trait Editor {
+    /// Whether it currently holds keyboard focus.
+    fn is_focused(&self, window: &Window, cx: &App) -> bool;
     /// Whether it has focus and marked text.
     fn is_composing(&self, window: &Window, cx: &App) -> bool;
     /// Selects the whole text if it is of one line and has focus.
@@ -611,6 +636,9 @@ pub(crate) struct AccessKeys {
     repeat: Cell<Option<bool>>,
     /// The window's editors, which are asked before a keystroke.
     editors: RefCell<Vec<Weak<dyn Editor>>>,
+    /// Focus handles of controls with active type-ahead (`List`, `Tree`), so
+    /// plain-letter access keys yield to them even when no item matches.
+    type_ahead: RefCell<Vec<Weak<FocusHandle>>>,
     /// An editor has marked text and needs this keystroke.
     composing: Cell<bool>,
     /// The last key pressed, until it is seen to be released.
@@ -839,6 +867,25 @@ fn paint_target(
     .inset_0()
 }
 
+/// Marks `focus` as a control that handles plain-letter type-ahead while
+/// directly focused, for as long as it is painted in the frame.
+#[cfg(any(feature = "list", feature = "tree"))]
+pub(crate) fn type_ahead_guard(focus: &FocusHandle) -> impl IntoElement + use<> {
+    let focus = focus.clone();
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, cx| {
+            if let Some(keys) = of(window, cx) {
+                let handle = Rc::new(focus.clone());
+                add(&keys.type_ahead, &handle);
+                hold(handle, window);
+            }
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 /// Keeps the letter `key` for the control this is a child of, which cannot be
 /// used as it is.
 pub(crate) fn claim(key: AccessKey) -> impl IntoElement + use<> {
@@ -914,6 +961,7 @@ pub(crate) fn claim(key: AccessKey) -> impl IntoElement + use<> {
 pub struct AccessKeySurface {
     root: FocusHandle,
     reach: AccessKeyReach,
+    without_alt: bool,
     surface: AnyElement,
     /// Made when it is laid out.
     scope: Option<Scope>,
@@ -930,6 +978,7 @@ impl AccessKeySurface {
         Self {
             root: focus.clone(),
             reach: AccessKeyReach::default(),
+            without_alt: false,
             surface: surface.into_any_element(),
             scope: None,
             layers: (0, 0),
@@ -949,6 +998,23 @@ impl AccessKeySurface {
     /// Which letters answer while the surface is open.
     pub fn reach(&self) -> AccessKeyReach {
         self.reach
+    }
+
+    /// Lets a plain letter press a control in this surface without holding Alt,
+    /// as in a Windows message box. Off by default.
+    ///
+    /// Intended for surfaces without a text field. Counts only when the
+    /// character typed is the letter itself (ignoring case), so Shift works and
+    /// AltGr (`€` on E) does not. Only the topmost active surface answers: a
+    /// surface over this one without the switch never lets plain letters
+    /// through. Yields to Fluent text fields, editors, IME composition, held
+    /// keys and focused lists, trees, pickers or menus with type-ahead (custom
+    /// application `EntityInputHandler`s outside Fluent's fields need an
+    /// `"Input"` key context or their own `on_key_down` handler). Underlines
+    /// follow the usual rules. Does nothing on macOS.
+    pub fn access_keys_without_alt(mut self, enabled: bool) -> Self {
+        self.without_alt = enabled;
+        self
     }
 
     /// The scope of what is in the surface in this frame, which goes on with its
@@ -1041,6 +1107,7 @@ impl Element for AccessKeySurface {
             let surface = Rc::new(Surface {
                 root: self.root.clone(),
                 reach: self.reach,
+                without_alt: self.without_alt,
                 scope: scope.clone(),
                 at: at(self.layers.0),
                 owner: at(self.layers.1),
@@ -1086,7 +1153,11 @@ impl AccessKeyListeners {
                         }
                         keys.repeat.set(None);
                         let alt = event.keystroke.modifiers.alt;
-                        let editors = if alt { live(&keys.editors) } else { vec![] };
+                        let editors = if !event.keystroke.is_modifier_key() {
+                            live(&keys.editors)
+                        } else {
+                            vec![]
+                        };
                         let composing =
                             editors.iter().any(|editor| editor.is_composing(window, cx));
                         keys.composing.set(composing);
@@ -1113,9 +1184,14 @@ impl AccessKeyListeners {
                     if window.window_handle() == id
                         && event.action.is_none()
                         && !keys.composing.get()
-                        && let Some(asked) = asked(&event.keystroke, event.input_preference, cx)
                     {
-                        keys.answer(&event.keystroke.key, asked, window, cx);
+                        if let Some(asked) = asked(&event.keystroke, event.input_preference, cx) {
+                            keys.answer(&event.keystroke.key, asked, window, cx);
+                        } else if let Some(plain) =
+                            asked_plain(&event.keystroke, event.input_preference, cx)
+                        {
+                            keys.answer_plain(event, plain, window, cx);
+                        }
                     }
                 }
             }),
@@ -1415,17 +1491,30 @@ impl AccessKeys {
             return false;
         }
         let repeated = self.pressed.borrow().as_ref().is_some_and(|p| p.repeated);
-        let Some(letters) = asked(keystroke, event.input_preference, cx) else {
-            return false;
-        };
         let now = cx.background_executor().now();
         let held_from_elsewhere = !repeated && self.is_from_elsewhere(&keystroke.key, now);
-        match self.search_surfaces(event, letters, repeated, held_from_elsewhere, window, cx) {
+        let outcome = if let Some(letters) = asked(keystroke, event.input_preference, cx) {
+            self.search_surfaces(event, letters, repeated, held_from_elsewhere, window, cx)
+        } else if let Some(letter) = asked_plain(keystroke, event.input_preference, cx)
+            && !self.is_typing_focus(&event.context_stack, window, cx)
+            && has_available_binding(event, window, cx)
+        {
+            // Intercept a plain letter early only when an outside binding would
+            // otherwise steal it before the surface sees it.
+            self.search_plain(event, letter, repeated, held_from_elsewhere, window, cx)
+        } else {
+            Early::None
+        };
+        self.record_early(&keystroke.key, outcome, held_from_elsewhere)
+    }
+
+    fn record_early(&self, key: &str, outcome: Early, held_from_elsewhere: bool) -> bool {
+        match outcome {
             Early::Answered => {
                 if let Some(pressed) = self.pressed.borrow_mut().as_mut() {
                     pressed.early = true;
                 }
-                self.answered.replace(Some(keystroke.key.clone()));
+                self.answered.replace(Some(key.to_owned()));
                 true
             }
             Early::Swallowed => {
@@ -1437,6 +1526,80 @@ impl AccessKeys {
             }
             Early::None => false,
         }
+    }
+
+    /// Whether focus is currently in a text field, editor, menu, picker or
+    /// type-ahead list/tree that owns plain letters.
+    fn is_typing_focus(&self, context_stack: &[KeyContext], window: &Window, cx: &App) -> bool {
+        if self.composing.get()
+            || is_focus_in_popup(window, cx)
+            || live(&self.bars)
+                .iter()
+                .any(|bar| bar.menu_with_focus(window, cx).is_some())
+            || live(&self.editors)
+                .iter()
+                .any(|editor| editor.is_focused(window, cx))
+            || live(&self.type_ahead)
+                .iter()
+                .any(|handle| handle.is_focused(window))
+        {
+            return true;
+        }
+        context_stack.iter().any(|ctx| {
+            ctx.contains("Input")
+                || ctx.contains("FluentTextHost")
+                || ctx.contains("FluentTimePicker")
+                || ctx.contains("TimeField")
+                || ctx.contains("FluentMenu")
+                || ctx.contains("FluentMenuList")
+                || ctx.contains("FluentListbox")
+        })
+    }
+
+    /// Checks only the topmost surface layer for a plain letter `letter`. A
+    /// surface without `access_keys_without_alt` over one that has it blocks
+    /// plain letters from falling through to the surface behind.
+    fn search_plain(
+        &self,
+        event: &KeystrokeEvent,
+        letter: char,
+        repeated: bool,
+        held_from_elsewhere: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Early {
+        if !live(&self.surfaces).iter().any(|s| s.without_alt)
+            || is_focus_in_popup(window, cx)
+            || live(&self.bars)
+                .iter()
+                .any(|bar| bar.menu_with_focus(window, cx).is_some())
+        {
+            return Early::None;
+        }
+        let (layers, _) = self.layers(letter, window, cx);
+        let Some(top) = layers.first() else {
+            return Early::None;
+        };
+        let Some(surface) = top
+            .surface
+            .as_ref()
+            .filter(|s| s.without_alt && (top.has_focus || s.reach == AccessKeyReach::Modal))
+        else {
+            return Early::None;
+        };
+        let matching = self.matching(top, window, cx);
+        if matching.is_empty() || is_bound_inside(event, &surface.root, window, cx) {
+            return Early::None;
+        }
+        if repeated || (held_from_elsewhere && surface.reach.is_closed()) {
+            return if surface.reach.is_closed() {
+                Early::Swallowed
+            } else {
+                Early::None
+            };
+        }
+        self.go_to(&event.keystroke.key, letter, &matching, window, cx);
+        Early::Answered
     }
 
     /// Finds what the letters are for in the surfaces over the page that come
@@ -1515,16 +1678,60 @@ impl AccessKeys {
         Early::None
     }
 
+    fn flush_stale(&self, window: &mut Window, cx: &mut App) {
+        if self.stale.replace(false) {
+            // `finish` ran in the interceptor, after GPUI's pre-key draw: a
+            // press may have changed the view or a rollback moved a region.
+            window.draw(cx).clear(cx);
+            while self.finish(window, cx) {
+                window.draw(cx).clear(cx);
+            }
+            cx.propagate();
+        }
+    }
+
+    fn take_held(&self, was_answered: bool, window: &Window, cx: &App) -> bool {
+        match self.repeat.take() {
+            Some(true) => true,
+            Some(false) => self.is_repeat(window, cx),
+            None => was_answered && self.pressed.borrow().as_ref().is_some_and(|p| p.repeated),
+        }
+    }
+
+    /// Answers a plain letter without Alt for the topmost opted-in surface,
+    /// after bindings and `on_key_down` handlers have had first turn.
+    fn answer_plain(
+        &self,
+        event: &KeystrokeEvent,
+        letter: char,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if !live(&self.surfaces).iter().any(|s| s.without_alt)
+            || self.is_typing_focus(&event.context_stack, window, cx)
+        {
+            return;
+        }
+        self.flush_stale(window, cx);
+        let was_answered = self.answered.borrow().is_some();
+        let repeated = self.pressed.borrow().as_ref().is_some_and(|p| p.repeated);
+        let held = self.take_held(was_answered, window, cx) || repeated;
+        let now = cx.background_executor().now();
+        let held_from_elsewhere = !held && self.is_from_elsewhere(&event.keystroke.key, now);
+        let outcome = self.search_plain(event, letter, held, held_from_elsewhere, window, cx);
+        if self.record_early(&event.keystroke.key, outcome, held_from_elsewhere)
+            || (held && was_answered)
+        {
+            cx.stop_propagation();
+        }
+    }
+
     /// Answers Alt and the key the platform names `key` once, however long it
     /// is held.
     fn answer(&self, key: &str, letters: Letters, window: &mut Window, cx: &mut App) {
         // The interceptor dropped another key's.
         let was_answered = self.answered.borrow().is_some();
-        let held = match self.repeat.take() {
-            Some(true) => true,
-            Some(false) => self.is_repeat(window, cx),
-            None => was_answered && self.pressed.borrow().as_ref().is_some_and(|p| p.repeated),
-        };
+        let held = self.take_held(was_answered, window, cx);
         let answered = if held {
             was_answered
         } else {
@@ -1566,15 +1773,7 @@ impl AccessKeys {
     /// Finds what the letters of the key `key` are for, everywhere for the
     /// first before the second. Returns whether anything was.
     fn search(&self, key: &str, letters: Letters, window: &mut Window, cx: &mut App) -> bool {
-        if self.stale.replace(false) {
-            // `finish` ran in the interceptor, after GPUI's pre-key draw: a
-            // press may have changed the view or a rollback moved a region.
-            window.draw(cx).clear(cx);
-            while self.finish(window, cx) {
-                window.draw(cx).clear(cx);
-            }
-            cx.propagate();
-        }
+        self.flush_stale(window, cx);
         if self.targets.borrow().is_empty() && self.bars.borrow().is_empty() {
             return false;
         }
@@ -1888,6 +2087,21 @@ impl AccessKeys {
         }
         true
     }
+}
+
+/// Whether any available binding (single- or multi-stroke) matches `event`.
+fn has_available_binding(event: &KeystrokeEvent, window: &Window, cx: &App) -> bool {
+    let input = std::slice::from_ref(&event.keystroke);
+    let keymap = cx.key_bindings();
+    let (bindings, _) = keymap
+        .borrow()
+        .bindings_for_input(input, &event.context_stack);
+    let is_available = |binding: &KeyBinding| window.is_action_available(binding.action(), cx);
+    bindings.iter().any(is_available)
+        || window
+            .possible_bindings_for_input(input)
+            .iter()
+            .any(is_available)
 }
 
 /// Whether the keystroke of `event` is bound, alone or as the start of a

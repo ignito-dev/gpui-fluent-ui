@@ -245,6 +245,18 @@ Of two surfaces on the page, the one that opened later counts as over the other.
 in a surface answers its letters from the page too, as one in a non-modal
 `Dialog` does; `window_keys(false)` turns that off.
 
+A `Dialog` or an `AccessKeySurface` can opt into `access_keys_without_alt(true)`
+(off by default) so a plain letter presses a control with that access key
+without Alt, as in a Windows message box. Use it only on dialogs without a text
+field. Only the topmost active surface answers — a surface without the switch
+above it never lets plain letters fall through — and a key counts only when the
+character typed is the letter itself (ignoring case), so Shift works and AltGr
+(such as `€` on E) does not. It yields to Fluent text fields, editors, IME
+composition, held keys and focused lists, trees, pickers or menus with
+type-ahead (a custom application `EntityInputHandler` needs an `"Input"` key
+context or its own `on_key_down` handler). Underlines follow the usual rules
+and macOS does nothing.
+
 ## Actions
 
 - [Button](button.md): an action taken with a click, Enter or Space

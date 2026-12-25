@@ -2656,6 +2656,7 @@ impl RenderOnce for Tree {
             .on_action(window.listener_for(&self.state, TreeState::on_toggle))
             .when(type_ahead, |this| {
                 this.on_key_down(window.listener_for(&self.state, TreeState::on_key_down))
+                    .child(crate::access_key::type_ahead_guard(&focus_handle))
             })
             .on_key_down(crate::dialog::block_default_action_bubble)
             .relative()

@@ -573,6 +573,10 @@ fn is_active_composing<S: ComposingHost>(state: &Entity<S>, window: &Window, cx:
 struct HostEditor<S>(Entity<S>);
 
 impl<S: ComposingHost> crate::access_key::Editor for HostEditor<S> {
+    fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.0.read(cx).focus_handle(cx).is_focused(window)
+    }
+
     fn is_composing(&self, window: &Window, cx: &App) -> bool {
         is_active_composing(&self.0, window, cx)
     }

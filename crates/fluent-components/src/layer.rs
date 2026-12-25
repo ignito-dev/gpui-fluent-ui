@@ -317,12 +317,25 @@ impl InLayer {
     /// layer.
     #[cfg(any(feature = "dialog", feature = "drawer"))]
     pub(crate) fn with_access_keys(
-        mut self,
+        self,
         root: &gpui_kit::FocusHandle,
         reach: AccessKeyReach,
     ) -> Self {
+        self.with_access_keys_options(root, reach, false)
+    }
+
+    /// As [`with_access_keys`](Self::with_access_keys), also saying whether a
+    /// plain letter without Alt works a control in the surface.
+    #[cfg(any(feature = "dialog", feature = "drawer"))]
+    pub(crate) fn with_access_keys_options(
+        mut self,
+        root: &gpui_kit::FocusHandle,
+        reach: AccessKeyReach,
+        without_alt: bool,
+    ) -> Self {
         self.content = AccessKeySurface::new(root, self.content)
             .with_reach(reach)
+            .access_keys_without_alt(without_alt)
             .into_any_element();
         self
     }

@@ -131,6 +131,7 @@ pub struct Dialog {
     on_open_change: Option<OpenChangeHandler>,
     initial_focus: Option<FocusHandle>,
     default_action: Option<DefaultAction>,
+    access_keys_without_alt: bool,
     style: StyleRefinement,
 }
 
@@ -164,6 +165,7 @@ impl Dialog {
             on_open_change: None,
             initial_focus: None,
             default_action: None,
+            access_keys_without_alt: false,
             style: StyleRefinement::default(),
         }
     }
@@ -379,6 +381,26 @@ impl Dialog {
         handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_open_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Lets a plain letter press the control in this dialog that carries that
+    /// access key, without holding Alt, as in a Windows message box. Off by
+    /// default.
+    ///
+    /// Intended for dialogs without a text field, such as a confirmation or
+    /// save prompt. Counts only when the character typed is the letter itself
+    /// (ignoring case), so Shift works and AltGr (`€` on E) does not. Only the
+    /// topmost active surface answers: a surface over this dialog without the
+    /// switch never lets plain letters through. Yields to Fluent text fields,
+    /// editors, IME composition, held keys and focused lists, trees, pickers or
+    /// menus with type-ahead (custom application `EntityInputHandler`s outside
+    /// Fluent's fields need an `"Input"` key context or their own `on_key_down`
+    /// handler). Underlines follow the usual rules (shown from the start when
+    /// the keyboard opened the dialog, and otherwise once Alt is pressed). Does
+    /// nothing on macOS, as for all access keys.
+    pub fn access_keys_without_alt(mut self, enabled: bool) -> Self {
+        self.access_keys_without_alt = enabled;
         self
     }
 }
@@ -2691,7 +2713,8 @@ impl RenderOnce for Dialog {
         } else {
             AccessKeyReach::WhileFocused
         };
-        let surface = surface.with_access_keys(&focus_handle, reach);
+        let surface =
+            surface.with_access_keys_options(&focus_handle, reach, self.access_keys_without_alt);
         let popup = DialogPopup::new()
             .w_full()
             .max_w(max_width)

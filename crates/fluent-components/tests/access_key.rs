@@ -14,10 +14,11 @@ use fluent_components::{
     AccessKey, AccessKeyReach, AccessKeySurface, AutoSuggestBox, AutoSuggestBoxState, Button,
     Checkbox, Combobox, ComboboxState, CompoundButton, ContextMenu, DatePicker, DatePickerState,
     Dialog, DialogModalType, Drawer, DrawerModalType, Dropdown, DropdownState, Editor, EditorState,
-    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, Menu, MenuBar,
-    MenuBarMenu, MenuItem, MenuList, Popover, Radio, RadioGroup, SearchBox, Select, SpinButton,
-    SplitButton, Switch, TagPicker, TagPickerState, TeachingPopover, Textarea, TextareaState,
-    VirtualList, VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
+    Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, List, ListRow,
+    ListState, ListboxOption, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Popover, Radio,
+    RadioGroup, SearchBox, Select, SpinButton, SplitButton, Switch, TagPicker, TagPickerState,
+    TeachingPopover, Textarea, TextareaState, Tree, TreeItem, TreeState, VirtualList,
+    VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{DialogHandle, TestSupportExt as _};
@@ -7040,5 +7041,462 @@ fn a_modal_surface_opened_by_key_timer_or_click_ignores_a_held_key(cx: &mut Test
             });
             cx.update(|cx| cx.clear_key_bindings());
         }
+    }
+}
+
+// --- letters without Alt -----------------------------------------------------
+
+#[gpui_kit::test]
+fn a_dialog_with_plain_access_keys_answers_letters_without_alt(cx: &mut TestAppContext) {
+    // Default (off): plain letters do nothing; Alt+letter still works.
+    let dialog = DialogHandle::new(true);
+    let (window, log) = mount_app(cx, {
+        let dialog = dialog.clone();
+        move |log, _, _| {
+            vec![
+                Dialog::new("confirm", &dialog)
+                    .title("Save changes?")
+                    .action(button(log, "save", "Save", 's'))
+                    .action(button(log, "no", "Don't save", 'n'))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        key(window, "n", cx);
+        assert_eq!(taken(&log), [""; 0]);
+        key(window, "alt-n", cx);
+        assert_eq!(taken(&log), ["no"]);
+    });
+
+    // Opt-in on modal Dialog: plain letter, Shift+letter, modifiers, AltGr
+    // ("€" on E, "ń" on N with Modifiers::default as on Linux), disabled,
+    // outside bindings, held key within 0.7 s of activation (focused and
+    // unfocused, with and without outside binding), and underline rules.
+    for os in PLATFORMS {
+        let dialog = DialogHandle::new(false);
+        let (window, log) = mount_app(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                vec![
+                    button(log, "page", "Page", 'p').into_any_element(),
+                    Dialog::new("confirm", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Save changes?")
+                        .action(button(log, "save", "Save", 's'))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .action(button(log, "export", "Export", 'e'))
+                        .action(button(log, "off", "Skip", 'k').disabled(true))
+                        .into_any_element(),
+                ]
+            }
+        });
+        set_os(cx, os);
+        bind(cx, "n", None);
+        hear_everywhere(cx, &log);
+        on(cx, window, |window, cx| {
+            // Opened with pointer: underlines follow the present rules.
+            window.click("document", cx);
+            dialog.open(window, cx);
+            settle(window, cx);
+            assert_eq!(underlines(window), 0, "{os:?} pointer-opened");
+
+            // Plain letter and Shift+letter answer.
+            key(window, "n", cx);
+            assert_eq!(taken(&log), ["no"], "{os:?} plain letter");
+            key(window, "shift-s", cx);
+            assert_eq!(taken(&log), ["save"], "{os:?} shift+letter");
+            // Modifiers other than Shift do not answer.
+            for rejected in ["ctrl-n", "ctrl-alt-n", "cmd-n", "fn-n"] {
+                key(window, rejected, cx);
+            }
+            // AltGr on Linux drops the modifier and emits a different typed
+            // character on the physical key (e.g. "€" on "e", "ś" on "s"):
+            // must not match 'e' or 's'.
+            type_key(window, "e", "€", Modifiers::default(), cx);
+            type_key(window, "s", "ś", Modifiers::default(), cx);
+            assert_eq!(taken(&log), [""; 0], "{os:?} modifiers and AltGr");
+            type_key(window, "n", "ń", Modifiers::default(), cx);
+            assert!(
+                !taken(&log).iter().any(|entry| entry == "no"),
+                "{os:?} AltGr on n must not activate Don't save"
+            );
+            // Disabled control does not answer; page control is not reached.
+            key(window, "k", cx);
+            key(window, "p", cx);
+            assert_eq!(taken(&log), [""; 0], "{os:?} disabled and page");
+
+            // Held plain key from before opening does not answer or leak.
+            dialog.close(window, cx);
+            settle(window, cx);
+            window.key_down("n", false, cx);
+            let _ = taken(&log);
+            dialog.open(window, cx);
+            settle(window, cx);
+            window.key_down("n", false, cx);
+            assert_eq!(taken(&log), [""; 0], "{os:?} held plain key");
+            window.key_up("n", cx);
+            window.key_down("n", false, cx);
+            assert_eq!(taken(&log), ["no"], "{os:?} fresh plain key after release");
+            window.key_up("n", cx);
+        });
+        // Held plain key arriving within 0.7 s of activation (focused and
+        // unfocused, `is_held: false`) is swallowed without leaking to page.
+        for has_focus in [true, false] {
+            gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+            activate(cx, window);
+            if !has_focus {
+                on(cx, window, |window, cx| {
+                    window.blur(cx);
+                    settle(window, cx);
+                    window.blur(cx);
+                });
+            }
+            wait(cx, 200);
+            on(cx, window, |window, cx| {
+                if !has_focus {
+                    window.blur(cx);
+                }
+                window.key_down("n", false, cx);
+                window.key_down("e", false, cx);
+            });
+            assert_eq!(
+                taken(&log),
+                [""; 0],
+                "{os:?} plain within 0.7s focus={has_focus}"
+            );
+            wait(cx, 750);
+            on(cx, window, |window, cx| {
+                if !has_focus {
+                    window.blur(cx);
+                }
+                window.key_down("e", false, cx);
+                settle(window, cx);
+                window.key_up("e", cx);
+            });
+            assert_eq!(
+                taken(&log),
+                ["export"],
+                "{os:?} plain after quiet focus={has_focus}"
+            );
+        }
+        cx.update(|cx| cx.clear_key_bindings());
+    }
+
+    // A surface WITHOUT the switch over one WITH it never lets plain letters
+    // fall through to the dialog behind.
+    {
+        let behind = DialogHandle::new(true);
+        let front = DialogHandle::new(true);
+        let front_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let behind = behind.clone();
+            let front = front.clone();
+            let front_focus = front_focus.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("behind", &behind)
+                        .access_keys_without_alt(true)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                    Dialog::new("front", &front)
+                        .non_modal()
+                        .title("Details")
+                        .child(div().track_focus(&front_focus).size(px(10.)))
+                        .action(button(log, "close-front", "Close", 'c'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            front_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(
+                taken(&log),
+                [""; 0],
+                "front dialog without switch blocks behind"
+            );
+            front.close(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(
+                taken(&log),
+                ["no"],
+                "behind dialog answers once front closes"
+            );
+        });
+    }
+
+    // Non-modal Dialog and AccessKeySurface: only while focused in the surface.
+    {
+        let non_modal = DialogHandle::new(true);
+        let nm_focus = cx.update(|cx| cx.focus_handle());
+        let custom_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let non_modal = non_modal.clone();
+            let nm_focus = nm_focus.clone();
+            let custom_focus = custom_focus.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("nm", &non_modal)
+                        .non_modal()
+                        .access_keys_without_alt(true)
+                        .title("Choice")
+                        .child(div().track_focus(&nm_focus).size(px(10.)))
+                        .action(button(log, "nm-no", "No", 'n'))
+                        .into_any_element(),
+                    deferred(
+                        AccessKeySurface::new(
+                            &custom_focus,
+                            div()
+                                .track_focus(&custom_focus)
+                                .absolute()
+                                .top(px(200.))
+                                .left(px(200.))
+                                .child(button(log, "surf-go", "Go", 'g')),
+                        )
+                        .with_reach(AccessKeyReach::Anywhere)
+                        .access_keys_without_alt(true),
+                    )
+                    .into_any_element(),
+                ]
+            }
+        });
+        on(cx, window, |window, cx| {
+            key(window, "n", cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            nm_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), ["nm-no"]);
+            window.click("document", cx);
+            key(window, "n", cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            custom_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "g", cx);
+            assert_eq!(taken(&log), ["surf-go"]);
+        });
+    }
+
+    // Nothing on macOS.
+    {
+        let dialog = DialogHandle::new(true);
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            move |log, _, _| {
+                vec![
+                    Dialog::new("confirm", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Save changes?")
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        set_os(cx, OperatingSystem::Mac);
+        on(cx, window, |window, cx| {
+            window.refresh();
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn plain_access_keys_yield_to_typing_composition_and_type_ahead(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
+
+    // 1. Text field, Textarea, Editor, and IME composition.
+    {
+        let dialog = DialogHandle::new(true);
+        let input_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+        let area_slot: Rc<RefCell<Option<Entity<TextareaState>>>> = Rc::default();
+        let editor_slot: Rc<RefCell<Option<Entity<EditorState>>>> = Rc::default();
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            let input_slot = input_slot.clone();
+            let area_slot = area_slot.clone();
+            let editor_slot = editor_slot.clone();
+            move |log, window, cx| {
+                let input = window.use_keyed_state("in", cx, InputState::new);
+                let area = window.use_keyed_state("area", cx, TextareaState::new);
+                let ed = window.use_keyed_state("ed", cx, EditorState::new);
+                *input_slot.borrow_mut() = Some(input.clone());
+                *area_slot.borrow_mut() = Some(area.clone());
+                *editor_slot.borrow_mut() = Some(ed.clone());
+                vec![
+                    Dialog::new("form", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Edit")
+                        .child(Input::new(&input).id("field"))
+                        .child(Textarea::new(&area).id("area"))
+                        .child(Editor::new(&ed).id("editor"))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let input = input_slot.borrow().clone().unwrap();
+        let area = area_slot.borrow().clone().unwrap();
+        let ed = editor_slot.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            input.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(input.read(cx).value(), "n");
+
+            TestInput::new(
+                ElementInputHandler::new(Bounds::default(), input.clone()),
+                window,
+            )
+            .compose_text(None, "に", None, cx);
+            window.key_down("n", false, cx);
+            window.key_up("n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert!(input.read(cx).is_composing());
+            key(window, "escape", cx);
+            assert!(!input.read(cx).is_composing());
+            assert!(dialog.is_open());
+
+            area.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(area.read(cx).value(), "n");
+
+            ed.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(ed.read(cx).value(), "n");
+
+            key(window, "alt-n", cx);
+            assert_eq!(taken(&log), ["no"]);
+        });
+    }
+
+    // 2. List and Tree with type-ahead, Dropdown, Menu, and custom on_key_down
+    // win over plain letters.
+    {
+        let dialog = DialogHandle::new(true);
+        let list_slot: Rc<RefCell<Option<Entity<ListState>>>> = Rc::default();
+        let no_ta_slot: Rc<RefCell<Option<Entity<ListState>>>> = Rc::default();
+        let tree_slot: Rc<RefCell<Option<Entity<TreeState>>>> = Rc::default();
+        let dropdown_slot: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+        let custom_focus = cx.update(|cx| cx.focus_handle());
+        let (window, log) = mount_page(cx, {
+            let dialog = dialog.clone();
+            let list_slot = list_slot.clone();
+            let no_ta_slot = no_ta_slot.clone();
+            let tree_slot = tree_slot.clone();
+            let dropdown_slot = dropdown_slot.clone();
+            let custom_focus = custom_focus.clone();
+            move |log, window, cx| {
+                let list = window.use_keyed_state("list", cx, |_, cx| {
+                    ListState::new(cx)
+                        .with_rows([ListRow::new("a", "Alpha"), ListRow::new("b", "Beta")])
+                });
+                let list_no_ta = window.use_keyed_state("list-no-ta", cx, |_, cx| {
+                    ListState::new(cx)
+                        .type_ahead(false)
+                        .with_rows([ListRow::new("a", "Alpha")])
+                });
+                let tree = window.use_keyed_state("tree", cx, |_, cx| {
+                    TreeState::new(cx).with_items(
+                        [TreeItem::new("a", "Alpha"), TreeItem::new("b", "Beta")],
+                        cx,
+                    )
+                });
+                let dropdown = window.use_keyed_state("dd", cx, DropdownState::new);
+                let custom_log = log.clone();
+                *list_slot.borrow_mut() = Some(list.clone());
+                *no_ta_slot.borrow_mut() = Some(list_no_ta.clone());
+                *tree_slot.borrow_mut() = Some(tree.clone());
+                *dropdown_slot.borrow_mut() = Some(dropdown.clone());
+                vec![
+                    Dialog::new("pick", &dialog)
+                        .access_keys_without_alt(true)
+                        .title("Choose")
+                        .child(List::new("ta-list", &list).w(px(200.)))
+                        .child(List::new("plain-list", &list_no_ta).w(px(200.)))
+                        .child(Tree::new("ta-tree", &tree).w(px(200.)))
+                        .child(Dropdown::new("dd", &dropdown).options([
+                            ListboxOption::new("a", "Alpha"),
+                            ListboxOption::new("b", "Beta"),
+                        ]))
+                        .child(
+                            Menu::new("menu")
+                                .trigger(Button::new("menu-btn").label("Menu"))
+                                .item(MenuItem::new("alpha", "Alpha").access_key('a'))
+                                .item(MenuItem::new("beta", "Beta")),
+                        )
+                        .child(
+                            div()
+                                .id("custom")
+                                .track_focus(&custom_focus)
+                                .size(px(20.))
+                                .on_key_down(move |event, _, cx| {
+                                    if event.keystroke.key == "n" {
+                                        custom_log.borrow_mut().push("custom".into());
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                        )
+                        .action(button(log, "btn-b", "Back", 'b'))
+                        .action(button(log, "no", "Don't save", 'n'))
+                        .into_any_element(),
+                ]
+            }
+        });
+        let list = list_slot.borrow().clone().unwrap();
+        let list_no_ta = no_ta_slot.borrow().clone().unwrap();
+        let tree = tree_slot.borrow().clone().unwrap();
+        let dropdown = dropdown_slot.borrow().clone().unwrap();
+        on(cx, window, |window, cx| {
+            list.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "b", cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(list.read(cx).cursor(), 1);
+
+            tree.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "b", cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            assert_eq!(tree.read(cx).cursor(cx), 1);
+
+            dropdown.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "b", cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            key(window, "escape", cx);
+
+            window.click("menu-btn", cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), [""; 0]);
+            key(window, "escape", cx);
+
+            custom_focus.focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), ["custom"]);
+
+            list_no_ta.read(cx).focus_handle(cx).focus(window, cx);
+            settle(window, cx);
+            key(window, "n", cx);
+            assert_eq!(taken(&log), ["no"]);
+        });
     }
 }
