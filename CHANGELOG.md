@@ -23,6 +23,10 @@
   leave focus where it is while a pointer click still focuses it.
   `Button::focus_on_press(false)` keeps its existing meaning for both pointer
   presses and access keys unless `focus_on_access_key` overrides it.
+- `Text::access_key` underlines a letter in custom text whenever the surface
+  it is drawn in shows its access keys (for example, a title over a
+  description inside a `Button`). It draws the underline only, is not a
+  target, announces no shortcut and does nothing on macOS.
 
 ## 0.3.2-alpha (2026-12-24)
 

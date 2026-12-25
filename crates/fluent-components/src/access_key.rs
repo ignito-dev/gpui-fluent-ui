@@ -618,6 +618,7 @@ const AFTER_ACTIVE: Duration = Duration::from_millis(700);
 pub(crate) struct AccessKeys {
     targets: RefCell<Vec<Weak<Target>>>,
     claims: RefCell<Vec<Weak<Claim>>>,
+    underlines: RefCell<Vec<Weak<()>>>,
     surfaces: RefCell<Vec<Weak<Surface>>>,
     bars: RefCell<Vec<Weak<dyn Bar>>>,
     /// Whether Alt is held, so the underlines show.
@@ -769,6 +770,16 @@ fn add<T: ?Sized>(all: &RefCell<Vec<Weak<T>>>, new: &Rc<T>) {
 pub(crate) fn add_bar(bar: &Rc<dyn Bar>, window: &Window, cx: &App) {
     if let Some(keys) = of(window, cx) {
         add(&keys.bars, bar);
+    }
+}
+
+/// Notes that an element drawn in this frame can show an access-key underline,
+/// even when it is not itself a target (such as `Text::access_key`).
+pub(crate) fn mark_underline(window: &mut Window, cx: &App) {
+    if let Some(keys) = of(window, cx) {
+        let marker = Rc::new(());
+        add(&keys.underlines, &marker);
+        hold(marker, window);
     }
 }
 
@@ -1269,7 +1280,7 @@ impl AccessKeyListeners {
             && is_alt(window.modifiers(), cx);
         if self.keys.shown.get() && !held {
             self.let_go(window, cx);
-        } else if !self.keys.shown.get() && held && self.keys.has_targets() {
+        } else if !self.keys.shown.get() && held && self.keys.has_underlines() {
             self.keys.shown.set(true);
             window.defer(cx, |window, _| window.refresh());
         }
@@ -1364,6 +1375,15 @@ impl AccessKeys {
         self.targets.borrow().iter().any(|t| t.strong_count() > 0)
     }
 
+    fn has_underlines(&self) -> bool {
+        self.has_targets()
+            || self
+                .underlines
+                .borrow()
+                .iter()
+                .any(|u| u.strong_count() > 0)
+    }
+
     /// Underlines the letters of the open surfaces until they close, but for
     /// those behind a modal one.
     fn keep_underlined(&self) {
@@ -1382,7 +1402,7 @@ impl AccessKeys {
             self.keep_underlined();
         }
         // A window of controls with no access keys is left alone.
-        if !self.shown.get() && self.has_targets() {
+        if !self.shown.get() && self.has_underlines() {
             self.shown.set(true);
             window.refresh();
         }

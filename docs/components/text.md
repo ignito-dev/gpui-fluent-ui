@@ -53,6 +53,7 @@ impl Render for Summary {
 | Colour | `with_color(Hsla)` | An exact colour in place of the tone. It does not follow the appearance |
 | Alignment | `with_alignment(TextAlignment)` | `Start` (default), `Center`, `End`. `Justify` is set as `Start`. Under a right-to-left layout direction, `Start` aligns right and `End` aligns left. When unset, a `Text` inside a centred container inherits that centring in both directions; calling `with_alignment(TextAlignment::Start)` (or `Justify`) overrides an inherited alignment in both LTR and RTL |
 | Wrapping | `wrap(bool)` | On by default: a text too long for its box continues on another line. Off, it stays on one line and is cut at the edge of its box: left-to-right text aligned to the right, as in a right-to-left layout, at its beginning. `truncate()` keeps the beginning and adds an ellipsis |
+| Access key | `access_key(impl Into<AccessKey>)` | Underlines the letter when the surface it is drawn in shows its access keys (Alt held on the page, a keyboard-opened or Alt-activated surface, or `change_always_show_access_keys(true)`). Draws the underline only: it is not a target, answers no key and announces no shortcut. For a control whose label is built from child `Text` elements, such as a `Button` with a title over a description. Does nothing on macOS or on `Text::empty()` |
 | Id | `with_id(impl Into<ElementId>)` | An id under which a UI test finds and measures the text's box |
 
 The roles, as size over line height in pixels:

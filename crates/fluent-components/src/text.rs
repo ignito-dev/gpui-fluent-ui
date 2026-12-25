@@ -329,6 +329,7 @@ pub struct Text {
     tone: TextTone,
     color: Option<Hsla>,
     underline_key: Option<AccessKey>,
+    standalone_underline: bool,
     style: StyleRefinement,
     children: SmallVec<[AnyElement; 1]>,
 }
@@ -356,6 +357,7 @@ impl Text {
             tone: TextTone::default(),
             color: None,
             underline_key: None,
+            standalone_underline: false,
             style: StyleRefinement::default(),
             children: SmallVec::from_iter([text.into_any_element()]),
         }
@@ -381,6 +383,7 @@ impl Text {
             tone: TextTone::default(),
             color: None,
             underline_key: None,
+            standalone_underline: false,
             style: StyleRefinement::default(),
             children: SmallVec::new(),
         }
@@ -401,6 +404,24 @@ impl Text {
     /// Underlines `key` in the text while the window shows its access keys.
     pub(crate) fn underline_key(mut self, key: Option<AccessKey>) -> Self {
         self.underline_key = key;
+        self
+    }
+
+    /// Underlines `key` in the text while the surface it is drawn in shows its
+    /// access keys: while Alt is held on the page, in a `Dialog`, `Drawer`,
+    /// `Popover` or [`AccessKeySurface`](crate::AccessKeySurface) that the
+    /// keyboard opened or Alt was pressed in, and whenever
+    /// [`change_always_show_access_keys`](crate::change_always_show_access_keys)
+    /// is on.
+    ///
+    /// This only draws the underline: the text is not a target, takes no
+    /// focus, answers no key and announces no shortcut. Give `access_key` to
+    /// the control whose content the text is part of, such as a `Button` with
+    /// child elements in place of `Button::label`. Does nothing on macOS or on
+    /// [`Text::empty`].
+    pub fn access_key(mut self, key: impl Into<AccessKey>) -> Self {
+        self.underline_key = Some(key.into());
+        self.standalone_underline = true;
         self
     }
 
@@ -557,12 +578,18 @@ impl RenderOnce for Text {
         use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _};
 
         if let Some(content) = &self.content
-            && let Some(at) = crate::access_key::shown(content, self.underline_key, window, cx)
+            && let Some(key) = self.underline_key
             && let Some(plain) = self.children.first_mut()
         {
-            let thickness = cx.fluent().stroke.thin;
-            *plain =
-                crate::access_key::underlined(content.clone(), at, thickness).into_any_element();
+            if let Some(at) = crate::access_key::shown(content, Some(key), window, cx) {
+                let thickness = cx.fluent().stroke.thin;
+                *plain = crate::access_key::underlined(content.clone(), at, thickness)
+                    .into_any_element();
+            }
+            if self.standalone_underline && crate::access_key::position(content, key).is_some() {
+                let inner = std::mem::replace(plain, gpui_kit::Empty.into_any_element());
+                *plain = UnderlineHint(inner).into_any_element();
+            }
         }
 
         let rtl = LayoutDirection::global(cx).is_rtl();
@@ -644,6 +671,59 @@ fn announce(text: Stateful<Div>, content: SharedString, heading: Option<usize>) 
             .aria_label(content)
             .aria_level(level - 1),
         None => text.role(Role::Label).aria_value(content),
+    }
+}
+
+/// Marks a painted text element as able to show an access-key underline so
+/// pressing Alt redraws the window even when no control registered a target.
+struct UnderlineHint(AnyElement);
+
+impl Element for UnderlineHint {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.0.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        _: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        crate::access_key::mark_underline(window, cx);
+        self.0.paint(window, cx);
     }
 }
 

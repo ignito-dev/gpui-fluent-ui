@@ -85,6 +85,12 @@ control's focus handle. The key and a click on the label then focus the control:
 Label::new("Name").access_key('n').for_control(&self.name.focus_handle(cx))
 ```
 
+For a control whose visible content you build from child elements yourself —
+such as a `Button` with a title over a description in place of `Button::label` —
+give `access_key` to the control as usual and `Text::access_key` to the title
+text so the letter is underlined whenever the surface it is drawn in shows its
+access keys. `Text::access_key` only draws the underline and is not a target.
+
 Any letter a key types without AltGr can be an access key: `'н'`, `'ö'`, `'ı'`.
 On a keyboard layout with letters of another script, a key first stands for the
 letter it types, everywhere in the window, and only if no control has that for

@@ -17,7 +17,7 @@ use fluent_components::{
     Field, FontPicker, FontPickerState, InfoLabel, Input, InputState, Label, List, ListRow,
     ListState, ListboxOption, Menu, MenuBar, MenuBarMenu, MenuItem, MenuList, Popover, Radio,
     RadioGroup, SearchBox, Select, SpinButton, SplitButton, Switch, TagPicker, TagPickerState,
-    TeachingPopover, Textarea, TextareaState, Tree, TreeItem, TreeState, VirtualList,
+    TeachingPopover, Text, Textarea, TextareaState, Tree, TreeItem, TreeState, VirtualList,
     VirtualListScrollHandle, always_show_access_keys, change_always_show_access_keys,
 };
 use fluent_theme::ActiveFluentTheme as _;
@@ -7604,4 +7604,168 @@ fn a_button_can_keep_focus_on_its_access_key_while_a_click_still_focuses_it(
         assert!(is_focused(window, "document"));
     });
     assert_eq!(taken(&scrolled_log), ["far-next"]);
+}
+
+// --- underline a letter in a text of one's own -------------------------------
+
+#[gpui_kit::test]
+fn text_access_key_underlines_by_surface_without_becoming_a_target_or_repeating_to_screen_readers(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::base::v_flex;
+
+    // 1. Button with a title over a description as children: named and unnamed,
+    // plus a standalone Text::access_key (not a target), and a modal Dialog.
+    let dialog = DialogHandle::new(false);
+    let (window, log) = mount_page(cx, {
+        let dialog = dialog.clone();
+        move |log, _, _| {
+            let log_named = log.clone();
+            let log_unnamed = log.clone();
+            vec![
+                Button::new("named-header")
+                    .access_key('g')
+                    .accessibility_label("General")
+                    .on_click(move |_, _, _| log_named.borrow_mut().push("named".into()))
+                    .child(
+                        v_flex()
+                            .child(Text::new("General").access_key('g'))
+                            .child(Text::new("Language and appearance").secondary()),
+                    )
+                    .into_any_element(),
+                Button::new("unnamed-header")
+                    .access_key('u')
+                    .on_click(move |_, _, _| log_unnamed.borrow_mut().push("unnamed".into()))
+                    .child(
+                        v_flex()
+                            .child(Text::new("Updates").access_key('u'))
+                            .child(Text::new("Automatic checks").secondary()),
+                    )
+                    .into_any_element(),
+                Text::new("Extra").access_key('x').into_any_element(),
+                Text::empty().access_key('e').into_any_element(),
+                Dialog::new("modal", &dialog)
+                    .title("Confirm")
+                    .action(
+                        Button::new("dlg-btn")
+                            .access_key('d')
+                            .accessibility_label("Discard")
+                            .child(
+                                v_flex()
+                                    .child(Text::new("Discard").access_key('d'))
+                                    .child(Text::new("Lose unsaved edits").secondary()),
+                            ),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+
+    on(cx, window, |window, cx| {
+        let before = bounds_of(window, "named-header");
+        assert_eq!(underlines(window), 0);
+
+        // Alt on page underlines all three texts (named, unnamed, standalone).
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 3);
+        assert_eq!(bounds_of(window, "named-header"), before);
+        hold_alt(window, false, cx);
+        assert_eq!(underlines(window), 0);
+
+        // Standalone Text::access_key is NOT a target: Alt+X does nothing.
+        key(window, "alt-x", cx);
+        assert!(is_focused(window, "document"));
+        assert_eq!(taken(&log), [""; 0]);
+        // The buttons with children still work via their own access_key.
+        key(window, "alt-g", cx);
+        assert_eq!(taken(&log), ["named"]);
+
+        // Keyboard-opened modal Dialog underlines its Text::access_key from
+        // the start, and hides the page's behind it even while Alt is held.
+        dialog.open(window, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 1);
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 1);
+        hold_alt(window, false, cx);
+        dialog.close(window, cx);
+        settle(window, cx);
+
+        // Pointer-opened modal Dialog hides its Text::access_key until Alt.
+        window.click("document", cx);
+        dialog.open(window, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 0);
+        tap_alt(window, cx);
+        assert_eq!(underlines(window), 1);
+        dialog.close(window, cx);
+        settle(window, cx);
+
+        // Always-shown global setting underlines Text::access_key too.
+        change_always_show_access_keys(true, cx);
+        settle(window, cx);
+        assert_eq!(underlines(window), 3);
+    });
+
+    // Screen reader check while underlines are shown: nothing announced twice
+    // and standalone Text carries no shortcut.
+    let nodes = announced(cx, window);
+    let count_text = |text: &str| {
+        nodes
+            .iter()
+            .filter(|(_, aria)| {
+                aria["label"].as_str() == Some(text) || aria["value"].as_str() == Some(text)
+            })
+            .count()
+    };
+    assert_eq!(count_text("General"), 1, "named button announces once");
+    assert_eq!(
+        count_text("Language and appearance"),
+        0,
+        "named button suppresses child text nodes"
+    );
+    assert_eq!(count_text("Updates"), 1, "unnamed button title once");
+    assert_eq!(
+        count_text("Automatic checks"),
+        1,
+        "unnamed button description once"
+    );
+    assert_eq!(count_text("Extra"), 1, "standalone text once");
+    assert!(
+        nodes
+            .iter()
+            .filter(|(_, aria)| aria["value"].as_str() == Some("Extra"))
+            .all(|(_, aria)| aria["keyboard_shortcut"].is_null()),
+        "Text::access_key announces no keyboard shortcut"
+    );
+
+    // Reset global setting and check macOS underlines nothing.
+    on(cx, window, |window, cx| {
+        change_always_show_access_keys(false, cx);
+        settle(window, cx);
+    });
+    set_os(cx, OperatingSystem::Mac);
+    on(cx, window, |window, cx| {
+        window.refresh();
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 0);
+        hold_alt(window, false, cx);
+    });
+
+    // 2. Page whose ONLY access key is a standalone Text::access_key still
+    // underlines when Alt is held (and supports AccessKey::at).
+    let (solo, _) = mount_page(cx, |_, _, _| {
+        vec![
+            Text::new("Match case")
+                .access_key(AccessKey::new('c').at(6))
+                .into_any_element(),
+        ]
+    });
+    on(cx, solo, |window, cx| {
+        assert_eq!(underlines(window), 0);
+        hold_alt(window, true, cx);
+        assert_eq!(underlines(window), 1);
+        hold_alt(window, false, cx);
+        assert_eq!(underlines(window), 0);
+    });
 }
