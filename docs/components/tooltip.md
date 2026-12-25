@@ -77,6 +77,70 @@ grace period after the pointer leaves, and moves at once to the next trigger
 the pointer reaches inside that period. One line is 28px tall, and a longer
 text wraps at 240px.
 
+## Finding shown tooltips
+
+`Tooltip::shown_bounds(window, cx) -> Vec<Bounds<Pixels>>` returns the window
+coordinates of every tooltip currently shown in `window` (or an empty vector
+when none is shown). It covers tooltips brought up by the pointer or keyboard
+— including those created internally by other components — as well as
+controlled tooltips held open with `visible(true)`. When a tooltip has an
+arrow, its reported bounds cover both the bubble and the arrow. When several
+tooltips are shown at once, each is reported separately so an application can
+test overlap against any region:
+
+```rust
+use gpui_fluent_ui::{component::Tooltip, *};
+
+fn is_covered(region: Bounds<Pixels>, window: &Window, cx: &App) -> bool {
+    Tooltip::shown_bounds(window, cx)
+        .iter()
+        .any(|bounds| bounds.intersects(&region))
+}
+```
+
+Bounds are recorded as tooltips prepaint in each frame: in an event handler
+after a frame has drawn, `shown_bounds` reflects the frame on screen; during
+`Render::render` of the frame in which a tooltip first appears (before deferred
+overlays have laid out), it reflects the last completed frame.
+
+`Tooltip::observe_shown(handler, window, cx) -> Subscription` notifies a view
+whenever the shown tooltip bounds in `window` change (when a tooltip appears,
+moves, resizes, closes or has its owner removed). `handler` has the standard
+`Fn(&[Bounds<Pixels>], &mut Window, &mut App)` shape, so a view can pass
+`cx.listener(...)` directly, and runs right after the frame in which the change
+was drawn:
+
+```rust
+use gpui_fluent_ui::{component::Tooltip, *};
+
+struct Guard {
+    region: Bounds<Pixels>,
+    covered: bool,
+    _tooltips: Subscription,
+}
+
+impl Guard {
+    fn new(region: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let _tooltips = Tooltip::observe_shown(
+            cx.listener(|this, bounds: &[Bounds<Pixels>], _, cx| {
+                this.covered = bounds.iter().any(|b| b.intersects(&this.region));
+                cx.notify();
+            }),
+            window,
+            cx,
+        );
+        Self {
+            region,
+            covered: false,
+            _tooltips,
+        }
+    }
+}
+```
+
+Only `Tooltip` instances are tracked (GPUI's native `.tooltip(...)` and
+upstream chart hover overlays are not).
+
 ## Keyboard and accessibility
 
 The bubble is `Role::Tooltip`. Its text is also given to the trigger: as its

@@ -10,8 +10,9 @@
 //! [`popover`](crate::popover)'s), the keyboard side of showing and hiding,
 //! and handing the text to the trigger as its name or its description.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use fluent_theme::ActiveFluentTheme as _;
@@ -20,11 +21,12 @@ use gpui_kit::base::{
     TooltipPositioner, TooltipRequest,
 };
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Bounds, Context, DefiniteLength, ElementId, Entity,
-    EntityId, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, Length,
-    MouseMoveEvent, Overflow, ParentElement as _, Pixels, Render, RenderOnce, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled as _, Subscription, WeakEntity, Window,
-    actions, canvas, div, prelude::FluentBuilder as _, px,
+    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, DefiniteLength,
+    Element, ElementId, Entity, EntityId, FocusHandle, Global, GlobalElementId, InspectorElementId,
+    InteractiveElement as _, IntoElement, KeyBinding, LayoutId, Length, MouseMoveEvent, Overflow,
+    ParentElement as _, Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement,
+    Style, StyleRefinement, Styled as _, Subscription, WeakEntity, Window, WindowId, actions,
+    canvas, deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::Button;
@@ -331,6 +333,318 @@ impl Tooltip {
         self.on_visible_change = Some(Rc::new(handler));
         self
     }
+
+    /// The bounds, in window coordinates, of every tooltip currently shown in
+    /// `window`, or an empty vector when none is shown.
+    ///
+    /// Includes tooltips brought up by the pointer or keyboard (including those
+    /// built by the library's own controls) and controlled tooltips held open
+    /// with [`visible(true)`](Self::visible). When a tooltip has an arrow, its
+    /// bounds cover both the bubble and the arrow. When several tooltips are
+    /// shown at once, each is reported separately so callers can test overlap
+    /// against any region without a merged bounding box.
+    ///
+    /// Bounds are recorded as tooltips prepaint in each frame: in an event
+    /// handler after a frame has drawn, this reflects the frame on screen;
+    /// during `Render::render` of the frame in which a tooltip first appears
+    /// (before deferred overlays have laid out), it reflects the last completed
+    /// frame. Use [`observe_shown`](Self::observe_shown) to be notified as soon
+    /// as a frame changes what is shown.
+    ///
+    /// Only tooltips rendered through [`Tooltip`] are tracked; GPUI's native
+    /// `.tooltip(...)` and upstream chart hover overlays are not.
+    pub fn shown_bounds(window: &Window, cx: &App) -> Vec<Bounds<Pixels>> {
+        let window_id = window.window_handle().window_id();
+        cx.try_global::<ShownTooltips>()
+            .and_then(|global| global.windows.get(&window_id))
+            .map(|state| state.borrow().snapshot())
+            .unwrap_or_default()
+    }
+
+    /// Calls `handler` whenever the set or geometry of tooltips shown in
+    /// `window` changes — when one appears, moves, resizes, closes or has its
+    /// owner removed.
+    ///
+    /// `handler` runs right after the frame in which the change was drawn,
+    /// receiving the same slice [`shown_bounds`](Self::shown_bounds) returns.
+    /// Drop the returned [`Subscription`] to stop observing.
+    pub fn observe_shown(
+        handler: impl Fn(&[Bounds<Pixels>], &mut Window, &mut App) + 'static,
+        window: &Window,
+        cx: &mut App,
+    ) -> Subscription {
+        let window_id = window.window_handle().window_id();
+        let state = window_tooltips(window_id, cx);
+        let id = {
+            let mut lock = state.borrow_mut();
+            let id = lock.next_observer_id;
+            lock.next_observer_id = id.wrapping_add(1);
+            lock.observers.push((id, Rc::new(handler)));
+            id
+        };
+        let weak = Rc::downgrade(&state);
+        Subscription::new(move || {
+            if let Some(state) = weak.upgrade() {
+                state
+                    .borrow_mut()
+                    .observers
+                    .retain(|(obs_id, _)| *obs_id != id);
+            }
+        })
+    }
+}
+
+/// Priority immediately after Base's `TooltipOverlay` (`TOP_PRIORITY + 1`) so
+/// the end-of-frame commit runs in the same frame right after any overlay
+/// tooltip has prepainted and recorded its bounds.
+const TOOLTIP_COMMIT_PRIORITY: usize = gpui_kit::base::TOP_PRIORITY + 2;
+
+type ShownObserver = Rc<dyn Fn(&[Bounds<Pixels>], &mut Window, &mut App)>;
+
+#[derive(Clone, Copy)]
+enum BubbleSlot {
+    Overlay,
+    Held(EntityId),
+}
+
+#[derive(Default)]
+struct WindowTooltips {
+    overlay: Option<Bounds<Pixels>>,
+    overlay_seen_in_frame: bool,
+    held: Vec<(EntityId, Bounds<Pixels>)>,
+    last_notified: Vec<Bounds<Pixels>>,
+    notify_scheduled: bool,
+    next_observer_id: u64,
+    observers: Vec<(u64, ShownObserver)>,
+}
+
+impl WindowTooltips {
+    fn snapshot(&self) -> Vec<Bounds<Pixels>> {
+        let mut out = Vec::with_capacity(self.held.len() + usize::from(self.overlay.is_some()));
+        for (_, bounds) in &self.held {
+            out.push(*bounds);
+        }
+        if let Some(bounds) = self.overlay {
+            out.push(bounds);
+        }
+        out
+    }
+}
+
+#[derive(Default)]
+struct ShownTooltips {
+    windows: HashMap<WindowId, Rc<RefCell<WindowTooltips>>>,
+    cleanup_registered: bool,
+}
+
+impl Global for ShownTooltips {}
+
+fn window_tooltips(window_id: WindowId, cx: &mut App) -> Rc<RefCell<WindowTooltips>> {
+    let global = cx.default_global::<ShownTooltips>();
+    let register_cleanup = !global.cleanup_registered;
+    if register_cleanup {
+        global.cleanup_registered = true;
+    }
+    let entry = global
+        .windows
+        .entry(window_id)
+        .or_insert_with(|| Rc::new(RefCell::new(WindowTooltips::default())))
+        .clone();
+    if register_cleanup {
+        cx.on_window_closed(|cx, closed_id| {
+            if cx.has_global::<ShownTooltips>() {
+                cx.global_mut::<ShownTooltips>().windows.remove(&closed_id);
+            }
+        })
+        .detach();
+    }
+    entry
+}
+
+fn bubble_bounds_with_arrow(
+    mut bounds: Bounds<Pixels>,
+    arrow: bool,
+    side: SurfacePlacement,
+) -> Bounds<Pixels> {
+    if arrow {
+        match side {
+            SurfacePlacement::Above => bounds.size.height += ARROW_HEIGHT_SMALL,
+            SurfacePlacement::Below => {
+                bounds.origin.y -= ARROW_HEIGHT_SMALL;
+                bounds.size.height += ARROW_HEIGHT_SMALL;
+            }
+            SurfacePlacement::Before => bounds.size.width += ARROW_HEIGHT_SMALL,
+            SurfacePlacement::After => {
+                bounds.origin.x -= ARROW_HEIGHT_SMALL;
+                bounds.size.width += ARROW_HEIGHT_SMALL;
+            }
+        }
+    }
+    bounds
+}
+
+fn record_shown_bounds(slot: BubbleSlot, bounds: Bounds<Pixels>, window: &Window, cx: &mut App) {
+    let state = window_tooltips(window.window_handle().window_id(), cx);
+    {
+        let mut lock = state.borrow_mut();
+        match slot {
+            BubbleSlot::Overlay => {
+                lock.overlay = Some(bounds);
+                lock.overlay_seen_in_frame = true;
+            }
+            BubbleSlot::Held(owner) => {
+                if let Some((_, existing)) = lock.held.iter_mut().find(|(id, _)| *id == owner) {
+                    *existing = bounds;
+                } else {
+                    lock.held.push((owner, bounds));
+                }
+            }
+        }
+    }
+    schedule_notify_if_changed(&state, window, cx);
+}
+
+fn clear_held_bounds(owner: EntityId, window: &Window, cx: &mut App) {
+    let window_id = window.window_handle().window_id();
+    let Some(state) = cx
+        .try_global::<ShownTooltips>()
+        .and_then(|global| global.windows.get(&window_id))
+        .cloned()
+    else {
+        return;
+    };
+    let removed = {
+        let mut lock = state.borrow_mut();
+        let before = lock.held.len();
+        lock.held.retain(|(id, _)| *id != owner);
+        lock.held.len() != before
+    };
+    if removed {
+        schedule_notify_if_changed(&state, window, cx);
+    }
+}
+
+fn schedule_notify_if_changed(state: &Rc<RefCell<WindowTooltips>>, window: &Window, cx: &mut App) {
+    let should_schedule = {
+        let mut lock = state.borrow_mut();
+        if lock.notify_scheduled {
+            false
+        } else if lock.snapshot() != lock.last_notified {
+            lock.notify_scheduled = true;
+            true
+        } else {
+            false
+        }
+    };
+    if should_schedule {
+        let state = state.clone();
+        window.defer(cx, move |window, cx| {
+            flush_shown_notifications(&state, window, cx);
+        });
+    }
+}
+
+fn flush_shown_notifications(
+    state: &Rc<RefCell<WindowTooltips>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (bounds, observers) = {
+        let mut lock = state.borrow_mut();
+        lock.notify_scheduled = false;
+        let bounds = lock.snapshot();
+        if bounds == lock.last_notified {
+            return;
+        }
+        lock.last_notified = bounds.clone();
+        let observers = lock.observers.clone();
+        (bounds, observers)
+    };
+    for (id, observer) in observers {
+        let still_registered = state
+            .borrow()
+            .observers
+            .iter()
+            .any(|(obs_id, _)| *obs_id == id);
+        if still_registered {
+            observer(&bounds, window, cx);
+        }
+    }
+}
+
+/// Removes a controlled tooltip's entry synchronously when GPUI clears
+/// unused element state at the end of a frame.
+struct HeldBoundsGuard {
+    owner: EntityId,
+    window_tooltips: Weak<RefCell<WindowTooltips>>,
+}
+
+impl Drop for HeldBoundsGuard {
+    fn drop(&mut self) {
+        if let Some(state) = self.window_tooltips.upgrade() {
+            state.borrow_mut().held.retain(|(id, _)| *id != self.owner);
+        }
+    }
+}
+
+/// Zero-size deferred sentinel prepainted right after `TooltipOverlay` to clear
+/// the overlay's recorded bounds on any frame in which it did not paint a
+/// bubble, and to flush observer notifications.
+struct CommitOverlayFrame;
+
+impl Element for CommitOverlayFrame {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (window.request_layout(Style::default(), [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let state = window_tooltips(window.window_handle().window_id(), cx);
+        {
+            let mut lock = state.borrow_mut();
+            if !lock.overlay_seen_in_frame {
+                lock.overlay = None;
+            }
+            lock.overlay_seen_in_frame = false;
+        }
+        schedule_notify_if_changed(&state, window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
 }
 
 /// What a bubble looks like.
@@ -362,6 +676,7 @@ impl Bubble {
         &self,
         trigger: Bounds<Pixels>,
         side: Rc<Cell<SurfacePlacement>>,
+        slot: BubbleSlot,
         cx: &App,
     ) -> AnyElement {
         let theme = cx.fluent();
@@ -405,10 +720,14 @@ impl Bubble {
             .font_weight(text.weight)
             .font_family(theme.font_family.clone())
             .font_features(theme.font_features.clone());
+        let has_arrow = self.arrow;
         let found = canvas(
-            move |bounds, window, _| {
-                let landed = landed_on(bounds, trigger, side.get());
-                if landed != side.get() {
+            move |bounds, window, cx| {
+                let painted_side = side.get();
+                let reported = bubble_bounds_with_arrow(bounds, has_arrow, painted_side);
+                record_shown_bounds(slot, reported, window, cx);
+                let landed = landed_on(bounds, trigger, painted_side);
+                if landed != painted_side {
                     side.set(landed);
                     window.request_animation_frame();
                 }
@@ -492,7 +811,85 @@ impl Render for BubbleView {
         state
             .read(cx)
             .bubble
-            .render(self.trigger, self.side.clone(), cx)
+            .render(self.trigger, self.side.clone(), BubbleSlot::Overlay, cx)
+    }
+}
+
+/// Wraps Base's tooltip bubble inside its deferred layer so that a modal
+/// dialog opening in the same frame (which becomes blocking during non-deferred
+/// prepaint, before deferred overlays prepaint) suppresses both painting and
+/// bounds reporting of a lower-layer tooltip on that very frame.
+struct ModalGuardedBubble {
+    child: AnyElement,
+    owner: Rc<Cell<Option<EntityId>>>,
+    owner_layer: Rc<Cell<usize>>,
+    shown: Rc<Cell<bool>>,
+    layer: WeakEntity<TooltipLayer>,
+}
+
+impl Element for ModalGuardedBubble {
+    type RequestLayoutState = ();
+    type PrepaintState = bool;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        if let Some(owner) = self.owner.get()
+            && is_layer_blocked_by_modal(self.owner_layer.get(), window, cx)
+        {
+            self.shown.set(false);
+            let layer = self.layer.clone();
+            window.defer(cx, move |_, cx| {
+                if let Some(layer) = layer.upgrade() {
+                    layer.update(cx, |layer, cx| {
+                        layer.dismiss(owner, cx);
+                    });
+                }
+            });
+            return false;
+        }
+        self.shown.set(true);
+        self.child.prepaint(window, cx);
+        true
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        should_paint: &mut bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if *should_paint {
+            self.child.paint(window, cx);
+        }
     }
 }
 
@@ -500,10 +897,10 @@ impl Render for BubbleView {
 pub(crate) struct TooltipLayer {
     overlay: Entity<TooltipOverlay>,
     /// The state of the tooltip that last asked to be shown.
-    owner: Option<EntityId>,
+    owner: Rc<Cell<Option<EntityId>>>,
     /// Ambient deferred layer priority of `owner`, used to dismiss a tooltip
     /// whose owner falls behind an open modal dialog.
-    owner_layer: usize,
+    owner_layer: Rc<Cell<usize>>,
     /// Whether the overlay drew a bubble in the last frame.
     shown: Rc<Cell<bool>>,
     _escape: Subscription,
@@ -512,11 +909,22 @@ pub(crate) struct TooltipLayer {
 impl TooltipLayer {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let shown = Rc::new(Cell::new(false));
+        let owner = Rc::new(Cell::new(None));
+        let owner_layer = Rc::new(Cell::new(0usize));
+        let layer = cx.weak_entity();
         let overlay = cx.new(|_| {
             let shown = shown.clone();
+            let owner = owner.clone();
+            let owner_layer = owner_layer.clone();
             TooltipOverlay::new().render_with(move |bubble, _, _, _| {
-                shown.set(true);
-                bubble.into_any_element()
+                ModalGuardedBubble {
+                    child: bubble.into_any_element(),
+                    owner: owner.clone(),
+                    owner_layer: owner_layer.clone(),
+                    shown: shown.clone(),
+                    layer: layer.clone(),
+                }
+                .into_any_element()
             })
         });
         // A tooltip the pointer brought up belongs to a trigger that may not
@@ -527,14 +935,14 @@ impl TooltipLayer {
                 && event.keystroke.key == "escape"
                 && this.shown.get()
             {
-                this.owner = None;
+                this.owner.set(None);
                 this.overlay.update(cx, |overlay, cx| overlay.hide(cx));
             }
         });
         Self {
             overlay,
-            owner: None,
-            owner_layer: 0,
+            owner,
+            owner_layer,
             shown,
             _escape: escape,
         }
@@ -548,8 +956,8 @@ impl TooltipLayer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.owner = Some(owner);
-        self.owner_layer = owner_layer;
+        self.owner.set(Some(owner));
+        self.owner_layer.set(owner_layer);
         self.overlay
             .update(cx, |overlay, cx| overlay.request_show(request, window, cx));
     }
@@ -563,7 +971,7 @@ impl TooltipLayer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.owner == Some(owner) && self.shown.get() {
+        if self.owner.get() == Some(owner) && self.shown.get() {
             self.overlay
                 .update(cx, |overlay, cx| overlay.request_show(request, window, cx));
         }
@@ -571,7 +979,7 @@ impl TooltipLayer {
 
     /// Hides `owner`'s tooltip after Base's grace period.
     fn leave(&mut self, owner: EntityId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.owner == Some(owner) {
+        if self.owner.get() == Some(owner) {
             self.overlay
                 .update(cx, |overlay, cx| overlay.request_hide(window, cx));
         }
@@ -579,10 +987,10 @@ impl TooltipLayer {
 
     /// Hides `owner`'s tooltip now. Says whether there was one to hide.
     fn dismiss(&mut self, owner: EntityId, cx: &mut Context<Self>) -> bool {
-        if self.owner != Some(owner) {
+        if self.owner.get() != Some(owner) {
             return false;
         }
-        self.owner = None;
+        self.owner.set(None);
         self.overlay.update(cx, |overlay, cx| overlay.hide(cx));
         self.shown.replace(false)
     }
@@ -592,15 +1000,13 @@ impl Render for TooltipLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The overlay sets it again while it has a bubble to draw.
         self.shown.set(false);
-        if self.owner.is_some() && is_layer_blocked_by_modal(self.owner_layer, window, cx) {
-            self.owner = None;
-            let overlay = self.overlay.clone();
-            window.defer(cx, move |_, cx| {
-                overlay.update(cx, |overlay, cx| overlay.hide(cx));
-            });
-            return gpui_kit::Empty.into_any_element();
-        }
-        self.overlay.clone().into_any_element()
+        let state = window_tooltips(window.window_handle().window_id(), cx);
+        state.borrow_mut().overlay_seen_in_frame = false;
+        let commit = deferred(CommitOverlayFrame).with_priority(TOOLTIP_COMMIT_PRIORITY);
+        div()
+            .child(self.overlay.clone())
+            .child(commit)
+            .into_any_element()
     }
 }
 
@@ -681,9 +1087,30 @@ impl TooltipState {
         });
         // A trigger that goes away takes its tooltip with it.
         let owner = cx.entity_id();
+        let window_handle: AnyWindowHandle = window.window_handle();
         let released = cx.on_release(move |this, cx| {
             if let Some(layer) = this.layer.as_ref().and_then(WeakEntity::upgrade) {
                 layer.update(cx, |layer, cx| layer.dismiss(owner, cx));
+            }
+            let window_id = window_handle.window_id();
+            if let Some(tracked) = cx
+                .try_global::<ShownTooltips>()
+                .and_then(|global| global.windows.get(&window_id))
+                .cloned()
+            {
+                let needs_notify = {
+                    let mut lock = tracked.borrow_mut();
+                    lock.held.retain(|(id, _)| *id != owner);
+                    !lock.notify_scheduled && lock.snapshot() != lock.last_notified
+                };
+                if needs_notify {
+                    tracked.borrow_mut().notify_scheduled = true;
+                    cx.defer(move |cx| {
+                        let _ = window_handle.update(cx, |_, window, cx| {
+                            flush_shown_notifications(&tracked, window, cx);
+                        });
+                    });
+                }
             }
         });
         Self {
@@ -882,6 +1309,7 @@ impl RenderOnce for Tooltip {
         // A tooltip held visible is laid out here, against where the trigger
         // was in the frame before; until the trigger has been laid out once
         // there is no place to put it.
+        let owner = state.entity_id();
         let held = (self.visible == Some(true))
             .then(|| trigger_bounds.get())
             .flatten()
@@ -891,11 +1319,31 @@ impl RenderOnce for Tooltip {
                     TooltipPositioner::new(trigger)
                         .placement(placement(physical))
                         .offset(bubble.gap())
-                        .child(bubble.render(trigger, side, cx)),
+                        .child(bubble.render(trigger, side, BubbleSlot::Held(owner), cx)),
                     window,
                     cx,
                 )
             });
+        if held.is_some() {
+            let tracked = window_tooltips(window.window_handle().window_id(), cx);
+            window.with_global_id(
+                (self.id.clone(), "fluent-tooltip-held").into(),
+                |global_id, window| {
+                    window.with_element_state(global_id, |existing: Option<HeldBoundsGuard>, _| {
+                        let guard = match existing {
+                            Some(guard) if guard.owner == owner => guard,
+                            _ => HeldBoundsGuard {
+                                owner,
+                                window_tooltips: Rc::downgrade(&tracked),
+                            },
+                        };
+                        ((), guard)
+                    });
+                },
+            );
+        } else {
+            clear_held_bounds(owner, window, cx);
+        }
 
         let trigger = self
             .trigger

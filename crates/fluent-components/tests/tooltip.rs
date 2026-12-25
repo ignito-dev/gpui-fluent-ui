@@ -23,9 +23,9 @@ use gpui_kit::base::{
 };
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, Bounds, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, Role, StatefulInteractiveElement as _, Styled as _, TestAppContext,
-    VisualTestContext, Window, div, point, px, size,
+    AnyElement, AnyWindowHandle, Bounds, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Role, StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext,
+    Window, div, point, px, size,
 };
 
 /// What the tooltip asked for, in order.
@@ -1010,4 +1010,932 @@ fn showing_and_hiding_under_a11y_claims_focus_once(cx: &mut TestAppContext) {
         assert!(!is_shown(window));
     });
     cx.run_until_parked();
+}
+
+// --- shown tooltip bounds & observation ------------------------------------
+
+#[gpui_kit::test]
+fn shown_bounds_tracks_uncontrolled_hover_focus_arrow_and_closing(cx: &mut TestAppContext) {
+    let (window, _) = mount_tooltip(cx, unchanged);
+    let log: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>> = Rc::default();
+    let _sub = on(cx, window, {
+        let log = log.clone();
+        move |window, cx| {
+            assert!(Tooltip::shown_bounds(window, cx).is_empty());
+            Tooltip::observe_shown(
+                move |bounds, _, _| log.borrow_mut().push(bounds.to_vec()),
+                window,
+                cx,
+            )
+        }
+    });
+
+    // Hover: still empty before show_delay expires.
+    on(cx, window, |window, cx| {
+        window.hover("trigger", cx);
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+    assert!(log.borrow().is_empty());
+
+    // After show_delay: shown_bounds matches surface on the frame it appears,
+    // and observe_shown fires with the same bounds.
+    let delay = show_delay(cx);
+    wait(cx, window, delay);
+    let shown = on(cx, window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds, vec![expected]);
+        expected
+    });
+    cx.run_until_parked();
+    assert_eq!(log.borrow().last(), Some(&vec![shown]));
+
+    // Pointer leaves: still shown during grace period, gone once grace expires.
+    on(cx, window, |window, cx| {
+        window.hover("other", cx);
+        window.render_frame(cx);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![shown]);
+    });
+    let grace = grace_period(cx);
+    wait(cx, window, grace);
+    on(cx, window, |window, cx| {
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+    cx.run_until_parked();
+    assert_eq!(log.borrow().last(), Some(&Vec::new()));
+
+    // Keyboard focus shows immediately on that frame; Escape hides it.
+    focus_trigger(cx, window);
+    let focused_bounds = on(cx, window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+        expected
+    });
+    cx.run_until_parked();
+    assert_eq!(log.borrow().last(), Some(&vec![focused_bounds]));
+
+    on(cx, window, |window, cx| {
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+    cx.run_until_parked();
+    assert_eq!(log.borrow().last(), Some(&Vec::new()));
+
+    // Focus out (Shift+Tab) also clears shown_bounds immediately.
+    on(cx, window, |window, cx| {
+        window.press("shift-tab", cx);
+        window.press("tab", cx);
+        window.render_frame(cx);
+        assert_eq!(Tooltip::shown_bounds(window, cx).len(), 1);
+        window.press("shift-tab", cx);
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+
+    // Tooltip with arrow includes both bubble surface and arrow footprint.
+    let (arrow_window, _) = mount_tooltip(cx, |tip| tip.with_arrow(true).visible(true));
+    on(cx, arrow_window, |window, cx| {
+        window.render_frame(cx);
+        let surface = bounds_of(window, part::SURFACE);
+        let arrow = bounds_of(window, part::ARROW);
+        let reported = Tooltip::shown_bounds(window, cx);
+        assert_eq!(reported.len(), 1);
+        assert!(
+            reported[0].contains(&surface.origin)
+                && reported[0].right() >= surface.right()
+                && reported[0].bottom() >= arrow.bottom(),
+            "arrow tooltip bounds {:?} must cover surface {:?} and arrow {:?}",
+            reported[0],
+            surface,
+            arrow
+        );
+    });
+
+    // Moving the trigger (via window resize) updates shown_bounds and fires observe_shown.
+    let moving_window = mount_at_the_end(cx);
+    let move_log: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>> = Rc::default();
+    let _move_sub = on(cx, moving_window, {
+        let move_log = move_log.clone();
+        move |window, cx| {
+            Tooltip::observe_shown(
+                move |bounds, _, _| move_log.borrow_mut().push(bounds.to_vec()),
+                window,
+                cx,
+            )
+        }
+    });
+    focus_trigger(cx, moving_window);
+    let before_move = on(cx, moving_window, |window, cx| {
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 1);
+        bounds[0]
+    });
+    resize(cx, moving_window, size(px(480.), SMALL_WINDOW.height));
+    let after_move = on(cx, moving_window, |window, cx| {
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 1);
+        assert_eq!(bounds[0], bounds_of(window, part::SURFACE));
+        assert_ne!(bounds[0].origin.x, before_move.origin.x);
+        bounds[0]
+    });
+    cx.run_until_parked();
+    assert_eq!(move_log.borrow().last(), Some(&vec![after_move]));
+}
+
+#[gpui_kit::test]
+fn shown_bounds_reports_multiple_controlled_and_uncontrolled_tooltips(cx: &mut TestAppContext) {
+    let show_a = Rc::new(std::cell::Cell::new(true));
+    let show_b = Rc::new(std::cell::Cell::new(true));
+    let window = mount(cx, SMALL_WINDOW, {
+        let (show_a, show_b) = (show_a.clone(), show_b.clone());
+        move |_, _| {
+            vec![
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_between()
+                    .pt(px(80.))
+                    .px(px(40.))
+                    .child(
+                        Tooltip::new("tip-a", "First tip")
+                            .visible(show_a.get())
+                            .trigger(Button::new("btn-a").label("First")),
+                    )
+                    .child(
+                        Tooltip::new("tip-b", "Second tip")
+                            .visible(show_b.get())
+                            .trigger(Button::new("btn-b").label("Second")),
+                    )
+                    .child(
+                        Tooltip::new("tip-c", "Hovered tip")
+                            .show_delay(Duration::ZERO)
+                            .trigger(Button::new("btn-c").label("Third")),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+
+    // Two controlled tooltips at once, reported individually (not merged into one wide rect).
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 2, "both controlled tooltips: {bounds:?}");
+        assert!(
+            bounds[0].size.width < px(120.) && bounds[1].size.width < px(120.),
+            "bounds must stay separate, not one merged box: {bounds:?}"
+        );
+        // Hover the third (uncontrolled) trigger: now all three are shown at once.
+        window.hover("btn-c", cx);
+        window.render_frame(cx);
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 3, "two controlled + one hovered: {bounds:?}");
+    });
+
+    // Hiding one controlled tooltip leaves the other two.
+    show_a.set(false);
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(Tooltip::shown_bounds(window, cx).len(), 2);
+    });
+
+    // Hiding the second leaves only the hovered one; Escape clears that too.
+    show_b.set(false);
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(Tooltip::shown_bounds(window, cx).len(), 1);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn shown_bounds_includes_tooltips_built_by_library_controls(cx: &mut TestAppContext) {
+    use fluent_components::{
+        AvatarGroup, AvatarGroupItem, Breadcrumb, BreadcrumbItem, DocumentTab, DocumentTabs,
+        DocumentTabsState, FindBar, FindState, Hamburger, Menu, MenuItem, avatargroup,
+        documenttabs, findbar,
+    };
+    use gpui_kit::AppContext as _;
+
+    // 1. DocumentTabs (tab tooltip + new-tab button tooltip).
+    let doc_window = mount(cx, SMALL_WINDOW, |window, cx| {
+        let state = window
+            .use_keyed_state("dt-tip-state", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        vec![
+            div()
+                .w_full()
+                .pt(px(60.))
+                .child(
+                    DocumentTabs::new("dt", &state)
+                        .tab(DocumentTab::new("a", "Notes").tooltip("Full path to Notes"))
+                        .selected_value("a")
+                        .on_new_tab(|_, _, _| {}),
+                )
+                .into_any_element(),
+        ]
+    });
+    let delay = show_delay(cx);
+    on(cx, doc_window, |window, cx| {
+        window.hover(documenttabs::part::tab("a"), cx);
+        window.render_frame(cx);
+    });
+    wait(cx, doc_window, delay);
+    on(cx, doc_window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+        window.hover(documenttabs::part::NEW_TAB, cx);
+        window.render_frame(cx);
+    });
+    wait(cx, doc_window, delay);
+    on(cx, doc_window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+    });
+
+    // 2. Menu::trigger_with_tooltip (shown on hover, hidden when menu opens).
+    let menu_window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            div()
+                .pt(px(60.))
+                .pl(px(60.))
+                .child(
+                    Menu::new("m")
+                        .trigger_with_tooltip(
+                            Button::new("more").icon(IconName::MoreHorizontal),
+                            Tooltip::new("more-tip", "More actions")
+                                .with_relationship(TooltipRelationship::Label)
+                                .show_delay(Duration::ZERO),
+                        )
+                        .item(MenuItem::new("x", "Action")),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, menu_window, |window, cx| {
+        window.hover("more", cx);
+        window.render_frame(cx);
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+        window.click("more", cx);
+        window.render_frame(cx);
+    });
+    cx.run_until_parked();
+    on(cx, menu_window, |window, cx| {
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+
+    // 3. Breadcrumb truncated item tooltip (rendered with an arrow).
+    let bc_window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            div()
+                .pt(px(60.))
+                .child(
+                    Breadcrumb::new("bc")
+                        .max_name_length(16)
+                        .item(BreadcrumbItem::new("home", "Home"))
+                        .item(BreadcrumbItem::new(
+                            "long",
+                            "Quarterly financial review and forecast for every department",
+                        )),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, bc_window, |window, cx| {
+        window.hover("long", cx);
+        window.render_frame(cx);
+    });
+    wait(cx, bc_window, delay);
+    on(cx, bc_window, |window, cx| {
+        let surface = bounds_of(window, part::SURFACE);
+        let arrow = bounds_of(window, part::ARROW);
+        let reported = Tooltip::shown_bounds(window, cx);
+        assert_eq!(reported.len(), 1);
+        assert!(
+            reported[0].contains(&surface.origin)
+                && reported[0].right() >= surface.right()
+                && reported[0].bottom() >= arrow.bottom(),
+            "breadcrumb arrow tooltip bounds {:?} must cover surface {:?} and arrow {:?}",
+            reported[0],
+            surface,
+            arrow
+        );
+    });
+
+    // 4. AvatarGroup overflow tooltip (both controlled and hover).
+    let ag_window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            div()
+                .pt(px(60.))
+                .pl(px(60.))
+                .child(
+                    AvatarGroup::new("ag")
+                        .max_inline_items(2)
+                        .tooltip_visible(true)
+                        .item(AvatarGroupItem::new().name("Ada Lovelace"))
+                        .item(AvatarGroupItem::new().name("Grace Hopper"))
+                        .item(AvatarGroupItem::new().name("Alan Turing")),
+                )
+                .into_any_element(),
+        ]
+    });
+    on(cx, ag_window, |window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+        assert!(window.try_find(avatargroup::part::OVERFLOW).is_some());
+    });
+
+    // 5. FindBar icon button tooltip.
+    let fb_window = mount(cx, SMALL_WINDOW, |window, cx| {
+        let state = window
+            .use_keyed_state("fb-tip-state", cx, |window, cx| {
+                cx.new(|cx| FindState::new(window, cx))
+            })
+            .read(cx)
+            .clone();
+        vec![
+            div()
+                .pt(px(60.))
+                .child(FindBar::new("fb", &state).tooltips(true))
+                .into_any_element(),
+        ]
+    });
+    on(cx, fb_window, |window, cx| {
+        window.hover(findbar::part::MATCH_CASE, cx);
+        window.render_frame(cx);
+    });
+    wait(cx, fb_window, delay);
+    on(cx, fb_window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+    });
+
+    // 6. Nav hamburger tooltip.
+    let nav_window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            div()
+                .pt(px(60.))
+                .child(Hamburger::new("nav-hamburger").tooltip("Close navigation"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, nav_window, |window, cx| {
+        window.hover("nav-hamburger", cx);
+        window.render_frame(cx);
+    });
+    wait(cx, nav_window, delay);
+    on(cx, nav_window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+    });
+
+    // 7. AppFrame NavigationToggle tooltip.
+    let toggle_window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            div()
+                .pt(px(20.))
+                .pl(px(20.))
+                .child(fluent_components::layout::NavigationToggle::new())
+                .into_any_element(),
+        ]
+    });
+    on(cx, toggle_window, |window, cx| {
+        window.hover(fluent_components::layout::part::NAVIGATION_TOGGLE, cx);
+        window.render_frame(cx);
+    });
+    wait(cx, toggle_window, delay);
+    on(cx, toggle_window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+    });
+
+    // 8. Dock zoom button tooltip.
+    use fluent_components::dock::{
+        self, DockArea, DockLayout, DockPanel, DockSkin, Panel, PanelEvent,
+    };
+    use gpui_kit::test::TestQueryExt as _;
+    use gpui_kit::{Context, EventEmitter, FocusHandle, Focusable, Render};
+    struct ZoomPage(FocusHandle);
+    impl Panel for ZoomPage {
+        fn panel_name(&self) -> &'static str {
+            "zoom-page"
+        }
+        fn zoomable(&self, _: &gpui_kit::App) -> bool {
+            true
+        }
+    }
+    impl DockPanel for ZoomPage {
+        fn title(&self, _: &gpui_kit::App) -> gpui_kit::SharedString {
+            "Zoom page".into()
+        }
+    }
+    impl EventEmitter<PanelEvent> for ZoomPage {}
+    impl Focusable for ZoomPage {
+        fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
+            self.0.clone()
+        }
+    }
+    impl Render for ZoomPage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().track_focus(&self.0).size_full().child("Body")
+        }
+    }
+    let dock_slot: Rc<RefCell<Option<gpui_kit::Entity<DockArea>>>> = Rc::default();
+    let dock_window = mount(cx, size(px(500.), px(320.)), {
+        let dock_slot = dock_slot.clone();
+        move |_, _| {
+            vec![
+                div()
+                    .pt(px(40.))
+                    .w(px(440.))
+                    .h(px(240.))
+                    .children(dock_slot.borrow().clone())
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, dock_window, |window, cx| {
+        let page = cx.new(|cx| ZoomPage(cx.focus_handle()));
+        let area = cx.new(|cx| {
+            let skin = Rc::new(DockSkin::new(cx.weak_entity()));
+            DockArea::new("dock-tip-area", Some(1), window, cx).with_renderer(skin)
+        });
+        area.update(cx, |area, cx| {
+            let tabs = DockLayout::tabs().panel_view(dock::panel(page), cx);
+            area.set_center(tabs, window, cx);
+        });
+        *dock_slot.borrow_mut() = Some(area);
+        window.render_frame(cx);
+    });
+    let zoom_btn = on(cx, dock_window, |window, _| {
+        window
+            .find_all_by_role(Role::Button)
+            .into_iter()
+            .find(|b| b.label() == Some("Maximize"))
+            .expect("dock zoom button")
+            .path()
+            .last()
+            .expect("zoom id")
+            .clone()
+    });
+    on(cx, dock_window, |window, cx| {
+        window.hover(zoom_btn, cx);
+        window.render_frame(cx);
+    });
+    wait(cx, dock_window, delay);
+    on(cx, dock_window, |window, cx| {
+        let expected = bounds_of(window, part::SURFACE);
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![expected]);
+    });
+}
+
+#[gpui_kit::test]
+fn shown_bounds_clears_when_owner_is_removed_or_blocked_and_survives_cached_reuse(
+    cx: &mut TestAppContext,
+) {
+    use fluent_components::{Dialog, DialogHandle};
+    use gpui_kit::{AppContext as _, Context, Entity, Render, StyleRefinement};
+
+    // 1. Uncontrolled owner removed while shown.
+    let present = Rc::new(std::cell::Cell::new(true));
+    let window = mount(cx, SMALL_WINDOW, {
+        let present = present.clone();
+        move |_, _| {
+            if present.get() {
+                vec![
+                    div()
+                        .pt(px(80.))
+                        .pl(px(80.))
+                        .child(
+                            Tooltip::new("tip", "Gone soon")
+                                .show_delay(Duration::ZERO)
+                                .trigger(Button::new("trigger").label("Trigger")),
+                        )
+                        .into_any_element(),
+                ]
+            } else {
+                vec![Button::new("other").label("Other").into_any_element()]
+            }
+        }
+    });
+    let log: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>> = Rc::default();
+    let _sub = on(cx, window, {
+        let log = log.clone();
+        move |window, cx| {
+            Tooltip::observe_shown(
+                move |bounds, _, _| log.borrow_mut().push(bounds.to_vec()),
+                window,
+                cx,
+            )
+        }
+    });
+    on(cx, window, |window, cx| {
+        window.hover("trigger", cx);
+        window.render_frame(cx);
+        assert_eq!(Tooltip::shown_bounds(window, cx).len(), 1);
+    });
+    present.set(false);
+    on(cx, window, |window, cx| window.render_frame(cx));
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        assert!(!is_shown(window));
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+    cx.run_until_parked();
+    assert_eq!(log.borrow().last(), Some(&Vec::new()));
+
+    // 2. Controlled visible(true) owner inside a cached view: stays reported
+    // across reused frames and clears immediately when the cached view is removed.
+    struct CachedTip;
+    impl Render for CachedTip {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().pt(px(80.)).pl(px(80.)).child(
+                Tooltip::new("cached-tip", "Always on")
+                    .visible(true)
+                    .trigger(Button::new("cached-trigger").label("Cached")),
+            )
+        }
+    }
+    let show_cached = Rc::new(std::cell::Cell::new(true));
+    let tick = Rc::new(std::cell::Cell::new(0usize));
+    let cached_entity: Rc<RefCell<Option<Entity<CachedTip>>>> = Rc::default();
+    let cached_window = mount(cx, SMALL_WINDOW, {
+        let (show_cached, tick, cached_entity) =
+            (show_cached.clone(), tick.clone(), cached_entity.clone());
+        move |_, cx| {
+            let mut items = vec![Text::new(format!("tick {}", tick.get())).into_any_element()];
+            if show_cached.get() {
+                let entity = cached_entity
+                    .borrow_mut()
+                    .get_or_insert_with(|| cx.new(|_| CachedTip))
+                    .clone();
+                items.push(
+                    entity
+                        .cached(StyleRefinement::default().w(px(300.)).h(px(200.)))
+                        .into_any_element(),
+                );
+            }
+            items
+        }
+    });
+    let cached_log: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>> = Rc::default();
+    let _cached_sub = on(cx, cached_window, {
+        let cached_log = cached_log.clone();
+        move |window, cx| {
+            Tooltip::observe_shown(
+                move |bounds, _, _| cached_log.borrow_mut().push(bounds.to_vec()),
+                window,
+                cx,
+            )
+        }
+    });
+    let initial = on(cx, cached_window, |window, cx| {
+        window.render_frame(cx);
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 1);
+        bounds[0]
+    });
+    // Redraw parent without dirtying the cached child (exercises reuse_prepaint).
+    tick.set(1);
+    on(cx, cached_window, |window, cx| {
+        window.draw(cx).clear(cx);
+        assert_eq!(
+            Tooltip::shown_bounds(window, cx),
+            vec![initial],
+            "cached controlled tooltip must stay reported across reused frames"
+        );
+    });
+    // Remove the cached view from the tree (even while keeping its Entity alive):
+    // shown_bounds clears synchronously on that draw, and observe_shown notifies.
+    show_cached.set(false);
+    on(cx, cached_window, |window, cx| {
+        window.render_frame(cx);
+        assert!(
+            Tooltip::shown_bounds(window, cx).is_empty(),
+            "removed controlled tooltip must clear immediately"
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(cached_log.borrow().last(), Some(&Vec::new()));
+
+    // 3. Opening a modal dialog dismisses an uncontrolled tooltip underneath.
+    let modal = DialogHandle::new(false);
+    let modal_window = mount(cx, SMALL_WINDOW, {
+        let modal = modal.clone();
+        move |_, _| {
+            vec![
+                div()
+                    .pt(px(80.))
+                    .pl(px(80.))
+                    .child(
+                        Tooltip::new("modal-tip", "Under dialog")
+                            .show_delay(Duration::ZERO)
+                            .trigger(Button::new("under").label("Under")),
+                    )
+                    .into_any_element(),
+                Dialog::new("confirm-modal", &modal)
+                    .title("Confirm")
+                    .action(Button::new("ok").label("OK"))
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, modal_window, |window, cx| {
+        window.hover("under", cx);
+        window.render_frame(cx);
+        assert_eq!(Tooltip::shown_bounds(window, cx).len(), 1);
+    });
+    on(cx, modal_window, |window, cx| {
+        modal.open(window, cx);
+        window.render_frame(cx);
+        assert!(
+            !is_shown(window),
+            "tooltip blocked by modal dialog must not be drawn over the modal"
+        );
+        assert!(
+            Tooltip::shown_bounds(window, cx).is_empty(),
+            "tooltip blocked by modal dialog must report empty"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn shown_bounds_and_observe_shown_are_scoped_per_window(cx: &mut TestAppContext) {
+    let (win_a, _) = mount_tooltip(cx, |tip| tip.show_delay(Duration::ZERO));
+    let (win_b, _) = mount_tooltip(cx, |tip| tip.show_delay(Duration::ZERO));
+    let log_a: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>> = Rc::default();
+    let log_b: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>> = Rc::default();
+    let _sub_a = on(cx, win_a, {
+        let log_a = log_a.clone();
+        move |window, cx| {
+            Tooltip::observe_shown(
+                move |bounds, _, _| log_a.borrow_mut().push(bounds.to_vec()),
+                window,
+                cx,
+            )
+        }
+    });
+    let _sub_b = on(cx, win_b, {
+        let log_b = log_b.clone();
+        move |window, cx| {
+            Tooltip::observe_shown(
+                move |bounds, _, _| log_b.borrow_mut().push(bounds.to_vec()),
+                window,
+                cx,
+            )
+        }
+    });
+
+    // Showing in window A reports only in window A and notifies only window A.
+    let bounds_a = on(cx, win_a, |window, cx| {
+        window.hover("trigger", cx);
+        window.render_frame(cx);
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 1);
+        bounds[0]
+    });
+    cx.run_until_parked();
+    assert_eq!(log_a.borrow().len(), 1);
+    assert!(log_b.borrow().is_empty());
+    on(cx, win_b, |window, cx| {
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+
+    // Showing in window B keeps both independent.
+    let bounds_b = on(cx, win_b, |window, cx| {
+        window.hover("trigger", cx);
+        window.render_frame(cx);
+        let bounds = Tooltip::shown_bounds(window, cx);
+        assert_eq!(bounds.len(), 1);
+        bounds[0]
+    });
+    cx.run_until_parked();
+    assert_eq!(log_a.borrow().len(), 1);
+    assert_eq!(log_b.borrow().len(), 1);
+    on(cx, win_a, |window, cx| {
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![bounds_a]);
+    });
+    on(cx, win_b, |window, cx| {
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![bounds_b]);
+    });
+
+    // Closing window A leaves window B intact.
+    on(cx, win_a, |window, _| window.remove_window());
+    cx.run_until_parked();
+    on(cx, win_b, |window, cx| {
+        assert_eq!(Tooltip::shown_bounds(window, cx), vec![bounds_b]);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(Tooltip::shown_bounds(window, cx).is_empty());
+    });
+    cx.run_until_parked();
+    assert_eq!(log_b.borrow().last(), Some(&Vec::new()));
+}
+
+#[gpui_kit::test]
+fn decision_card_blocks_acceptance_on_the_frame_a_tooltip_covers_its_question(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Context, Render, Subscription, canvas};
+
+    struct DecisionCard {
+        question_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+        covered: bool,
+        accepted: usize,
+        rejected: usize,
+        _tooltips: Subscription,
+    }
+
+    impl DecisionCard {
+        fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+            let question_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>> = Rc::default();
+            let q = question_bounds.clone();
+            let _tooltips = Tooltip::observe_shown(
+                cx.listener(move |this, bounds: &[Bounds<Pixels>], _, cx| {
+                    let covered = q
+                        .get()
+                        .is_some_and(|question| bounds.iter().any(|b| b.intersects(&question)));
+                    if this.covered != covered {
+                        this.covered = covered;
+                        cx.notify();
+                    }
+                }),
+                window,
+                cx,
+            );
+            Self {
+                question_bounds,
+                covered: false,
+                accepted: 0,
+                rejected: 0,
+                _tooltips,
+            }
+        }
+    }
+
+    impl Render for DecisionCard {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let question_bounds = self.question_bounds.clone();
+            let question_check = self.question_bounds.clone();
+            div()
+                .p(px(20.))
+                .flex()
+                .items_start()
+                .gap(px(4.))
+                .child(
+                    // Card with a question and two buttons below it.
+                    div()
+                        .id("card")
+                        .test_support()
+                        .w(px(220.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(20.))
+                        .child(
+                            div()
+                                .id("question")
+                                .test_support()
+                                .relative()
+                                .child(Text::new("Delete 3 files?"))
+                                .child(
+                                    canvas(
+                                        move |bounds, _, _| question_bounds.set(Some(bounds)),
+                                        |_, _, _, _| {},
+                                    )
+                                    .absolute()
+                                    .inset_0(),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.))
+                                .child(Button::new("delete").primary().label("Delete").on_click(
+                                    cx.listener(move |this, _, window, cx| {
+                                        let occluded = question_check.get().is_some_and(|q| {
+                                            Tooltip::shown_bounds(window, cx)
+                                                .iter()
+                                                .any(|b| b.intersects(&q))
+                                        });
+                                        if occluded {
+                                            this.rejected += 1;
+                                        } else {
+                                            this.accepted += 1;
+                                        }
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(Button::new("cancel").label("Cancel")),
+                        ),
+                )
+                // A control beside the card whose tooltip opens to the left,
+                // directly over the "Delete 3 files?" question line.
+                .child(
+                    Tooltip::new(
+                        "beside-tip",
+                        "Long explanation covering the question line beside it",
+                    )
+                    .with_placement(SurfacePlacement::Before)
+                    .trigger(Button::new("beside").label("Details")),
+                )
+        }
+    }
+
+    cx.update(fluent_components::init);
+    let card_slot: Rc<RefCell<Option<gpui_kit::Entity<DecisionCard>>>> = Rc::default();
+    let window: AnyWindowHandle = cx
+        .open_window(SMALL_WINDOW, {
+            let card_slot = card_slot.clone();
+            move |window, cx| {
+                let card = cx.new(|cx| DecisionCard::new(window, cx));
+                *card_slot.borrow_mut() = Some(card.clone());
+                gpui_kit::base::Root::new(card, window, cx)
+            }
+        })
+        .into();
+    let card = card_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+    });
+    cx.run_until_parked();
+
+    // No tooltip yet: accepting works.
+    on(cx, window, |window, cx| {
+        window.click("delete", cx);
+        window.render_frame(cx);
+    });
+    cx.update(|cx| {
+        assert_eq!(card.read(cx).accepted, 1);
+        assert_eq!(card.read(cx).rejected, 0);
+        assert!(!card.read(cx).covered);
+    });
+
+    // Hover the neighbouring control; before delay expires, nothing covers the question.
+    on(cx, window, |window, cx| {
+        window.hover("beside", cx);
+        window.render_frame(cx);
+    });
+    cx.update(|cx| assert!(!card.read(cx).covered));
+
+    // Advance past the hover delay: draw ONLY the single frame in which the tooltip appears.
+    let delay = show_delay(cx);
+    cx.executor().advance_clock(delay);
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        let question = bounds_of(window, "question");
+        let tip = Tooltip::shown_bounds(window, cx);
+        assert_eq!(tip.len(), 1, "tooltip must be reported on its first frame");
+        assert!(
+            tip[0].intersects(&question),
+            "test setup: tooltip {:?} must cover question {:?}",
+            tip[0],
+            question
+        );
+        // Immediately clicking Delete on that very frame must be rejected!
+        let delete = bounds_of(window, "delete").center();
+        window.pointer_move(delete, None, cx);
+        window.pointer_down(delete, gpui_kit::MouseButton::Left, cx);
+        window.pointer_up(delete, gpui_kit::MouseButton::Left, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(
+            card.read(cx).accepted,
+            1,
+            "decision must NOT be accepted while tooltip covers question"
+        );
+        assert_eq!(card.read(cx).rejected, 1);
+        assert!(
+            card.read(cx).covered,
+            "observe_shown must notify the card that a tooltip appeared over it"
+        );
+    });
+
+    // Dismissing with Escape clears coverage and lets the decision succeed again.
+    on(cx, window, |window, cx| {
+        window.press("escape", cx);
+        window.render_frame(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!card.read(cx).covered));
+    on(cx, window, |window, cx| {
+        window.click("delete", cx);
+        window.render_frame(cx);
+    });
+    cx.update(|cx| assert_eq!(card.read(cx).accepted, 2));
 }

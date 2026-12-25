@@ -6,6 +6,11 @@
   outside a reorderable `DocumentTabs` strip can accept a dragged tab through
   `on_drop::<TabDrag>` and read `strip_id()` and `tab_id()` without reordering
   the strip.
+- `Tooltip::shown_bounds(window, cx)` returns the window coordinates of every
+  tooltip currently shown in `window` (uncontrolled, controlled `visible(true)`,
+  and those created internally by other components, including arrows), and
+  `Tooltip::observe_shown(handler, window, cx)` notifies a caller whenever that
+  set or its geometry changes.
 
 ## 0.3.2-alpha (2026-12-24)
 
