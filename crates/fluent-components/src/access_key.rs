@@ -2021,15 +2021,19 @@ impl AccessKeys {
         {
             let focus_idx = focused.tab_index;
             let all = live(&self.targets);
-            let draw_pos = |focus: &FocusHandle| {
+            let focus_pos = all
+                .iter()
+                .position(|t| !t.is_label && t.focus.contains(&focused, window));
+            let target_pos = |target: &Rc<Target>| {
                 all.iter()
-                    .position(|t| !t.is_label && !t.is_box && t.focus == *focus)
+                    .position(|t| !t.is_label && !t.is_box && t.focus == target.focus)
+                    .or_else(|| all.iter().position(|t| Rc::ptr_eq(t, target)))
             };
-            let start = match draw_pos(&focused) {
+            let start = match focus_pos {
                 Some(f_pos) => matching.iter().position(|t| {
                     let idx = t.focus.clone().tab_index;
                     idx > focus_idx
-                        || (idx == focus_idx && draw_pos(&t.focus).is_some_and(|p| p > f_pos))
+                        || (idx == focus_idx && target_pos(t).is_some_and(|p| p > f_pos))
                 }),
                 None => matching
                     .iter()

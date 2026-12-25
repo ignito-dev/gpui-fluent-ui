@@ -8175,3 +8175,68 @@ fn swallowed_keys_do_not_block_shortcuts_missed_releases_or_prior_key_ups(cx: &m
         });
     }
 }
+
+#[gpui_kit::test]
+fn equal_tab_index_cycles_past_focused_field_and_label_targets(cx: &mut TestAppContext) {
+    let mid_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let after_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let mid_slot = mid_slot.clone();
+        let after_slot = after_slot.clone();
+        move |log, window, cx| {
+            let mid = window.use_keyed_state("eq-mid-field", cx, InputState::new);
+            let after = window.use_keyed_state("eq-after-label", cx, InputState::new);
+            *mid_slot.borrow_mut() = Some(mid.clone());
+            *after_slot.borrow_mut() = Some(after.clone());
+            vec![
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button(log, "eq-first", "Alpha", 'a'))
+                    .child(button(log, "eq-mid-btn", "Jump", 'j'))
+                    .child(
+                        Field::new("eq-field", "Middle")
+                            .access_key('m')
+                            .child(Input::new(&mid).w(px(80.))),
+                    )
+                    .child(
+                        Label::new("Amber")
+                            .access_key('a')
+                            .for_control(&after.read(cx).focus_handle(cx)),
+                    )
+                    .child(Input::new(&after).w(px(80.)))
+                    .child(button(log, "eq-last", "Again", 'a'))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let mid = mid_slot.borrow().clone().unwrap();
+    let after = after_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        // Focus on a plain button before the label target (all tab_index 0):
+        // Alt+A must go forward to the label's control, not back to eq-first.
+        window.click("eq-mid-btn", cx);
+        settle(window, cx);
+        let _ = taken(&log);
+        key(window, "alt-a", cx);
+        assert!(
+            after.read(cx).focus_handle(cx).is_focused(window),
+            "from plain button: expected label's control next"
+        );
+
+        // Focus inside a Field (box target) before the label target:
+        // Alt+A must go forward to the label's control, then eq-last, then eq-first.
+        mid.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-a", cx);
+        assert!(
+            after.read(cx).focus_handle(cx).is_focused(window),
+            "from focused Field: expected label's control next"
+        );
+        key(window, "alt-a", cx);
+        assert!(is_focused(window, "eq-last"), "expected eq-last next");
+        key(window, "alt-a", cx);
+        assert!(is_focused(window, "eq-first"), "expected wrap to eq-first");
+        assert_eq!(taken(&log), [""; 0]);
+    });
+}
