@@ -1032,13 +1032,29 @@ impl Focusable for DocumentTabsState {
     }
 }
 
-/// Drag payload for reordering a tab within its own [`DocumentTabs`] strip.
-#[derive(Clone, Debug)]
-struct DraggedTab {
+/// The payload carried while dragging a tab from a [`DocumentTabs`] strip.
+///
+/// Attach `on_drop::<TabDrag>` or `drag_over::<TabDrag>` to an element outside
+/// the strip to accept tabs dragged from it. A strip only starts a drag when
+/// [`DocumentTabs::on_reorder`] is set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabDrag {
     strip_id: ElementId,
     tab_id: SharedString,
     from: usize,
     pinned: bool,
+}
+
+impl TabDrag {
+    /// The element id of the [`DocumentTabs`] strip the drag started from.
+    pub fn strip_id(&self) -> &ElementId {
+        &self.strip_id
+    }
+
+    /// The id of the [`DocumentTab`] being dragged.
+    pub fn tab_id(&self) -> &SharedString {
+        &self.tab_id
+    }
 }
 
 /// Lifted tab preview shown while dragging a tab to reorder it.
@@ -1428,7 +1444,8 @@ impl DocumentTabs {
 
     /// Called when the user reorders a tab within the strip by dragging or
     /// with `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown`. Setting this enables
-    /// drag-to-reorder.
+    /// tab dragging (carrying [`TabDrag`]); a strip without `on_reorder` cannot
+    /// be dragged.
     pub fn on_reorder(
         mut self,
         handler: impl Fn(&TabMove, &mut Window, &mut App) + 'static,
@@ -2384,7 +2401,7 @@ impl RenderOnce for DocumentTabs {
                         .test_support()
                         .absolute()
                         .inset_0()
-                        .drag_over::<DraggedTab>(move |style, drag, _, cx| {
+                        .drag_over::<TabDrag>(move |style, drag, _, cx| {
                             if drag.strip_id == strip_id
                                 && drag.pinned == is_pinned
                                 && drag.from != ix
@@ -2776,7 +2793,7 @@ impl RenderOnce for DocumentTabs {
                 } else if reorderable {
                     let preview_title = title.clone();
                     let preview_icon = shown_icon;
-                    let drag_payload = DraggedTab {
+                    let drag_payload = TabDrag {
                         strip_id: strip_id.clone(),
                         tab_id: tab_id.clone(),
                         from: ix,
@@ -2798,7 +2815,7 @@ impl RenderOnce for DocumentTabs {
                                 icon_slot,
                             })
                         })
-                        .on_drop(move |drag: &DraggedTab, window, cx| {
+                        .on_drop(move |drag: &TabDrag, window, cx| {
                             if drag.strip_id == drop_strip_id
                                 && drag.pinned == is_pinned
                                 && drag.from != ix

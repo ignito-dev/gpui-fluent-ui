@@ -490,10 +490,25 @@ Hovering a tab or scrolling the strip redraws the view that contains it.
 Other cached views can keep their contents. GPUI still refreshes the
 window for a button press or release and when focus moves.
 
-**Reordering.** When `on_reorder` is set, dragging a tab within its own strip
-shows a 2px brand insertion line at the target slot and emits a
-`TabMove` (`id()`, `from()`, `to()`) on drop. Tabs only reorder within their
-own strip. Dragging between panes or windows is out of scope for this component.
+**Reordering and external drops.** When `on_reorder` is set, dragging a tab
+within its own strip shows a 2px brand insertion line at the target slot and
+emits a `TabMove` (`id()`, `from()`, `to()`) on drop. Tabs only reorder within
+their own strip, and a strip without `on_reorder` cannot be dragged.
+
+While a tab is dragged, the drag carries a public `TabDrag` payload with
+`strip_id()` and `tab_id()`. Any element outside the strip can accept drops
+with `on_drop::<TabDrag>` (and highlight with `drag_over::<TabDrag>`) without
+reordering the strip:
+
+```rust
+use gpui_fluent_ui::{component::TabDrag, *};
+
+fn drop_target(on_tab: impl Fn(&ElementId, &SharedString) + 'static) -> impl IntoElement {
+    div()
+        .id("drop-target")
+        .on_drop(move |drag: &TabDrag, _, _| on_tab(drag.strip_id(), drag.tab_id()))
+}
+```
 
 **Title bar.** With `in_title_bar()`, the strip leaves its background
 transparent so it inherits the `TitleBar`'s fill or translucent backdrop, each

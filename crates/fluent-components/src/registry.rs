@@ -90,6 +90,6 @@ components! {
     menubar "menubar"(init): MenuBar, MenuBarMenu;
     contextmenu "contextmenu"(init): ContextMenu, ShowContextMenu, keyboard_position;
     commandpalette "commandpalette": CommandPalette, CommandPaletteEvent, CommandPaletteState, PaletteGroup, PaletteItem;
-    documenttabs "documenttabs"(init): ActivateTab, CloseTab, DocumentTab, DocumentTabs, DocumentTabsAppearance, DocumentTabsCloseButtonOverlayMode, DocumentTabsState, MoveTabLeft, MoveTabRight, NewTab, NextTab, PreviousTab, TabMove;
+    documenttabs "documenttabs"(init): ActivateTab, CloseTab, DocumentTab, DocumentTabs, DocumentTabsAppearance, DocumentTabsCloseButtonOverlayMode, DocumentTabsState, MoveTabLeft, MoveTabRight, NewTab, NextTab, PreviousTab, TabDrag, TabMove;
     politestatus "politestatus": PoliteStatus;
 }

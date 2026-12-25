@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `TabDrag` is now public (and re-exported beside `DocumentTabs`): an element
+  outside a reorderable `DocumentTabs` strip can accept a dragged tab through
+  `on_drop::<TabDrag>` and read `strip_id()` and `tab_id()` without reordering
+  the strip.
+
 ## 0.3.2-alpha (2026-12-24)
 
 - `AccessKeySurface` says that a floating window you draw yourself is a surface

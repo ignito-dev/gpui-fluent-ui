@@ -6409,3 +6409,195 @@ fn fractional_edges_idle_frames_and_a11y_tree_while_scrolling(cx: &mut TestAppCo
         strips.close(cx);
     }
 }
+
+// --- External drop target with public TabDrag payload -----------------------
+
+#[gpui_kit::test]
+fn dragging_a_tab_outside_reports_strip_and_tab_ids_without_reordering(cx: &mut TestAppContext) {
+    use fluent_components::TabDrag;
+    use gpui_kit::base::TestSupportExt as _;
+    use gpui_kit::{ElementId, InteractiveElement as _};
+
+    let dropped: Rc<RefCell<Vec<(ElementId, SharedString)>>> = Rc::default();
+    let reordered: Rc<RefCell<Vec<(String, usize, usize)>>> = Rc::default();
+    let dropped_cb = dropped.clone();
+    let reordered_1 = reordered.clone();
+    let reordered_2 = reordered.clone();
+
+    let window = mount(cx, size(px(700.), px(360.)), move |window, cx| {
+        let s1 = window
+            .use_keyed_state("ext-drop-s1", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let s2 = window
+            .use_keyed_state("ext-drop-s2", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let dropped_cb = dropped_cb.clone();
+        let r1 = reordered_1.clone();
+        let r2 = reordered_2.clone();
+        vec![
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("strip-one", &s1)
+                        .tab(DocumentTab::new("pin-a", "Pinned").pinned(true))
+                        .tab(DocumentTab::new("doc-a", "Q3 budget"))
+                        .tab(DocumentTab::new("doc-b", "Holiday photos"))
+                        .selected_value("doc-a")
+                        .on_reorder(move |mv: &TabMove, _, _| {
+                            r1.borrow_mut()
+                                .push((mv.id().to_string(), mv.from(), mv.to()));
+                        }),
+                )
+                .into_any_element(),
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("strip-two", &s2)
+                        .tab(DocumentTab::new("other-a", "Team roadmap"))
+                        .selected_value("other-a")
+                        .on_reorder(move |mv: &TabMove, _, _| {
+                            r2.borrow_mut()
+                                .push((mv.id().to_string(), mv.from(), mv.to()));
+                        }),
+                )
+                .into_any_element(),
+            div()
+                .id("drop-zone")
+                .test_support()
+                .w(px(240.))
+                .h(px(100.))
+                .on_drop(move |drag: &TabDrag, _, _| {
+                    dropped_cb
+                        .borrow_mut()
+                        .push((drag.strip_id().clone(), drag.tab_id().clone()));
+                })
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    // Drag an unpinned tab from strip-one onto the external drop target.
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("doc-b")).center();
+        let to = bounds_of(window, "drop-zone").center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+        assert!(
+            !cx.has_active_drag(),
+            "active drag must be cleared after dropping outside the strip"
+        );
+        // No insertion indicator border remains painted on any tab.
+        let brand = cx.fluent().colors.compound_brand_stroke;
+        let thick = cx.fluent().stroke.thick;
+        assert!(
+            !painted_boxes(window).iter().any(|box_| {
+                box_.border_color == brand
+                    && (box_.border_widths[1] == thick || box_.border_widths[3] == thick)
+            }),
+            "insertion indicator must be cleared after dropping outside"
+        );
+        // The unselected dragged tab is not stuck hovered (rest fill, not hover fill).
+        let doc_b = bounds_of(window, part::tab("doc-b"));
+        let hover_bg = cx.fluent().colors.neutral_background_3_hover;
+        assert!(
+            !painted_boxes(window)
+                .iter()
+                .any(|box_| box_.bounds == doc_b && box_.has_background(hover_bg)),
+            "dropped unselected tab must not remain stuck in hovered state"
+        );
+    });
+    assert_eq!(
+        *dropped.borrow(),
+        vec![(ElementId::from("strip-one"), SharedString::from("doc-b"))]
+    );
+    assert!(
+        reordered.borrow().is_empty(),
+        "dropping outside must not fire on_reorder"
+    );
+
+    // Drag a pinned tab from strip-one onto the external drop target.
+    dropped.borrow_mut().clear();
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("pin-a")).center();
+        let to = bounds_of(window, "drop-zone").center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(
+        *dropped.borrow(),
+        vec![(ElementId::from("strip-one"), SharedString::from("pin-a"))]
+    );
+    assert!(reordered.borrow().is_empty());
+
+    // Drag a tab from strip-two to confirm distinct strip ids.
+    dropped.borrow_mut().clear();
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("other-a")).center();
+        let to = bounds_of(window, "drop-zone").center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(
+        *dropped.borrow(),
+        vec![(ElementId::from("strip-two"), SharedString::from("other-a"))]
+    );
+    assert!(reordered.borrow().is_empty());
+
+    // Subsequent in-strip reordering still works cleanly.
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("doc-a")).center();
+        let to = bounds_of(window, part::tab("doc-b")).center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(*reordered.borrow(), vec![("doc-a".to_owned(), 1, 2)]);
+}
+
+#[gpui_kit::test]
+fn a_strip_without_on_reorder_cannot_be_dragged_onto_an_external_target(cx: &mut TestAppContext) {
+    use fluent_components::TabDrag;
+    use gpui_kit::InteractiveElement as _;
+    use gpui_kit::base::TestSupportExt as _;
+
+    let dropped = Rc::new(Cell::new(false));
+    let dropped_cb = dropped.clone();
+    let window = mount(cx, size(px(600.), px(300.)), move |window, cx| {
+        let state = window
+            .use_keyed_state("no-reorder-s", cx, |_, cx| cx.new(DocumentTabsState::new))
+            .read(cx)
+            .clone();
+        let dropped_cb = dropped_cb.clone();
+        vec![
+            div()
+                .w_full()
+                .child(
+                    DocumentTabs::new("plain-strip", &state)
+                        .tab(DocumentTab::new("a", "First"))
+                        .tab(DocumentTab::new("b", "Second"))
+                        .selected_value("a"),
+                )
+                .into_any_element(),
+            div()
+                .id("drop-zone")
+                .test_support()
+                .w(px(200.))
+                .h(px(80.))
+                .on_drop(move |_: &TabDrag, _, _| dropped_cb.set(true))
+                .into_any_element(),
+        ]
+    });
+    settle(cx, window);
+
+    on(cx, window, |window, cx| {
+        let from = bounds_of(window, part::tab("a")).center();
+        let to = bounds_of(window, "drop-zone").center();
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        !dropped.get(),
+        "a strip without on_reorder must not start a tab drag"
+    );
+}
