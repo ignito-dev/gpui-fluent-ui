@@ -19,6 +19,10 @@
   yields to Fluent text fields, editors, IME composition, held keys and
   focused lists, trees, pickers or menus with type-ahead, keeps the usual
   underline rules and does nothing on macOS.
+- `Button::focus_on_access_key(false)` lets a button's access key press it and
+  leave focus where it is while a pointer click still focuses it.
+  `Button::focus_on_press(false)` keeps its existing meaning for both pointer
+  presses and access keys unless `focus_on_access_key` overrides it.
 
 ## 0.3.2-alpha (2026-12-24)
 

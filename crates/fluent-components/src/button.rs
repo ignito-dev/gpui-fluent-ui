@@ -160,6 +160,7 @@ pub struct Button {
     tab_index: isize,
     tab_stop: bool,
     focus_on_press: bool,
+    focus_on_access_key: Option<bool>,
     style: StyleRefinement,
     children: SmallVec<[AnyElement; 1]>,
     /// A child drawn from whether the pointer is on the button, after
@@ -206,6 +207,7 @@ impl Button {
             tab_index: 0,
             tab_stop: true,
             focus_on_press: true,
+            focus_on_access_key: None,
             style: StyleRefinement::default(),
             children: SmallVec::new(),
             hover_child: None,
@@ -491,16 +493,35 @@ impl Button {
         self
     }
 
-    /// Whether a pointer press moves focus to the button. It does by default.
+    /// Whether a pointer press — and, unless [`focus_on_access_key`](Self::focus_on_access_key)
+    /// says otherwise, the button's [`access_key`](Self::access_key) — moves
+    /// focus to the button. It does by default.
     ///
     /// With `false` the button still shows its pressed look and still runs its
     /// click, but focus stays where it was, as WinUI's
     /// `FrameworkElement.AllowFocusOnInteraction` set to `false` does: for a
     /// command that acts on something else, such as a formatting button in a
     /// toolbar that must not take focus from the text it formats. Tab and
-    /// keyboard activation still focus the button.
+    /// Enter/Space activation still focus the button. Use
+    /// [`focus_on_access_key`](Self::focus_on_access_key) when only the access
+    /// key should leave focus where it is while a click still focuses the
+    /// button.
     pub fn focus_on_press(mut self, focus_on_press: bool) -> Self {
         self.focus_on_press = focus_on_press;
+        self
+    }
+
+    /// Whether activating the button through its [`access_key`](Self::access_key)
+    /// moves focus to the button. When unset, follows
+    /// [`focus_on_press`](Self::focus_on_press) (`true` by default).
+    ///
+    /// With `false` the access key runs the button's click handler and leaves
+    /// focus where it was, while a pointer click still moves focus to the
+    /// button (so Space can press it again): for example, a "Find Next" button
+    /// next to a search field. Where several controls share the same letter,
+    /// the key still focuses each of them in turn.
+    pub fn focus_on_access_key(mut self, focus_on_access_key: bool) -> Self {
+        self.focus_on_access_key = Some(focus_on_access_key);
         self
     }
 
@@ -1265,13 +1286,9 @@ impl RenderOnce for Button {
                 return crate::access_key::target(key, &focus_handle, true, Some(toggle))
                     .into_any_element();
             }
-            crate::access_key::target(
-                key,
-                &focus_handle,
-                self.focus_on_press,
-                self.on_click.clone(),
-            )
-            .into_any_element()
+            let takes_focus = self.focus_on_access_key.unwrap_or(self.focus_on_press);
+            crate::access_key::target(key, &focus_handle, takes_focus, self.on_click.clone())
+                .into_any_element()
         });
         // Everything the pointer changes is drawn from this one answer: the
         // fill, the stroke, the label and the glyphs.

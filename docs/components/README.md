@@ -104,7 +104,8 @@ is open. A menu that the keyboard opened underlines them, and its submenus do
 too. One that the pointer opened does not. On macOS only the menus of a
 `MenuBar` underline them.
 
-The key acts as a click does and takes focus with it. A `Field` focuses its
+The key acts as a click does and takes focus with it (unless a `Button` sets
+`focus_on_access_key(false)` or `focus_on_press(false)`). A `Field` focuses its
 control. Where several controls have the same letter, each press moves focus
 to the next and activates none.
 

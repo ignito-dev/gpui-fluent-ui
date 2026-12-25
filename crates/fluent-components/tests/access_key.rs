@@ -7500,3 +7500,108 @@ fn plain_access_keys_yield_to_typing_composition_and_type_ahead(cx: &mut TestApp
         });
     }
 }
+
+// --- focus after an access key -----------------------------------------------
+
+#[gpui_kit::test]
+fn a_button_can_keep_focus_on_its_access_key_while_a_click_still_focuses_it(
+    cx: &mut TestAppContext,
+) {
+    let input_slot: Rc<RefCell<Option<Entity<InputState>>>> = Rc::default();
+    let (window, log) = mount_page(cx, {
+        let input_slot = input_slot.clone();
+        move |log, window, cx| {
+            let input = window.use_keyed_state("query", cx, InputState::new);
+            *input_slot.borrow_mut() = Some(input.clone());
+            vec![
+                Input::new(&input).id("query").into_any_element(),
+                button(log, "next", "Find Next", 'f')
+                    .focus_on_access_key(false)
+                    .into_any_element(),
+                button(log, "both-off", "Count", 'c')
+                    .focus_on_press(false)
+                    .into_any_element(),
+                button(log, "key-only", "Replace", 'r')
+                    .focus_on_press(false)
+                    .focus_on_access_key(true)
+                    .into_any_element(),
+                // Shared letter still focuses even with focus_on_access_key(false).
+                button(log, "share-1", "Match", 'm')
+                    .focus_on_access_key(false)
+                    .into_any_element(),
+                button(log, "share-2", "Mode", 'm')
+                    .focus_on_access_key(false)
+                    .into_any_element(),
+            ]
+        }
+    });
+    let input = input_slot.borrow().clone().unwrap();
+    on(cx, window, |window, cx| {
+        // Focus in the text field: Alt+F runs Find Next and keeps focus in field.
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-f", cx);
+        assert_eq!(taken(&log), ["next"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        // User can keep typing straight into the field.
+        key(window, "a", cx);
+        assert_eq!(input.read(cx).value(), "a");
+
+        // Clicking Find Next DOES focus it, so Space runs it again.
+        window.click("next", cx);
+        settle(window, cx);
+        assert_eq!(taken(&log), ["next"]);
+        assert!(is_focused(window, "next"));
+        key(window, "space", cx);
+        assert_eq!(taken(&log), ["next"]);
+
+        // focus_on_press(false) alone still keeps focus for both click and Alt+C.
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        settle(window, cx);
+        key(window, "alt-c", cx);
+        assert_eq!(taken(&log), ["both-off"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        window.click("both-off", cx);
+        settle(window, cx);
+        assert_eq!(taken(&log), ["both-off"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+
+        // focus_on_press(false) + focus_on_access_key(true): click leaves focus,
+        // Alt+R moves focus to the button.
+        window.click("key-only", cx);
+        settle(window, cx);
+        assert_eq!(taken(&log), ["key-only"]);
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        key(window, "alt-r", cx);
+        assert_eq!(taken(&log), ["key-only"]);
+        assert!(is_focused(window, "key-only"));
+
+        // Shared letter still focuses each control.
+        key(window, "alt-m", cx);
+        assert!(is_focused(window, "share-1"));
+        key(window, "alt-m", cx);
+        assert!(is_focused(window, "share-2"));
+        assert_eq!(taken(&log), [""; 0]);
+    });
+
+    // Scrolled out of view with focus_on_access_key(false): scrolls into view,
+    // runs the click handler, and leaves focus where it was.
+    let (scrolled, scrolled_log) = mount_rows(cx, Region::Page, |log, _, _| {
+        let mut rows: Vec<AnyElement> = fillers(0, 15).collect();
+        rows.push(
+            button(log, "far-next", "Find Next", 'f')
+                .focus_on_access_key(false)
+                .into_any_element(),
+        );
+        rows
+    });
+    on(cx, scrolled, |window, _| {
+        assert!(is_out_of_view(window, Region::Page, "far-next"));
+    });
+    press(cx, scrolled, "alt-f");
+    on(cx, scrolled, |window, _| {
+        assert!(is_in_view(window, Region::Page, "far-next"));
+        assert!(is_focused(window, "document"));
+    });
+    assert_eq!(taken(&scrolled_log), ["far-next"]);
+}
