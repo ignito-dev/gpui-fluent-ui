@@ -46,6 +46,7 @@ use gpui_kit::{
 use crate::access_key::AccessKey;
 use crate::chrome::is_window_chrome;
 use crate::focus::{focus_outline, is_focus_visible};
+use crate::focus_validation::WindowNotes;
 use crate::icon::IconSlot;
 use crate::icon::glyph_pair;
 use crate::paint::border_on;
@@ -1879,7 +1880,7 @@ impl Host {
                     host.set_open(false, window, cx);
                 }),
                 mount_token: Rc::new(()),
-                unmount_guard: PopupUnmountGuard::disarmed(window.window_handle().window_id()),
+                unmount_guard: PopupUnmountGuard::disarmed(window.window_handle().window_id(), cx),
             });
             OpenPopups::register_popup(window, &entry, cx);
             self.state.update(cx, |state, _| {
@@ -3267,16 +3268,22 @@ type FocusOpenCheck = Rc<dyn Fn(&App) -> bool>;
 /// closes cleanly.
 struct PopupUnmountGuard {
     window_id: WindowId,
+    notes: Rc<WindowNotes>,
     popup_entry_id: Option<u64>,
     armed: Rc<Cell<bool>>,
 }
 
 impl PopupUnmountGuard {
-    fn new(window_id: WindowId, popup_entry_id: Option<u64>) -> (Self, Rc<Cell<bool>>) {
+    fn new(
+        window_id: WindowId,
+        popup_entry_id: Option<u64>,
+        cx: &mut App,
+    ) -> (Self, Rc<Cell<bool>>) {
         let armed = Rc::new(Cell::new(true));
         (
             Self {
                 window_id,
+                notes: WindowNotes::of(cx),
                 popup_entry_id,
                 armed: armed.clone(),
             },
@@ -3284,12 +3291,10 @@ impl PopupUnmountGuard {
         )
     }
 
-    fn disarmed(window_id: WindowId) -> Self {
-        Self {
-            window_id,
-            popup_entry_id: None,
-            armed: Rc::new(Cell::new(false)),
-        }
+    fn disarmed(window_id: WindowId, cx: &mut App) -> Self {
+        let (guard, _) = Self::new(window_id, None, cx);
+        guard.disarm();
+        guard
     }
 
     fn disarm(&self) {
@@ -3300,7 +3305,7 @@ impl PopupUnmountGuard {
 impl Drop for PopupUnmountGuard {
     fn drop(&mut self) {
         if self.armed.get() {
-            crate::focus_validation::schedule_unmount_focus_validation(
+            self.notes.schedule_unmount_focus_validation(
                 self.window_id,
                 self.popup_entry_id,
                 None,
@@ -3506,7 +3511,7 @@ impl PopupFocusStack {
             move |_, _, window, cx| {
                 let token = Rc::new(());
                 let (guard, armed) =
-                    PopupUnmountGuard::new(window.window_handle().window_id(), Some(entry_id));
+                    PopupUnmountGuard::new(window.window_handle().window_id(), Some(entry_id), cx);
                 Self::attach_mount_token(window, entry_id, &token, armed, cx);
                 window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| {
                     let _keep = (&token, &guard);
@@ -3897,7 +3902,7 @@ impl OpenPopups {
         let observer = cx.new(|cx| {
             let activation = cx.observe_window_activation(window, |_, window, cx| {
                 if !window.is_window_active() {
-                    crate::dialog::clear_swallowed_enter(window.window_handle().window_id());
+                    crate::dialog::clear_swallowed_enter(window.window_handle().window_id(), cx);
                     OpenPopups::dismiss_all(window, cx);
                 }
             });
@@ -3921,7 +3926,7 @@ impl OpenPopups {
 
     fn register_popup(window: &mut Window, entry: &Rc<PopupEntry>, cx: &mut App) {
         let window_id = window.window_handle().window_id();
-        crate::focus_validation::mark_window_live(window_id);
+        crate::focus_validation::mark_window_live(window_id, cx);
         Self::ensure_rootless_observer(window, cx);
         if entry.modal_dismiss_only {
             Self::forget_closed(window_id, cx);
@@ -4396,7 +4401,7 @@ pub(crate) fn modal_dismissible_popup(
                 return;
             }
             let window_id = window.window_handle().window_id();
-            let (unmount_guard, _) = PopupUnmountGuard::new(window_id, None);
+            let (unmount_guard, _) = PopupUnmountGuard::new(window_id, None, cx);
             unmount_guard.disarm();
             let is_open = is_open.clone();
             let entry = Rc::new(PopupEntry {
@@ -4584,7 +4589,7 @@ pub(crate) fn light_dismiss_popup(
             let on_trigger = trigger.clone();
             let consume_exempt = trigger.clone();
             let is_open = is_open.clone();
-            let (unmount_guard, _) = PopupUnmountGuard::new(window_id, None);
+            let (unmount_guard, _) = PopupUnmountGuard::new(window_id, None, cx);
             let entry = Rc::new(PopupEntry {
                 owner_key,
                 owner_layer,
@@ -4699,7 +4704,7 @@ fn record_surface(host: &Host, level: usize, stroke: Pixels, cx: &App) -> impl I
             };
             let on_open_change = host.on_open_change.clone();
             let focus_entry = host.state.read(cx).focus_entry;
-            let (unmount_guard, unmount_armed) = PopupUnmountGuard::new(window_id, focus_entry);
+            let (unmount_guard, unmount_armed) = PopupUnmountGuard::new(window_id, focus_entry, cx);
             let entry = Rc::new(PopupEntry {
                 owner_key,
                 owner_layer,

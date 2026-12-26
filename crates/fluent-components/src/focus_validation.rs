@@ -17,31 +17,103 @@ struct UnmountFocusNotice {
     fallbacks: Vec<WeakFocusHandle>,
 }
 
-thread_local! {
+/// What is noted about the open windows where no `App` is at hand, as in an
+/// element's `Drop`, or what lasts from one event to the next.
+///
+/// The application owns it, so it ends with the application. The ids of windows
+/// are only an application's own: two on one thread, as two tests, have the same.
+#[derive(Default)]
+pub(crate) struct WindowNotes {
     /// Open windows that currently have an active root, popup, or dialog
     /// lifecycle. Removed in `on_window_closed` before GPUI drops the
     /// `Box<Window>` so element `Drop` guards running during window teardown
     /// never re-insert entries for an already-closed window.
-    static LIVE_WINDOWS: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
+    live: RefCell<HashSet<WindowId>>,
+    unmounted: RefCell<HashMap<WindowId, Vec<UnmountFocusNotice>>>,
+    /// Windows where a painted dialog dropped its frame token (stopped painting
+    /// without closing, e.g. wrapped in `div().hidden()` or unmounted) and must
+    /// reconcile modal blocking and cached lower views.
+    pub(crate) modal_paint_changed: RefCell<HashSet<WindowId>>,
+    /// Windows that already have a post-draw reconciliation of modal layers
+    /// queued for the current frame, preventing duplicate deferred ones when
+    /// multiple rootless elements paint in one frame.
+    pub(crate) reconcile_scheduled: RefCell<HashSet<WindowId>>,
+    /// Windows where an Enter key-down just ran a [`Dialog`](crate::Dialog)
+    /// default action. Held Enter repeats (`is_held == true`) and the paired
+    /// Enter key-up are swallowed at the window root until release so a restored
+    /// opener button does not arm or fire from the same physical key press.
+    /// Cleared on key-up, on a fresh non-held Enter press, on window
+    /// deactivation, and on window close.
+    pub(crate) swallowed_enter: RefCell<HashSet<WindowId>>,
+}
 
-    static UNMOUNT_FOCUS_QUEUE: RefCell<HashMap<WindowId, Vec<UnmountFocusNotice>>> =
-        RefCell::new(HashMap::new());
+#[derive(Default)]
+struct Notes(Rc<WindowNotes>);
+impl Global for Notes {}
+
+impl WindowNotes {
+    /// The application's, which are made here if they are not there yet.
+    pub(crate) fn of(cx: &mut App) -> Rc<Self> {
+        if !cx.has_global::<Notes>() {
+            cx.set_global(Notes::default());
+        }
+        cx.global::<Notes>().0.clone()
+    }
+
+    /// The application's, if it has any. Read-only.
+    pub(crate) fn get(cx: &App) -> Option<&Self> {
+        cx.try_global::<Notes>().map(|notes| &*notes.0)
+    }
+
+    /// Notes that modal blocking has to be reconciled. Ignored if the window
+    /// has already closed.
+    pub(crate) fn note_modal_paint_changed(&self, window_id: WindowId) {
+        if self.live.borrow().contains(&window_id) {
+            self.modal_paint_changed.borrow_mut().insert(window_id);
+        }
+    }
+
+    /// Queues a targetless unmount focus validation from an element's `Drop`
+    /// (which has no `&mut App`). Merged and taken once after the draw finishes.
+    /// Ignored if `window_id` has already closed.
+    pub(crate) fn schedule_unmount_focus_validation(
+        &self,
+        window_id: WindowId,
+        popup_entry_id: Option<u64>,
+        owns_focus: Option<bool>,
+        fallbacks: Vec<WeakFocusHandle>,
+    ) {
+        if !self.live.borrow().contains(&window_id) {
+            return;
+        }
+        self.unmounted
+            .borrow_mut()
+            .entry(window_id)
+            .or_default()
+            .push(UnmountFocusNotice {
+                owns_focus,
+                popup_entry_id,
+                fallbacks,
+            });
+    }
+
+    fn remove_window(&self, window_id: WindowId) {
+        self.live.borrow_mut().remove(&window_id);
+        self.unmounted.borrow_mut().remove(&window_id);
+        self.modal_paint_changed.borrow_mut().remove(&window_id);
+        self.reconcile_scheduled.borrow_mut().remove(&window_id);
+        self.swallowed_enter.borrow_mut().remove(&window_id);
+    }
 }
 
 /// Marks `window_id` as open so unmount guards dropped while the window is
 /// alive can queue focus validation or modal-paint notices.
-pub(crate) fn mark_window_live(window_id: WindowId) {
-    LIVE_WINDOWS.with(|windows| {
-        if !windows.borrow().contains(&window_id) {
-            windows.borrow_mut().insert(window_id);
-        }
-    });
+pub(crate) fn mark_window_live(window_id: WindowId, cx: &mut App) {
+    WindowNotes::of(cx).live.borrow_mut().insert(window_id);
 }
 
-/// Returns whether `window_id` is still live (has not passed through
-/// `on_window_closed`).
-pub(crate) fn is_window_live(window_id: WindowId) -> bool {
-    LIVE_WINDOWS.with(|windows| windows.borrow().contains(&window_id))
+fn has_unmount_notice(window_id: WindowId, cx: &App) -> bool {
+    WindowNotes::get(cx).is_some_and(|notes| notes.unmounted.borrow().contains_key(&window_id))
 }
 
 /// What a pending dialog or drawer close needs once the frame after it has
@@ -67,6 +139,7 @@ pub(crate) struct CloseFocusPolicy {
 /// element keeps a surface mounted.
 pub(crate) struct SurfaceGuard {
     window_id: WindowId,
+    notes: Rc<WindowNotes>,
     root: FocusHandle,
     kind: SurfaceKind,
     armed: Cell<bool>,
@@ -112,6 +185,7 @@ impl SurfaceGuard {
             }
             let guard = Rc::new(Self {
                 window_id,
+                notes: WindowNotes::of(cx),
                 root: root.clone(),
                 kind,
                 armed: Cell::new(true),
@@ -151,9 +225,9 @@ impl Drop for SurfaceGuard {
             return;
         }
         if self.kind == SurfaceKind::Dialog {
-            crate::dialog::note_modal_paint_changed(self.window_id);
+            self.notes.note_modal_paint_changed(self.window_id);
         }
-        schedule_unmount_focus_validation(
+        self.notes.schedule_unmount_focus_validation(
             self.window_id,
             None,
             Some(self.owns_focus.get() || self.dismissed_with_focus.get()),
@@ -248,10 +322,10 @@ fn recover_orphaned_focus(window: &mut Window, cx: &mut App) {
 /// - [`schedule_close_focus_validation`]: called on a dialog or drawer close
 ///   (`dialog::resolve_and_schedule_close_focus`), with a
 ///   [`CloseFocusPolicy`].
-/// - [`schedule_unmount_focus_validation`]: called from `Drop` of an unmounted
-///   dialog or drawer (`SurfaceGuard::drop`) or an unmounted open popup
-///   (`PopupUnmountGuard::drop`), queued thread-locally until the draw ends
-///   (ignored once the window has closed).
+/// - [`WindowNotes::schedule_unmount_focus_validation`]: called from `Drop` of
+///   an unmounted dialog or drawer (`SurfaceGuard::drop`) or an unmounted open
+///   popup (`PopupUnmountGuard::drop`), queued until the draw ends (ignored once
+///   the window has closed).
 ///
 /// Where it is taken (exactly once after the next completed draw):
 /// - [`on_focus_validation_paint`] (from `root_popup_guard` paint, or from the
@@ -330,7 +404,7 @@ pub(crate) fn schedule_close_focus_validation(
     cx: &mut App,
 ) {
     let window_id = window.window_handle().window_id();
-    mark_window_live(window_id);
+    mark_window_live(window_id, cx);
     let mut validate_popup = close_policy.is_none();
     let validator = cx.default_global::<FocusValidator>();
     if let Some(older) = validator.windows.remove(&window_id)
@@ -446,44 +520,16 @@ pub(crate) fn has_pending_close_validation(window_id: WindowId, cx: &App) -> boo
     })
 }
 
-/// Queues a targetless unmount focus validation from an element's `Drop`
-/// (which has no `&mut App`). Merged and taken once after the draw finishes.
-/// Ignored if `window_id` has already closed.
-pub(crate) fn schedule_unmount_focus_validation(
-    window_id: WindowId,
-    popup_entry_id: Option<u64>,
-    owns_focus: Option<bool>,
-    fallbacks: Vec<WeakFocusHandle>,
-) {
-    if !is_window_live(window_id) {
-        return;
-    }
-    UNMOUNT_FOCUS_QUEUE.with(|queue| {
-        queue
-            .borrow_mut()
-            .entry(window_id)
-            .or_default()
-            .push(UnmountFocusNotice {
-                owns_focus,
-                popup_entry_id,
-                fallbacks,
-            });
-    });
-}
-
-/// Drops any pending focus validation state for a closed window and marks it
+/// Drops all that is noted about a closed window and marks it
 /// closed so subsequent element `Drop`s during `Window` teardown cannot
 /// re-queue notices for it.
 pub(crate) fn remove_window_focus_validation(window_id: WindowId, cx: &mut App) {
     if cx.has_global::<PaintedSurfaces>() {
         cx.global_mut::<PaintedSurfaces>().0.remove(&window_id);
     }
-    LIVE_WINDOWS.with(|windows| {
-        windows.borrow_mut().remove(&window_id);
-    });
-    UNMOUNT_FOCUS_QUEUE.with(|queue| {
-        queue.borrow_mut().remove(&window_id);
-    });
+    if let Some(notes) = WindowNotes::get(cx) {
+        notes.remove_window(window_id);
+    }
     if cx
         .try_global::<FocusValidator>()
         .is_some_and(|validator| validator.windows.contains_key(&window_id))
@@ -495,7 +541,7 @@ pub(crate) fn remove_window_focus_validation(window_id: WindowId, cx: &mut App) 
 /// Returns whether `window_id` has a pending focus validation record or queued
 /// unmount notice. Read-only.
 pub(crate) fn has_pending_validation(window_id: WindowId, cx: &App) -> bool {
-    UNMOUNT_FOCUS_QUEUE.with(|queue| queue.borrow().contains_key(&window_id))
+    has_unmount_notice(window_id, cx)
         || cx
             .try_global::<FocusValidator>()
             .is_some_and(|validator| validator.windows.contains_key(&window_id))
@@ -506,22 +552,13 @@ pub(crate) fn has_focus_validator_global(cx: &App) -> bool {
     cx.has_global::<FocusValidator>()
 }
 
-#[cfg(test)]
-pub(crate) fn unmount_queue_contains(window_id: WindowId) -> bool {
-    UNMOUNT_FOCUS_QUEUE.with(|queue| queue.borrow().contains_key(&window_id))
-}
-
 /// Merges any queued unmount notices for `window` into [`FocusValidator`].
-/// Checks the thread-local queue with a shared borrow first; mutates it and
-/// touches `FocusValidator` only when an unmount notice is present for `window`.
+/// Mutates the queue and touches `FocusValidator` only when an unmount notice
+/// is present for `window`.
 fn merge_unmount_notices(window: &Window, cx: &mut App) {
     let window_id = window.window_handle().window_id();
-    let notices = UNMOUNT_FOCUS_QUEUE.with(|queue| {
-        let has_any = queue.borrow().contains_key(&window_id);
-        has_any
-            .then(|| queue.borrow_mut().remove(&window_id))
-            .flatten()
-    });
+    let notices =
+        WindowNotes::get(cx).and_then(|notes| notes.unmounted.borrow_mut().remove(&window_id));
     let Some(notices) = notices else {
         return;
     };
@@ -608,7 +645,7 @@ pub(crate) fn on_focus_validation_paint(window: &mut Window, cx: &mut App) {
         });
         return;
     }
-    let has_unmount = UNMOUNT_FOCUS_QUEUE.with(|queue| queue.borrow().contains_key(&window_id));
+    let has_unmount = has_unmount_notice(window_id, cx);
     if has_unmount {
         window.defer(cx, move |window, cx| {
             merge_unmount_notices(window, cx);
@@ -635,7 +672,7 @@ pub(crate) fn on_focus_validation_prepare(window: &mut Window, cx: &mut App) {
         }
     }
     let window_id = window.window_handle().window_id();
-    let has_unmount = UNMOUNT_FOCUS_QUEUE.with(|queue| queue.borrow().contains_key(&window_id));
+    let has_unmount = has_unmount_notice(window_id, cx);
     let has_drawn = cx.try_global::<FocusValidator>().is_some_and(|validator| {
         validator
             .windows
@@ -845,12 +882,12 @@ mod tests {
         cx.run_until_parked();
 
         assert!(
-            !unmount_queue_contains(window_id),
-            "closing a window with an open popup and dialog must not leave an entry in UNMOUNT_FOCUS_QUEUE"
+            !cx.read(|cx| has_unmount_notice(window_id, cx)),
+            "closing a window with an open popup and dialog must not leave an unmount notice"
         );
         assert!(
-            !crate::dialog::modal_paint_changed_contains(window_id),
-            "closing a window with an open dialog must not leave an entry in MODAL_PAINT_CHANGED"
+            !cx.read(|cx| crate::dialog::has_active_modal_work(window_id, cx)),
+            "closing a window with an open dialog must not leave a modal paint change"
         );
     }
     #[gpui_kit::test]

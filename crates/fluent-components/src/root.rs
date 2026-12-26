@@ -78,7 +78,7 @@ enum ShadowRoom {
 impl FluentSurface {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         #[cfg(feature = "dialog")]
-        crate::focus_validation::mark_window_live(window.window_handle().window_id());
+        crate::focus_validation::mark_window_live(window.window_handle().window_id(), cx);
         #[cfg(feature = "menu")]
         crate::menu::register_fluent_root(window, cx);
         #[cfg(any(feature = "dropdown", feature = "messagebar", feature = "politestatus"))]
@@ -90,7 +90,7 @@ impl FluentSurface {
                 this.tab_focus.clear(window, cx);
                 this.access_keys.clear(window, cx);
                 #[cfg(feature = "dialog")]
-                crate::dialog::clear_swallowed_enter(window.window_handle().window_id());
+                crate::dialog::clear_swallowed_enter(window.window_handle().window_id(), cx);
                 #[cfg(feature = "menu")]
                 crate::menu::dismiss_all_on_window_deactivation(window, cx);
             }

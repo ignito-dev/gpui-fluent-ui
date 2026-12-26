@@ -26,16 +26,36 @@ use gpui_kit::{
     AnyElement, App, Bounds, Decorations, DispatchPhase, Div, Element, ElementId, Entity,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement as _,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels,
-    Point, Stateful, Styled as _, Window, WindowControlArea, WindowId, canvas, div, point,
+    Point, Stateful, Styled as _, Window, WindowControlArea, WindowTextSystem, canvas, div, point,
     prelude::FluentBuilder as _, px,
 };
+
+/// A window as what has no `App` at hand knows it again. The ids of windows are
+/// only an application's own: two on one thread, as two tests, have the same.
+/// The text system is the window's own and ends with it.
+pub(crate) struct WindowTag(Weak<WindowTextSystem>);
+
+impl WindowTag {
+    pub(crate) fn of(window: &Window) -> Self {
+        Self(Rc::downgrade(window.text_system()))
+    }
+
+    pub(crate) fn is(&self, window: &Window) -> bool {
+        self.0.as_ptr() == Rc::as_ptr(window.text_system())
+    }
+
+    #[cfg(feature = "title_bar")]
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
 
 thread_local! {
     /// The hitbox of each piece of chrome in a frame that is still alive.
     /// The frame owns the hitbox, through a listener [`mark`] paints, so a
     /// view drawn again from its cache keeps its entries and a piece that is
     /// no longer drawn loses its own.
-    static AREAS: RefCell<Vec<(WindowId, Weak<Hitbox>)>> = const { RefCell::new(Vec::new()) };
+    static AREAS: RefCell<Vec<(WindowTag, Weak<Hitbox>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Whether `position` is on the window's chrome in the frame on screen:
@@ -45,11 +65,10 @@ pub(crate) fn is_window_chrome(position: Point<Pixels>, window: &Window) -> bool
     if !Bounds::new(Point::default(), window.viewport_size()).contains(&position) {
         return true;
     }
-    let id = window.window_handle().window_id();
     AREAS.with_borrow(|areas| {
         areas
             .iter()
-            .filter(|(window_id, _)| *window_id == id)
+            .filter(|(tag, _)| tag.is(window))
             .filter_map(|(_, area)| area.upgrade())
             .any(|area| area.is_hovered_at(position, window))
     })
@@ -189,10 +208,9 @@ pub(crate) fn mark() -> impl IntoElement {
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         |_, hitbox, window, _| {
             let area = Rc::new(hitbox);
-            let id = window.window_handle().window_id();
             AREAS.with_borrow_mut(|areas| {
                 areas.retain(|(_, area)| area.strong_count() > 0);
-                areas.push((id, Rc::downgrade(&area)));
+                areas.push((WindowTag::of(window), Rc::downgrade(&area)));
             });
             window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| {
                 let _keep = &area;
@@ -438,4 +456,51 @@ fn subtract(rects: Vec<Bounds<Pixels>>, hole: Bounds<Pixels>) -> Vec<Bounds<Pixe
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{AppContext as _, Context, Render, TestAppContext};
+
+    use super::*;
+
+    /// A window with one hitbox, which is chrome or is not.
+    struct OneBox {
+        is_chrome: bool,
+    }
+
+    impl Render for OneBox {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(if self.is_chrome {
+                mark().into_any_element()
+            } else {
+                canvas(
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .into_any_element()
+            })
+        }
+    }
+
+    #[test]
+    fn chrome_is_not_that_of_another_application_on_the_thread() {
+        let is_chrome = |is_chrome: bool| {
+            let mut cx = TestAppContext::single();
+            let window = cx.add_window(|_, _| OneBox { is_chrome });
+            let found = cx
+                .update_window(window.into(), |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    is_window_chrome(point(px(9.), px(9.)), window)
+                })
+                .unwrap();
+            (found, cx)
+        };
+        // Both windows have the same id, and so have their hitboxes.
+        let (first, _still_runs) = is_chrome(true);
+        let (second, _) = is_chrome(false);
+        assert!(first && !second);
+    }
 }

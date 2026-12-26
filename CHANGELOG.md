@@ -5,6 +5,10 @@
 - A key that your application stops with `cx.stop_propagation()` stays stopped when
   it comes right after an access key that scrolled to its control. Its shortcut ran
   nevertheless. Such an access key now does its work at once, not in the next frame.
+- What the library notes about a window ends with the application. Of two tests one
+  after the other on the same thread, the second could lose its focus, a held Enter
+  or the height of its title bar to a window that the first had left open. Tests no
+  longer have to remove their windows for that.
 
 ## 0.3.3-alpha (2026-12-25)
 

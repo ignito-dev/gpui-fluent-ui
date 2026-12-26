@@ -33,7 +33,7 @@ pub use gpui_kit::base::DialogHandle;
 
 use crate::access_key::AccessKeyReach;
 use crate::button::ClickHandler;
-use crate::focus_validation::{SurfaceGuard, SurfaceKind};
+use crate::focus_validation::{SurfaceGuard, SurfaceKind, WindowNotes};
 use crate::icon::dismiss_icon;
 use crate::layer::{self, in_layer};
 use crate::root::{window_content_insets, window_corner_radii};
@@ -758,7 +758,7 @@ fn handle_dialog_enter(
     if !default_action.inert
         && let Some(handler) = default_action.handler.as_ref()
     {
-        arm_swallowed_enter(window_id);
+        arm_swallowed_enter(window_id, cx);
         let click = ClickEvent::Keyboard(KeyboardClickEvent {
             button: KeyboardButton::Enter,
             bounds: default_action.bounds.get(),
@@ -818,13 +818,6 @@ fn ensure_window_closed_observer(cx: &mut App) {
                 .windows
                 .remove(&window_id);
         }
-        MODAL_PAINT_CHANGED.with(|windows| {
-            windows.borrow_mut().remove(&window_id);
-        });
-        clear_swallowed_enter(window_id);
-        RECONCILE_SCHEDULED.with(|windows| {
-            windows.borrow_mut().remove(&window_id);
-        });
         crate::focus_validation::remove_window_focus_validation(window_id, cx);
     });
     cx.set_global(DialogWindowCleanup {
@@ -832,64 +825,28 @@ fn ensure_window_closed_observer(cx: &mut App) {
     });
 }
 
-thread_local! {
-    /// Windows where a painted dialog dropped its frame token (stopped painting
-    /// without closing, e.g. wrapped in `div().hidden()` or unmounted) and must
-    /// reconcile modal blocking and cached lower views.
-    static MODAL_PAINT_CHANGED: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
-
-    /// Windows that already have a post-draw [`reconcile_modal_layers`]
-    /// callback queued for the current frame, preventing duplicate deferred
-    /// reconciliations when multiple rootless elements paint in one frame.
-    static RECONCILE_SCHEDULED: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
-
-    /// Windows where an Enter key-down just ran a [`Dialog`] default action.
-    /// Held Enter repeats (`is_held == true`) and the paired Enter key-up are
-    /// swallowed at the window root until release so a restored opener button
-    /// does not arm or fire from the same physical key press. Cleared on key-up,
-    /// on a fresh non-held Enter press, on window deactivation, and on window
-    /// close.
-    static SWALLOWED_ENTER_WINDOWS: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
-}
-
-fn arm_swallowed_enter(window_id: WindowId) {
-    SWALLOWED_ENTER_WINDOWS.with(|windows| {
-        windows.borrow_mut().insert(window_id);
-    });
+fn arm_swallowed_enter(window_id: WindowId, cx: &mut App) {
+    WindowNotes::of(cx)
+        .swallowed_enter
+        .borrow_mut()
+        .insert(window_id);
 }
 
 /// Clears any pending held-Enter swallow for `window_id` (called on window
-/// deactivation or window close so a missed key-up can never eat a later press).
-pub(crate) fn clear_swallowed_enter(window_id: WindowId) {
-    SWALLOWED_ENTER_WINDOWS.with(|windows| {
-        if windows.borrow().contains(&window_id) {
-            windows.borrow_mut().remove(&window_id);
-        }
-    });
+/// deactivation so a missed key-up can never eat a later press). Returns
+/// whether there was one.
+pub(crate) fn clear_swallowed_enter(window_id: WindowId, cx: &App) -> bool {
+    WindowNotes::get(cx).is_some_and(|notes| notes.swallowed_enter.borrow_mut().remove(&window_id))
 }
 
-pub(crate) fn note_modal_paint_changed(window_id: WindowId) {
-    if !crate::focus_validation::is_window_live(window_id) {
-        return;
-    }
-    MODAL_PAINT_CHANGED.with(|windows| {
-        windows.borrow_mut().insert(window_id);
-    });
+fn has_modal_paint_changed(window_id: WindowId, cx: &App) -> bool {
+    WindowNotes::get(cx)
+        .is_some_and(|notes| notes.modal_paint_changed.borrow().contains(&window_id))
 }
 
-#[cfg(test)]
-pub(crate) fn modal_paint_changed_contains(window_id: WindowId) -> bool {
-    MODAL_PAINT_CHANGED.with(|windows| windows.borrow().contains(&window_id))
-}
-
-fn take_modal_paint_changed(window_id: WindowId) -> bool {
-    MODAL_PAINT_CHANGED.with(|windows| {
-        if windows.borrow().contains(&window_id) {
-            windows.borrow_mut().remove(&window_id)
-        } else {
-            false
-        }
-    })
+fn take_modal_paint_changed(window_id: WindowId, cx: &App) -> bool {
+    WindowNotes::get(cx)
+        .is_some_and(|notes| notes.modal_paint_changed.borrow_mut().remove(&window_id))
 }
 
 struct OpenDialogEntry {
@@ -1554,12 +1511,10 @@ fn enforce_modal_focus_in_stack(
 /// modal focus containment once `rendered_frame` has swapped.
 fn reconcile_modal_layers(window: &mut Window, in_draw: bool, cx: &mut App) {
     let window_id = window.window_handle().window_id();
-    RECONCILE_SCHEDULED.with(|windows| {
-        if windows.borrow().contains(&window_id) {
-            windows.borrow_mut().remove(&window_id);
-        }
-    });
-    let _ = take_modal_paint_changed(window_id);
+    if let Some(notes) = WindowNotes::get(cx) {
+        notes.reconcile_scheduled.borrow_mut().remove(&window_id);
+        notes.modal_paint_changed.borrow_mut().remove(&window_id);
+    }
     let Some(stack) = cx
         .try_global::<OpenDialogStacks>()
         .and_then(|stacks| stacks.windows.get(&window_id))
@@ -1602,7 +1557,7 @@ fn reconcile_modal_layers(window: &mut Window, in_draw: bool, cx: &mut App) {
 /// Returns whether `window_id` has an active dialog stack or a pending modal
 /// paint change that needs post-frame reconciliation. Read-only.
 pub(crate) fn has_active_modal_work(window_id: WindowId, cx: &App) -> bool {
-    MODAL_PAINT_CHANGED.with(|windows| windows.borrow().contains(&window_id))
+    has_modal_paint_changed(window_id, cx)
         || cx
             .try_global::<OpenDialogStacks>()
             .is_some_and(|stacks| stacks.windows.contains_key(&window_id))
@@ -1618,15 +1573,11 @@ pub(crate) fn on_root_frame_paint(window: &mut Window, cx: &mut App) {
     if !has_active_modal_work(window_id, cx) {
         return;
     }
-    let already_scheduled = RECONCILE_SCHEDULED.with(|windows| {
-        if windows.borrow().contains(&window_id) {
-            true
-        } else {
-            windows.borrow_mut().insert(window_id);
-            false
-        }
-    });
-    if already_scheduled {
+    let is_first = WindowNotes::of(cx)
+        .reconcile_scheduled
+        .borrow_mut()
+        .insert(window_id);
+    if !is_first {
         return;
     }
     window.defer(cx, |window, cx| {
@@ -1639,8 +1590,7 @@ pub(crate) fn on_root_frame_paint(window: &mut Window, cx: &mut App) {
 /// restoration runs.
 pub(crate) fn on_focus_lost_reconcile(window: &mut Window, cx: &mut App) {
     let window_id = window.window_handle().window_id();
-    let has_paint_change =
-        MODAL_PAINT_CHANGED.with(|windows| windows.borrow().contains(&window_id));
+    let has_paint_change = has_modal_paint_changed(window_id, cx);
     let has_stack = cx
         .try_global::<OpenDialogStacks>()
         .is_some_and(|stacks| stacks.windows.contains_key(&window_id));
@@ -1663,7 +1613,7 @@ pub(crate) fn prepare_window(window: &mut Window, cx: &mut App) {
             .windows
             .remove(&window_id);
     }
-    if take_modal_paint_changed(window_id) {
+    if take_modal_paint_changed(window_id, cx) {
         reconcile_modal_layers(window, true, cx);
     }
     let Some(stack) = cx
@@ -1716,14 +1666,15 @@ pub(crate) fn on_window_focus_lost_modal_check(window: &mut Window, cx: &mut App
 pub(crate) fn capture_window_key_down(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     let window_id = window.window_handle().window_id();
     if event.keystroke.key == "enter"
-        && SWALLOWED_ENTER_WINDOWS.with(|windows| windows.borrow().contains(&window_id))
+        && WindowNotes::get(cx)
+            .is_some_and(|notes| notes.swallowed_enter.borrow().contains(&window_id))
     {
         if event.is_held {
             cx.stop_propagation();
             window.prevent_default();
             return;
         }
-        clear_swallowed_enter(window_id);
+        clear_swallowed_enter(window_id, cx);
     }
     let Some(stack) = cx
         .try_global::<OpenDialogStacks>()
@@ -1746,14 +1697,7 @@ pub(crate) fn capture_window_key_up(event: &KeyUpEvent, window: &mut Window, cx:
         return;
     }
     let window_id = window.window_handle().window_id();
-    let swallowed = SWALLOWED_ENTER_WINDOWS.with(|windows| {
-        if windows.borrow().contains(&window_id) {
-            windows.borrow_mut().remove(&window_id)
-        } else {
-            false
-        }
-    });
-    if swallowed {
+    if clear_swallowed_enter(window_id, cx) {
         cx.stop_propagation();
         window.prevent_default();
     }
@@ -2034,7 +1978,7 @@ impl Dialog {
         }
 
         ensure_window_closed_observer(cx);
-        crate::focus_validation::mark_window_live(window_id);
+        crate::focus_validation::mark_window_live(window_id, cx);
         crate::menu::ensure_rootless_observer(window, cx);
         let handle = focus.read(cx).handle.clone();
         let stack = cx
@@ -2149,7 +2093,7 @@ impl Dialog {
                 let removed = stack_ref.remove(dialog_id);
                 stack_ref.prune_closed();
                 if removed.as_ref().is_some_and(|e| e.modal) {
-                    note_modal_paint_changed(window_id);
+                    WindowNotes::of(cx).note_modal_paint_changed(window_id);
                 }
                 let restore = removed.and_then(|e| e.restore);
                 stack_ref.hand_down_restore(&handle, restore.as_ref(), window);
@@ -2298,7 +2242,7 @@ fn make_base_open_change(
         }
         let modal = slot.modal.get();
         ensure_window_closed_observer(cx);
-        crate::focus_validation::mark_window_live(window_id);
+        crate::focus_validation::mark_window_live(window_id, cx);
         crate::menu::ensure_rootless_observer(window, cx);
         let stack = cx
             .default_global::<OpenDialogStacks>()

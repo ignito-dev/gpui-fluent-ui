@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use smallvec::SmallVec;
 
+use crate::chrome::WindowTag;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
     Icon, Text, TextRole,
@@ -72,14 +73,20 @@ thread_local! {
     /// How tall the bar each window last drew is. A window is drawn on one
     /// thread, and [`TitleBar::content_bounds`] is asked with no `App` to
     /// keep this in.
-    static BAR_HEIGHTS: RefCell<HashMap<WindowId, (Pixels, bool)>> = RefCell::new(HashMap::new());
+    static BAR_HEIGHTS: RefCell<Vec<(WindowTag, (Pixels, bool))>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Notes how tall the bar `window` is drawing is.
 fn note_height(window: &Window, height: Pixels, tall: bool) {
     let last = BAR_HEIGHTS
         .with_borrow_mut(|heights| {
-            heights.insert(window.window_handle().window_id(), (height, tall))
+            if let Some((_, last)) = heights.iter_mut().find(|(tag, _)| tag.is(window)) {
+                return Some(std::mem::replace(last, (height, tall)));
+            }
+            heights.retain(|(tag, _)| tag.is_open());
+            heights.push((WindowTag::of(window), (height, tall)));
+            None
         })
         .unwrap_or((TITLE_BAR_HEIGHT, false));
     // The traffic lights are the system's, placed once when the window
@@ -243,8 +250,9 @@ impl TitleBar {
         let bar = BAR_HEIGHTS
             .with_borrow(|heights| {
                 heights
-                    .get(&window.window_handle().window_id())
-                    .map(|(height, _)| *height)
+                    .iter()
+                    .find(|(tag, _)| tag.is(window))
+                    .map(|(_, (height, _))| *height)
             })
             .unwrap_or(TITLE_BAR_HEIGHT);
         Bounds::new(

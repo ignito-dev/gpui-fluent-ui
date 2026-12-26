@@ -865,7 +865,7 @@ impl Drawer {
             return Some(state);
         }
         crate::menu::ensure_rootless_observer(window, cx);
-        focus_validation::mark_window_live(window.window_handle().window_id());
+        focus_validation::mark_window_live(window.window_handle().window_id(), cx);
         state.update(cx, |focus, cx| {
             focus.was_open = open;
             focus.entering = open;
