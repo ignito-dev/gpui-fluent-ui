@@ -10,7 +10,7 @@ reaches the keyboard or assistive technology.
 Charts need the `charts` feature, which compiles GPUI Kit's styled layer:
 
 ```toml
-gpui-fluent-ui = { version = "=0.3.3-alpha", features = ["charts"] }
+gpui-fluent-ui = { version = "=0.3.4-alpha", features = ["charts"] }
 ```
 
 ![A bar chart in the brand colour, and a bar chart with a colour a series and a legend](images/chart.png)

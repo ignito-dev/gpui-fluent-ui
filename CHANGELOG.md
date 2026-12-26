@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.4-alpha (2026-12-26)
 
 - A key that your application stops with `cx.stop_propagation()` stays stopped when
   it comes right after an access key that scrolled to its control. Its shortcut ran
