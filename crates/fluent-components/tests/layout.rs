@@ -1588,7 +1588,8 @@ fn an_access_key_leaves_room_for_the_focus_ring(cx: &mut TestAppContext) {
         for tall in [false, true] {
             let window = mount_ring_rows(cx, region, tall, 200.);
             // A dialog ignores a key that arrives just after its window opened.
-            cx.executor().advance_clock(std::time::Duration::from_millis(750));
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(750));
             on(cx, window, |w, cx| w.click(("option", 0usize), cx));
             press_and_release(cx, window, "alt-m");
             on(cx, window, |w, _| {
