@@ -8240,3 +8240,107 @@ fn equal_tab_index_cycles_past_focused_field_and_label_targets(cx: &mut TestAppC
         assert_eq!(taken(&log), [""; 0]);
     });
 }
+
+// --- the key after one that scrolls ------------------------------------------
+
+/// Sends `first`, and `second` as the next event: once the application is done
+/// with the first, but before the platform asks for a frame.
+fn press_both(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    first: &'static str,
+    second: &'static str,
+) {
+    let send = |keys: &'static str, window: &mut Window, cx: &mut App| {
+        let event = KeyDownEvent {
+            keystroke: Keystroke::parse(keys).unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        window.dispatch_event(event.to_platform_input(), cx);
+    };
+    on(cx, window, |window, cx| {
+        send(first, window, cx);
+        window.defer(cx, move |window, cx| send(second, window, cx));
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_key_the_application_stopped_stays_stopped_after_one_that_scrolls(cx: &mut TestAppContext) {
+    // Before the window has its access keys, so this hears a key first.
+    let stops = Rc::new(std::cell::Cell::new(false));
+    cx.update(|cx| {
+        let stops = stops.clone();
+        cx.intercept_keystrokes(move |event, _, cx| {
+            if stops.get() && event.keystroke.key == "x" {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
+    });
+    bind(cx, "alt-x", None);
+    // The keys of a dialog are answered before bindings, those of a page after.
+    for region in [Region::Page, Region::Dialog] {
+        for control_stops in [false, true] {
+            let (window, log) =
+                mount_rows(cx, region, move |log, _, _| {
+                    let log = log.clone();
+                    let save = Button::new("save").label("Save").access_key('s').on_click(
+                        move |_, _, cx| {
+                            log.borrow_mut().push("save".into());
+                            if control_stops {
+                                cx.stop_propagation();
+                            }
+                        },
+                    );
+                    vec![save.into_any_element()]
+                });
+            hear_everywhere(cx, &log);
+            for is_stopped in [true, false] {
+                let case = format!("{region:?}, {is_stopped}, by the control: {control_stops}");
+                on(cx, window, |window, cx| {
+                    scroll_out(window, cx, region, "save", false);
+                });
+                stops.set(is_stopped);
+                press_both(cx, window, "alt-s", "alt-x");
+                let expected: &[&str] = match is_stopped {
+                    true => &["save"],
+                    false => &["save", "global"],
+                };
+                assert_eq!(taken(&log), expected, "{case}");
+                on(cx, window, |window, cx| {
+                    release(window, "alt-x", cx);
+                    release(window, "alt-s", cx);
+                });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_key_after_one_that_scrolls_finds_what_that_one_made(cx: &mut TestAppContext) {
+    for region in [Region::Page, Region::Dialog] {
+        let (window, log) =
+            mount_rows(cx, region, |log, window, cx| {
+                let made = window.use_keyed_state("made", cx, |_, _| false);
+                let next = made
+                    .read(cx)
+                    .then(|| button(log, "next", "Next", 'n').into_any_element());
+                let log = log.clone();
+                let save = Button::new("save").label("Save").access_key('s').on_click(
+                    move |_, window, cx| {
+                        log.borrow_mut().push("save".into());
+                        made.update(cx, |made, _| *made = true);
+                        window.refresh();
+                    },
+                );
+                [save.into_any_element()].into_iter().chain(next).collect()
+            });
+        on(cx, window, |window, cx| {
+            scroll_out(window, cx, region, "save", false);
+        });
+        press_both(cx, window, "alt-s", "alt-n");
+        assert_eq!(taken(&log), ["save", "next"], "{region:?}");
+    }
+}

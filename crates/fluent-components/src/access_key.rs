@@ -17,7 +17,8 @@
 //! What is in view answers first, the menu bar included. Only then does a
 //! control answer that is scrolled out of view: its regions scroll, and once
 //! that is drawn and the control is seen to be there, the key acts on it. Until
-//! then it is [`Pending`]. A control that scrolling does not show, as one in a
+//! then it is [`Pending`], which it is no longer when the next key comes: see
+//! [`AccessKeys::finish_all`]. A control that scrolling does not show, as one in a
 //! collapsed box, never acts, and the regions go back.
 
 use std::cell::{Cell, RefCell};
@@ -1160,7 +1161,11 @@ impl AccessKeyListeners {
                 let keys = keys.clone();
                 move |event, window, cx| {
                     if window.window_handle() == id {
-                        // The next key can come before the last one is done.
+                        // Nothing to do for a key that comes as an event of
+                        // its own. Only code that sends two keys in one update
+                        // has the last one still waiting here. What it presses
+                        // can stop this key, and GPUI does not tell whether an
+                        // interceptor before this one did: the key goes on.
                         let finished = keys.finish(window, cx);
                         keys.stale.set(finished);
                         if finished {
@@ -1262,15 +1267,11 @@ impl AccessKeyListeners {
     /// Before a frame: keeps underline visibility in step with whether Alt is
     /// still held in an active, focused window (recovering if a closing
     /// surface briefly cleared focus while Alt stayed down, and clearing if
-    /// Alt was released where the window could not hear it). After it, a key
-    /// that waited for this frame goes on.
+    /// Alt was released where the window could not hear it). A key that waited
+    /// for this frame can go on after it.
     pub(crate) fn prepare(&self, window: &mut Window, cx: &mut App) {
         if let Some(pending) = self.keys.pending.borrow_mut().as_mut() {
             pending.drawn = true;
-            let keys = self.keys.clone();
-            window.defer(cx, move |window, cx| {
-                keys.finish(window, cx);
-            });
         }
         if !window.modifiers().alt {
             // Its release is not heard while nothing has focus.
@@ -2075,7 +2076,7 @@ impl AccessKeys {
     }
 
     /// Scrolls to the first of `matching`, which has a way to it, and leaves
-    /// the rest to [`finish`](Self::finish).
+    /// the rest to [`finish_all`](Self::finish_all).
     fn scroll_to(
         &self,
         key: char,
@@ -2102,6 +2103,24 @@ impl AccessKeys {
             drawn: false,
         }));
         window.refresh();
+        window.defer(cx, |window, cx| {
+            if let Some(keys) = of(window, cx) {
+                keys.finish_all(window, cx);
+            }
+        });
+    }
+
+    /// Draws the frames the waiting key needs, and does what is left of it.
+    ///
+    /// This runs once the key's own event is over and before the next one. In
+    /// that one, a control that stops the event would stop the wrong key.
+    fn finish_all(&self, window: &mut Window, cx: &mut App) {
+        while self.pending.borrow().is_some() {
+            window.draw(cx).clear(cx);
+            if !self.finish(window, cx) {
+                return;
+            }
+        }
     }
 
     /// Drops a waiting scroll and puts back any region it moved. Returns

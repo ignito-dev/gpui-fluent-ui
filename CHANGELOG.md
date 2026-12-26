@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A key that your application stops with `cx.stop_propagation()` stays stopped when
+  it comes right after an access key that scrolled to its control. Its shortcut ran
+  nevertheless. Such an access key now does its work at once, not in the next frame.
+
 ## 0.3.3-alpha (2026-12-25)
 
 - **Behaviour change:** a modal `Dialog` or `Drawer`, a trapping `Popover` and an
