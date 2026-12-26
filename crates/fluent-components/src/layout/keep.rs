@@ -38,10 +38,12 @@ enum Traversal {
     Pressed {
         origin: Option<WeakFocusHandle>,
         already_moved: bool,
+        sightings: VecDeque<Sighting>,
     },
     Moved {
         target: WeakFocusHandle,
         shifted: bool,
+        sightings: VecDeque<Sighting>,
     },
     /// An access key, which the platform names `key`, focused `target`, or a
     /// tab stop inside it.
@@ -77,8 +79,12 @@ fn plain_tab_modifiers(modifiers: Modifiers) -> bool {
 }
 
 fn on_modifiers_changed(traversal: &Cell<Option<Traversal>>, modifiers: Modifiers) {
-    let (target, shifted) = match traversal.take() {
-        Some(Traversal::Moved { target, shifted }) => (target, shifted),
+    let (target, shifted, sightings) = match traversal.take() {
+        Some(Traversal::Moved {
+            target,
+            shifted,
+            sightings,
+        }) => (target, shifted, sightings),
         // Alt is often released before the letter.
         reached @ Some(Traversal::Reached { .. }) => return traversal.set(reached),
         _ => return,
@@ -91,7 +97,11 @@ fn on_modifiers_changed(traversal: &Cell<Option<Traversal>>, modifiers: Modifier
         None
     };
     if let Some(shifted) = keep {
-        traversal.set(Some(Traversal::Moved { target, shifted }));
+        traversal.set(Some(Traversal::Moved {
+            target,
+            shifted,
+            sightings,
+        }));
     }
 }
 
@@ -127,16 +137,16 @@ impl TabFocus {
                 let origin = window.focused(cx).map(|h| h.downgrade());
                 // A held Tab can repeat at the only stop. Keep the earlier
                 // move only while the same destination still has focus.
-                let already_moved = matches!(
-                    pending,
-                    Some(Traversal::Moved { target, .. }) if origin.as_ref() == Some(&target)
-                );
-                if !already_moved {
-                    SIGHTINGS.take();
-                }
+                let (already_moved, sightings) = match pending {
+                    Some(Traversal::Moved {
+                        target, sightings, ..
+                    }) if origin.as_ref() == Some(&target) => (true, sightings),
+                    _ => (false, VecDeque::new()),
+                };
                 Traversal::Pressed {
                     origin,
                     already_moved,
+                    sightings,
                 }
             }));
         });
@@ -146,18 +156,43 @@ impl TabFocus {
                 && let Some(Traversal::Pressed {
                     origin,
                     already_moved,
+                    sightings,
                 }) = resolved.take()
                 && let Some(target) = window.focused(cx)
                 && let has_moved = origin.is_none_or(|handle| handle != target)
                 && (already_moved || has_moved)
             {
-                // Base tells where the new control is after this dispatch.
-                if has_moved {
+                let dest = target.downgrade();
+                let sightings = if has_moved {
+                    // Base tells where the new control is in a deferred callback
+                    // queued during interceptors; this one runs right after it
+                    // and moves what Lookout heard onto this window's traversal.
                     SIGHTINGS.take();
-                }
+                    let collect = CollectSightings::begin();
+                    let saved = resolved.clone();
+                    let expected = dest.clone();
+                    cx.defer(move |_| {
+                        let heard = SIGHTINGS.take();
+                        drop(collect);
+                        if let Some(mut traversal) = saved.take() {
+                            if let Traversal::Moved {
+                                target, sightings, ..
+                            } = &mut traversal
+                                && *target == expected
+                            {
+                                *sightings = heard;
+                            }
+                            saved.set(Some(traversal));
+                        }
+                    });
+                    VecDeque::new()
+                } else {
+                    sightings
+                };
                 resolved.set(Some(Traversal::Moved {
-                    target: target.downgrade(),
+                    target: dest,
                     shifted: event.keystroke.modifiers.shift,
+                    sightings,
                 }));
             }
         });
@@ -264,6 +299,7 @@ impl Element for TabFocusScope {
                     let pending = key_traversal.take();
                     let modifiers = event.keystroke.modifiers;
                     let mut place = None;
+                    let mut sightings = VecDeque::new();
                     let moved = match pending {
                         Some(Traversal::Reached { target, .. }) => {
                             target.upgrade().is_some_and(|target| {
@@ -271,9 +307,18 @@ impl Element for TabFocusScope {
                                 target.contains_focused(window, cx)
                             })
                         }
-                        Some(Traversal::Moved { target, shifted }) if is_tab(event) => {
-                            (!modifiers.modified() || (shifted && modifiers == Modifiers::shift()))
-                                && window.focused(cx).is_some_and(|h| h == target)
+                        Some(Traversal::Moved {
+                            target,
+                            shifted,
+                            sightings: saved,
+                        }) if is_tab(event) => {
+                            let ok = (!modifiers.modified()
+                                || (shifted && modifiers == Modifiers::shift()))
+                                && window.focused(cx).is_some_and(|h| h == target);
+                            if ok {
+                                sightings = saved;
+                            }
+                            ok
                         }
                         pending => {
                             // Another key's release leaves Tab held.
@@ -288,7 +333,7 @@ impl Element for TabFocusScope {
                             window: Some(window.window_handle().window_id()),
                             control: place.map(|(bounds, _)| bounds),
                             clip: place.map(|(_, clip)| clip),
-                            sightings: SIGHTINGS.take(),
+                            sightings,
                             ..Arrival::default()
                         };
                     } else {
@@ -434,10 +479,36 @@ enum Sighting {
 }
 
 thread_local! {
-    /// What the regions around the control that Tab focused last were told,
-    /// the innermost first. Base tells them before the next frame, whose
-    /// elements hear the release.
+    /// What the regions around the control that Tab focused are being told
+    /// right now, the innermost first. Base tells them through [`Lookout`],
+    /// which has no `App` at hand; a deferred callback queued right after
+    /// Base's moves them onto the window's [`Traversal`] immediately, so
+    /// nothing stays here across events, windows or applications.
     static SIGHTINGS: RefCell<VecDeque<Sighting>> = const { RefCell::new(VecDeque::new()) };
+    /// How many deferred Tab focus reveals are currently collecting into
+    /// [`SIGHTINGS`]. Other navigation keys do not grow it.
+    static COLLECTING: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Keeps [`COLLECTING`] balanced even if the application drops before the
+/// deferred callback runs.
+struct CollectSightings;
+
+impl CollectSightings {
+    fn begin() -> Self {
+        COLLECTING.set(COLLECTING.get() + 1);
+        Self
+    }
+}
+
+impl Drop for CollectSightings {
+    fn drop(&mut self) {
+        let left = COLLECTING.get().saturating_sub(1);
+        COLLECTING.set(left);
+        if left == 0 {
+            SIGHTINGS.take();
+        }
+    }
 }
 
 /// Stands in for a region's [`ScrollHandle`] when Base has it show the control
@@ -447,6 +518,9 @@ struct Lookout(ScrollHandle);
 
 impl Lookout {
     fn note(&self, sighting: Sighting) {
+        if COLLECTING.get() == 0 {
+            return;
+        }
         SIGHTINGS.with_borrow_mut(|sightings| {
             if let Some(last) = sightings.back_mut() {
                 *last = sighting;
@@ -458,7 +532,9 @@ impl Lookout {
 impl ScrollbarHandle for Lookout {
     // Base asks for this first, and goes on only if the control is in it.
     fn viewport_bounds(&self) -> Bounds<Pixels> {
-        SIGHTINGS.with_borrow_mut(|sightings| sightings.push_back(Sighting::Elsewhere));
+        if COLLECTING.get() > 0 {
+            SIGHTINGS.with_borrow_mut(|sightings| sightings.push_back(Sighting::Elsewhere));
+        }
         self.0.viewport_bounds()
     }
 
