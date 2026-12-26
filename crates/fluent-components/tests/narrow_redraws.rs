@@ -88,6 +88,140 @@ impl Pair {
     }
 }
 
+/// An application can give a view the identity of the state it draws.
+struct StateView<T>(Entity<T>, AnyElement);
+
+impl<T: 'static> gpui_kit::View for StateView<T> {
+    fn entity_id(&self) -> Option<gpui_kit::EntityId> {
+        Some(self.0.entity_id())
+    }
+
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Keep the view's entity tracked even when the list draws another state.
+        self.0.read(cx);
+        self.1
+    }
+}
+
+// Stop a view that keeps notifying itself before the test hangs.
+fn bound_notifications<T: 'static>(cx: &mut App, state: &Entity<T>) {
+    let mut count = 0;
+    cx.observe(state, move |_, _| {
+        count += 1;
+        assert!(count <= 8, "the view keeps notifying its own state");
+    })
+    .detach();
+}
+
+#[gpui_kit::test]
+fn list_redraws_when_switching_to_its_own_state_and_back(cx: &mut TestAppContext) {
+    use fluent_components::{List, ListRow, ListState};
+
+    let own = cx.new(ListState::new);
+    let other = cx.new(ListState::new);
+    cx.update(|cx| bound_notifications(cx, &own));
+    let shown = Rc::new(RefCell::new(other.clone()));
+    let pair = Pair::new(
+        cx,
+        {
+            let own = own.clone();
+            let shown = shown.clone();
+            move || {
+                let list = List::new("list", &shown.borrow()).into_any_element();
+                gpui_kit::ViewElement::new(StateView(own.clone(), list)).into_any_element()
+            }
+        },
+        || div().into_any_element(),
+    );
+
+    let replace = |state: &Entity<ListState>, value: &'static str, cx: &mut App| {
+        state.update(cx, |s, cx| s.set_rows([ListRow::new(value, value)], cx));
+    };
+    pair.isolated(cx, |_, cx| replace(&other, "first", cx));
+    shown.replace(own.clone());
+    on(cx, pair.window, |window, cx| window.render_frame(cx));
+    let before = pair.renders.get();
+    pair.step(cx, |_, cx| replace(&other, "second", cx));
+    assert_eq!(pair.renders.get(), before, "the old observation is gone");
+
+    pair.isolated(cx, |_, cx| replace(&own, "mine", cx));
+    on(cx, pair.window, |window, _| {
+        window.find("mine");
+        assert!(window.try_find("second").is_none());
+    });
+
+    shown.replace(other.clone());
+    on(cx, pair.window, |window, cx| window.render_frame(cx));
+    pair.isolated(cx, |_, cx| replace(&other, "third", cx));
+    on(cx, pair.window, |window, _| {
+        window.find("third");
+        assert!(window.try_find("mine").is_none());
+    });
+}
+
+fn check_own_state<T: 'static>(
+    cx: &mut TestAppContext,
+    new: fn(&mut Window, &mut Context<T>) -> T,
+    component: fn(&Entity<T>) -> AnyElement,
+) {
+    let slot: Rc<RefCell<Option<Entity<T>>>> = Rc::default();
+    let pair = Pair::new(
+        cx,
+        {
+            let slot = slot.clone();
+            move || {
+                let state = slot.borrow();
+                let Some(state) = state.as_ref() else {
+                    return div().into_any_element();
+                };
+                gpui_kit::ViewElement::new(StateView(state.clone(), component(state)))
+                    .into_any_element()
+            }
+        },
+        || div().into_any_element(),
+    );
+    let state = on(cx, pair.window, |window, cx| {
+        let state = cx.new(|cx| new(window, cx));
+        bound_notifications(cx, &state);
+        slot.replace(Some(state.clone()));
+        window.render_frame(cx);
+        state
+    });
+    pair.isolated(cx, |_, cx| state.update(cx, |_, cx| cx.notify()));
+}
+
+#[gpui_kit::test]
+fn editor_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
+    use fluent_components::{Editor, EditorState};
+    check_own_state(cx, EditorState::new, |s| Editor::new(s).into_any_element());
+}
+
+#[gpui_kit::test]
+fn tree_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
+    use fluent_components::{Tree, TreeState};
+    check_own_state(
+        cx,
+        |_, cx| TreeState::new(cx),
+        |s| Tree::new("tree", s).into_any_element(),
+    );
+}
+
+#[gpui_kit::test]
+fn autosuggestbox_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
+    use fluent_components::{AutoSuggestBox, AutoSuggestBoxState};
+    check_own_state(cx, AutoSuggestBoxState::new, |s| {
+        AutoSuggestBox::new("suggest", s).into_any_element()
+    });
+}
+
+#[gpui_kit::test]
+fn timepicker_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
+    use fluent_components::{TimePicker, TimePickerState};
+    check_own_state(cx, TimePickerState::new, |s| {
+        TimePicker::new("time", s).into_any_element()
+    });
+}
+
 fn key(name: &'static str) -> impl FnOnce(&mut Window, &mut App) {
     move |window, cx| {
         let keystroke = Keystroke::parse_with_os(name, cx.platform_info().os).unwrap();

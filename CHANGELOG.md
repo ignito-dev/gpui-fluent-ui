@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5-alpha (unreleased)
+
+- A `List`, `Tree`, `AutoSuggestBox`, `Editor` or `TimePicker` no longer freezes
+  the window when its state changes in a view that uses the state's entity id.
+
 ## 0.3.4-alpha (2026-12-26)
 
 - A key that your application stops with `cx.stop_propagation()` stays stopped when

@@ -812,13 +812,16 @@ pub(crate) fn block_popup_row_keys<E: InteractiveElement>(element: E) -> E {
 struct Redraw {
     state: EntityId,
     view: EntityId,
-    _subscription: Subscription,
+    _subscription: Option<Subscription>,
 }
 
 /// Has the view that is being drawn drawn again whenever `state` says it
 /// changed, for as long as the collection is drawn here under `key`.
 ///
-/// A collection's state is no view. GPUI draws a window again when the
+/// If the view has the state's id, GPUI already redraws it. Observing
+/// the state would make the view notify itself forever.
+///
+/// For a view with a different id, GPUI draws a window again when the
 /// state changes, since the window read it, but it builds again only the
 /// views that changed themselves: one that is cached and merely holds the
 /// collection is replayed, and shows the row the keyboard was on before
@@ -841,7 +844,7 @@ pub(crate) fn redraw_with<T: 'static>(
     let observe = |cx: &mut App| Redraw {
         state: state_id,
         view,
-        _subscription: cx.observe(state, move |_, cx| cx.notify(view)),
+        _subscription: (state_id != view).then(|| cx.observe(state, move |_, cx| cx.notify(view))),
     };
     let kept = window.use_keyed_state(key, cx, |_, cx| observe(cx));
     let stale = {
