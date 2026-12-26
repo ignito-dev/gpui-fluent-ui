@@ -2,8 +2,8 @@
 
 ## 0.3.5-alpha (unreleased)
 
-- A `List`, `Tree`, `AutoSuggestBox`, `Editor` or `TimePicker` no longer freezes
-  the window when its state changes in a view that uses the state's entity id.
+- A `List`, `Tree`, `AutoSuggestBox`, `Editor` or `TimePicker` drawn in a view
+  with its state's entity id no longer freezes the window when that state changes.
 
 ## 0.3.4-alpha (2026-12-26)
 

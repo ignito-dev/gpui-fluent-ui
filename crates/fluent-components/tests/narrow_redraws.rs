@@ -103,43 +103,52 @@ impl<T: 'static> gpui_kit::View for StateView<T> {
     }
 }
 
+fn state_view<T: 'static>(state: &Entity<T>, child: impl IntoElement) -> AnyElement {
+    gpui_kit::ViewElement::new(StateView(state.clone(), child.into_any_element()))
+        .into_any_element()
+}
+
 // Stop a view that keeps notifying itself before the test hangs.
-fn bound_notifications<T: 'static>(cx: &mut App, state: &Entity<T>) {
+fn bound_notifications<T: 'static>(cx: &mut App, state: &Entity<T>) -> gpui_kit::EntityId {
     let mut count = 0;
     cx.observe(state, move |_, _| {
         count += 1;
         assert!(count <= 8, "the view keeps notifying its own state");
     })
     .detach();
+    state.entity_id()
 }
 
 #[gpui_kit::test]
 fn list_redraws_when_switching_to_its_own_state_and_back(cx: &mut TestAppContext) {
     use fluent_components::{List, ListRow, ListState};
 
+    let replace = |state: &Entity<ListState>, value: &'static str, cx: &mut App| {
+        state.update(cx, |s, cx| s.set_rows([ListRow::new(value, value)], cx));
+    };
     let own = cx.new(ListState::new);
     let other = cx.new(ListState::new);
-    cx.update(|cx| bound_notifications(cx, &own));
+    cx.update(|cx| {
+        replace(&own, "before", cx);
+        bound_notifications(cx, &own);
+    });
     let shown = Rc::new(RefCell::new(other.clone()));
     let pair = Pair::new(
         cx,
         {
             let own = own.clone();
             let shown = shown.clone();
-            move || {
-                let list = List::new("list", &shown.borrow()).into_any_element();
-                gpui_kit::ViewElement::new(StateView(own.clone(), list)).into_any_element()
-            }
+            move || state_view(&own, List::new("list", &shown.borrow()))
         },
         || div().into_any_element(),
     );
 
-    let replace = |state: &Entity<ListState>, value: &'static str, cx: &mut App| {
-        state.update(cx, |s, cx| s.set_rows([ListRow::new(value, value)], cx));
-    };
     pair.isolated(cx, |_, cx| replace(&other, "first", cx));
     shown.replace(own.clone());
-    on(cx, pair.window, |window, cx| window.render_frame(cx));
+    on(cx, pair.window, |window, cx| {
+        window.render_frame(cx);
+        window.find("before");
+    });
     let before = pair.renders.get();
     pair.step(cx, |_, cx| replace(&other, "second", cx));
     assert_eq!(pair.renders.get(), before, "the old observation is gone");
@@ -147,79 +156,66 @@ fn list_redraws_when_switching_to_its_own_state_and_back(cx: &mut TestAppContext
     pair.isolated(cx, |_, cx| replace(&own, "mine", cx));
     on(cx, pair.window, |window, _| {
         window.find("mine");
-        assert!(window.try_find("second").is_none());
+        assert!(window.try_find("before").is_none());
     });
 
     shown.replace(other.clone());
-    on(cx, pair.window, |window, cx| window.render_frame(cx));
+    on(cx, pair.window, |window, cx| {
+        window.render_frame(cx);
+        window.find("second");
+    });
     pair.isolated(cx, |_, cx| replace(&other, "third", cx));
     on(cx, pair.window, |window, _| {
         window.find("third");
-        assert!(window.try_find("mine").is_none());
+        assert!(window.try_find("second").is_none());
     });
 }
 
-fn check_own_state<T: 'static>(
-    cx: &mut TestAppContext,
-    new: fn(&mut Window, &mut Context<T>) -> T,
-    component: fn(&Entity<T>) -> AnyElement,
-) {
-    let slot: Rc<RefCell<Option<Entity<T>>>> = Rc::default();
+#[gpui_kit::test]
+fn other_components_in_a_view_with_their_own_state(cx: &mut TestAppContext) {
+    use fluent_components::{
+        AutoSuggestBox, AutoSuggestBoxState, Editor, EditorState, TimePicker, TimePickerState,
+        Tree, TreeState,
+    };
+
+    type RenderBody = Box<dyn Fn() -> AnyElement>;
+    let body: Rc<RefCell<RenderBody>> =
+        Rc::new(RefCell::new(Box::new(|| div().into_any_element())));
     let pair = Pair::new(
         cx,
         {
-            let slot = slot.clone();
-            move || {
-                let state = slot.borrow();
-                let Some(state) = state.as_ref() else {
-                    return div().into_any_element();
-                };
-                gpui_kit::ViewElement::new(StateView(state.clone(), component(state)))
-                    .into_any_element()
-            }
+            let body = body.clone();
+            move || (body.borrow())()
         },
         || div().into_any_element(),
     );
-    let state = on(cx, pair.window, |window, cx| {
-        let state = cx.new(|cx| new(window, cx));
-        bound_notifications(cx, &state);
-        slot.replace(Some(state.clone()));
+    let ids = on(cx, pair.window, |window, cx| {
+        let editor = cx.new(|cx| EditorState::new(window, cx));
+        let tree = cx.new(TreeState::new);
+        let suggest = cx.new(|cx| AutoSuggestBoxState::new(window, cx));
+        let time = cx.new(|cx| TimePickerState::new(window, cx));
+        let ids = [
+            bound_notifications(cx, &editor),
+            bound_notifications(cx, &tree),
+            bound_notifications(cx, &suggest),
+            bound_notifications(cx, &time),
+        ];
+        *body.borrow_mut() = Box::new(move || {
+            div()
+                .children([
+                    state_view(&editor, Editor::new(&editor)),
+                    state_view(&tree, Tree::new("tree", &tree)),
+                    state_view(&suggest, AutoSuggestBox::new("suggest", &suggest)),
+                    state_view(&time, TimePicker::new("time", &time)),
+                ])
+                .into_any_element()
+        });
         window.render_frame(cx);
-        state
+        ids
     });
-    pair.isolated(cx, |_, cx| state.update(cx, |_, cx| cx.notify()));
-}
-
-#[gpui_kit::test]
-fn editor_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
-    use fluent_components::{Editor, EditorState};
-    check_own_state(cx, EditorState::new, |s| Editor::new(s).into_any_element());
-}
-
-#[gpui_kit::test]
-fn tree_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
-    use fluent_components::{Tree, TreeState};
-    check_own_state(
-        cx,
-        |_, cx| TreeState::new(cx),
-        |s| Tree::new("tree", s).into_any_element(),
-    );
-}
-
-#[gpui_kit::test]
-fn autosuggestbox_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
-    use fluent_components::{AutoSuggestBox, AutoSuggestBoxState};
-    check_own_state(cx, AutoSuggestBoxState::new, |s| {
-        AutoSuggestBox::new("suggest", s).into_any_element()
-    });
-}
-
-#[gpui_kit::test]
-fn timepicker_in_a_view_with_its_own_state(cx: &mut TestAppContext) {
-    use fluent_components::{TimePicker, TimePickerState};
-    check_own_state(cx, TimePickerState::new, |s| {
-        TimePicker::new("time", s).into_any_element()
-    });
+    for id in ids {
+        pair.isolated(cx, |_, cx| cx.notify(id));
+    }
 }
 
 fn key(name: &'static str) -> impl FnOnce(&mut Window, &mut App) {
