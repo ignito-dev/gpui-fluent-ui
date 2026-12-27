@@ -147,6 +147,10 @@ image = { version = "0.25", optional = true, default-features = false }
 # on, and the one an application passes its dates in.
 jiff = "1.1.0"
 
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 # Same source and version as the normal dependency, plus the test harness.
 gpui-kit = { workspace = true, features = ["test-support"] }

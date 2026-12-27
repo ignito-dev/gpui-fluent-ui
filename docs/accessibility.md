@@ -673,9 +673,18 @@ Headless tests inspect the tree that GPUI sends to the platform. They
 cannot tell you what a screen reader will say. Test your application's
 actual views with the readers and operating systems you support.
 
-- On Windows, use NVDA to check highlighted options in editable pickers.
-  `TagPicker` can send UI Automation events without consistent NVDA speech.
-  Use [the UI Automation script](../tools/a11y-audit/expand-collapse.ps1)
+- On Windows, start the screen reader before your application and try
+  selecting text on several fresh starts. If NVDA stays silent, moving
+  focus away and back can help, but does not always work. GPUI 0.3.0 shows
+  the window before installing AccessKit, so Fluent's `Root` announces the
+  window and its focus again. Without `Root`, use
+  `NotifyWinEvent` in the `open_window` root-view builder if accessibility
+  is enabled and the window is visible. Send `EVENT_OBJECT_SHOW`
+  (`OBJID_WINDOW`, `CHILDID_SELF`), then `EVENT_OBJECT_FOCUS`
+  (`OBJID_CLIENT`, `CHILDID_SELF`) only if the window is in the foreground.
+  Use NVDA to check highlighted options in editable pickers: `TagPicker` can
+  send UI Automation events without consistent NVDA speech; use
+  [the UI Automation script](../tools/a11y-audit/expand-collapse.ps1)
   to check expansion and collapse separately.
 - On macOS, VoiceOver can report an empty table for a composite `List`
   because of the way AccessKit exposes `AXRows`.

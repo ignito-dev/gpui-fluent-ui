@@ -75,8 +75,45 @@ enum ShadowRoom {
     Settled,
 }
 
+/// GPUI 0.3.0 shows the window before it installs AccessKit, so a screen reader
+/// already running can miss the window and its focus. Announce both again
+/// if still applicable. Remove this with the next GPUI release (gpui#350).
+#[cfg(windows)]
+fn announce_visible_window(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::{
+        Accessibility::NotifyWinEvent,
+        WindowsAndMessaging::{
+            CHILDID_SELF, EVENT_OBJECT_FOCUS, EVENT_OBJECT_SHOW, GetForegroundWindow,
+            IsWindowVisible, OBJID_CLIENT, OBJID_WINDOW,
+        },
+    };
+
+    if !window.is_a11y_enabled() {
+        return;
+    }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = handle.hwnd.get() as *mut _;
+    // SAFETY: GPUI keeps the borrowed HWND alive for these calls on the window thread.
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 {
+            NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd, OBJID_WINDOW, CHILDID_SELF as i32);
+            if GetForegroundWindow() == hwnd {
+                NotifyWinEvent(EVENT_OBJECT_FOCUS, hwnd, OBJID_CLIENT, CHILDID_SELF as i32);
+            }
+        }
+    }
+}
+
 impl FluentSurface {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        #[cfg(windows)]
+        announce_visible_window(window);
         #[cfg(feature = "dialog")]
         crate::focus_validation::mark_window_live(window.window_handle().window_id(), cx);
         #[cfg(feature = "menu")]

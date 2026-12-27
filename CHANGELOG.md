@@ -2,6 +2,8 @@
 
 ## 0.3.5-alpha (unreleased)
 
+- On Windows, NVDA now usually announces text selections even when it
+  starts before the application.
 - A `List`, `Tree`, `AutoSuggestBox`, `Editor` or `TimePicker` drawn in a view
   with its state's entity id no longer freezes the window when that state changes.
 
