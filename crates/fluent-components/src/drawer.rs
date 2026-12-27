@@ -792,6 +792,13 @@ fn drawer_paint_tracker(
                 window.defer(cx, move |window, cx| {
                     if root.is_rendered(window) && root.is_focused(window) {
                         focus_first(&root, window, cx);
+                        // With no tab stops in the window, focus_next never
+                        // leaves the root to trigger a redraw after prepaint.
+                        // A modal drawer without controls still has no focused
+                        // accessible node. Its sheet host holds focus.
+                        if root.is_focused(window) {
+                            window.refresh();
+                        }
                     }
                 });
             } else {

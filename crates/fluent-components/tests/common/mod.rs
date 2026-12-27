@@ -90,6 +90,27 @@ pub fn unchanged<T>(value: T) -> T {
     value
 }
 
+/// Run scheduled work without forcing a draw that could hide a missing refresh.
+pub fn settle_frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.run_until_parked();
+    for _ in 0..6 {
+        if on(cx, handle, |window, cx| window.simulate_next_frame(cx)) == 0 {
+            return;
+        }
+        cx.run_until_parked();
+    }
+    panic!("frame callbacks did not settle with reduced motion");
+}
+
+/// Whether the last frame painted a standard Fluent focus ring.
+pub fn has_focus_ring(window: &Window, cx: &App) -> bool {
+    let theme = cx.fluent();
+    painted_boxes(window).iter().any(|painted| {
+        painted.border_color == theme.colors.stroke_focus_2
+            && painted.has_uniform_border(theme.stroke.thick)
+    })
+}
+
 /// Whether the observed element `id` currently holds keyboard focus.
 pub fn is_focused(window: &Window, id: impl Into<ElementId>) -> bool {
     window

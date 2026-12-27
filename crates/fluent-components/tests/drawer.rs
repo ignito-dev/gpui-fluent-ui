@@ -830,6 +830,82 @@ fn opening_an_alert_drawer_moves_focus_in_and_closing_gives_it_back(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn opening_a_drawer_in_a_window_without_tab_stops_clears_the_openers_ring(cx: &mut TestAppContext) {
+    drawer_without_stops(cx, false);
+}
+
+#[gpui_kit::test]
+fn opening_a_drawer_in_a_window_without_tab_stops_reports_focus(cx: &mut TestAppContext) {
+    drawer_without_stops(cx, true);
+}
+
+fn drawer_without_stops(cx: &mut TestAppContext, a11y: bool) {
+    use fluent_components::focus::focus_outline;
+    use gpui_kit::StatefulInteractiveElement as _;
+
+    let opener = cx.update(|cx| cx.focus_handle().tab_stop(false));
+    let state = cx.new(DrawerState::new);
+    let window = mount(cx, VIEWPORT, {
+        let opener = opener.clone();
+        let state = state.clone();
+        let open = Rc::new(Cell::new(false));
+        move |window, cx| {
+            let pressed = open.clone();
+            vec![
+                div()
+                    .id("document")
+                    .role(Role::Document)
+                    .aria_label("Document")
+                    .track_focus(&opener)
+                    .relative()
+                    .size(px(40.))
+                    .children(
+                        opener
+                            .is_focused(window)
+                            .then(|| focus_outline(cx.fluent(), window)),
+                    )
+                    .on_key_down(move |event, window, _| {
+                        if event.keystroke.key == "down" {
+                            pressed.set(true);
+                            window.refresh();
+                        }
+                    })
+                    .into_any_element(),
+                Drawer::new("drawer")
+                    .with_state(&state)
+                    .with_modal_type(DrawerModalType::NonModal)
+                    .title("Details")
+                    .open(open.get())
+                    .child(Text::new("No actions"))
+                    .into_any_element(),
+            ]
+        }
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    if a11y {
+        common::enable_a11y(cx, window);
+    }
+    common::activate(cx, window);
+    on(cx, window, |window, cx| opener.focus(window, cx));
+    on(cx, window, |window, cx| {
+        assert!(common::has_focus_ring(window, cx));
+        if a11y {
+            assert_eq!(common::said(window).1, "Document");
+        }
+    });
+
+    cx.simulate_keystrokes(window, "down");
+    common::settle_frames(cx, window);
+    on(cx, window, |window, cx| {
+        assert!(state.read(cx).focus_handle(cx).is_focused(window));
+        if a11y {
+            assert_eq!(common::said(window).1, "Details");
+        }
+        assert!(!common::has_focus_ring(window, cx));
+    });
+}
+
+#[gpui_kit::test]
 fn focus_the_user_moved_to_the_page_is_not_taken_back_when_the_drawer_closes(
     cx: &mut TestAppContext,
 ) {
