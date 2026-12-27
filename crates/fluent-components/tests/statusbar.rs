@@ -485,10 +485,10 @@ fn narrow_status_bar_shrinks_without_overflow(cx: &mut TestAppContext) {
     });
 }
 
-/// A text status item with `accessibility_label` announces via `aria_label`
-/// (not `aria_value`).
+/// A text status item with `accessibility_label` announces it as its value:
+/// AccessKit names a `Role::Label` by its value on Windows and Linux.
 #[gpui_kit::test]
-fn text_item_accessibility_label_uses_aria_label(cx: &mut TestAppContext) {
+fn text_item_accessibility_label_is_its_value(cx: &mut TestAppContext) {
     let window = mount(cx, SMALL_WINDOW, |_, _| {
         vec![
             StatusBar::new("status")
@@ -503,8 +503,8 @@ fn text_item_accessibility_label_uses_aria_label(cx: &mut TestAppContext) {
     on(cx, window, |window, _| {
         let branch = window.find("branch");
         assert_eq!(branch.role(), Some(Role::Label));
-        assert_eq!(branch.label(), Some("Current Git branch: main"));
-        assert_eq!(branch.value(), None);
+        assert_eq!(branch.value(), Some("Current Git branch: main"));
+        assert_eq!(branch.label(), None);
     });
 }
 

@@ -249,9 +249,10 @@ impl StatusItem {
                         )
                     })
                     // Text is a label node of its own whose value is its
-                    // string; a name given in its place is read as aria_label.
+                    // string; a name given in its place is a value too, as
+                    // a screen reader names a label by its value.
                     .when_some(self.accessibility_label.clone(), |item, label| {
-                        item.role(Role::Label).aria_label(label)
+                        item.role(Role::Label).aria_value(label)
                     })
                     .child(
                         Text::new(self.text)
