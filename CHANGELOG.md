@@ -2,6 +2,8 @@
 
 ## 0.3.5-alpha (unreleased)
 
+- The focus ring and screen reader now follow focus when a menu closes, a drawer
+  opens or a control in a dialog or row disappears during a redraw.
 - On Windows, NVDA now usually announces text selections even when it
   starts before the application.
 - A `List`, `Tree`, `AutoSuggestBox`, `Editor` or `TimePicker` drawn in a view
