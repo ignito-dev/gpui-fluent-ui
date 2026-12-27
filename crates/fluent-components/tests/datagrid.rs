@@ -4370,6 +4370,9 @@ mod tab_order {
     ) {
         let holds = Holds::default();
         let (window, state) = between(cx, &holds, |grid| grid);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        super::common::enable_a11y(cx, window);
+        super::common::activate(cx, window);
         state.update(cx, |state, _| state.set_active_cell(1, 2));
         on(cx, window, |window, cx| {
             state.read(cx).focus_handle(cx).focus(window, cx);
@@ -4384,14 +4387,16 @@ mod tab_order {
             &[("enter", "edit-1"), ("tab", "more-1")],
         );
         holds.fewer.set(true);
-        for _ in 0..2 {
-            on(cx, window, |window, cx| {
-                window.refresh();
-                window.render_frame(cx);
-            });
-            cx.run_until_parked();
-        }
+        on(cx, window, |window, _| window.refresh());
+        super::common::settle_frames(cx, window);
         assert_eq!(place(cx, window, &state, None, &[]), "grid");
+        on(cx, window, |window, _| {
+            assert!(super::said(window).0, "{:?}", super::said(window));
+            assert_eq!(
+                super::ring(window),
+                Some(super::ringed(super::cell(window, 1, "tools")))
+            );
+        });
         // The keyboard is where it was, and goes on from there.
         walk(cx, window, &state, None, &[("enter", "edit-1")]);
     }

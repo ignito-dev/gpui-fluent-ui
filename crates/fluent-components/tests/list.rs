@@ -1752,6 +1752,9 @@ fn scrolling_out_a_row_while_an_unrelated_overlay_closes_keeps_list_navigation(
 #[gpui_kit::test]
 fn focus_goes_to_the_list_when_its_control_is_taken_away(cx: &mut TestAppContext) {
     let (window, state) = between(cx, 3, |list| list);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    common::enable_a11y(cx, window);
+    common::activate(cx, window);
     press(cx, window, "tab");
     press(cx, window, "tab");
     press(cx, window, "down");
@@ -1759,10 +1762,12 @@ fn focus_goes_to_the_list_when_its_control_is_taken_away(cx: &mut TestAppContext
     assert!(focused_on(cx, window, "details-1"));
 
     state.update(cx, |state, cx| state.set_rows(numbered(1), cx));
-    on(cx, window, |window, cx| window.render_frame(cx));
-    cx.run_until_parked();
-    on(cx, window, |window, cx| window.render_frame(cx));
+    common::settle_frames(cx, window);
     assert!(list_has_focus(cx, window, &state));
+    on(cx, window, |window, cx| {
+        assert_eq!(said(window), (true, "Row 0".to_owned()));
+        assert!(has_focus_ring(window, cx, "row-0"));
+    });
 
     press(cx, window, "shift-tab");
     assert!(focused_on(cx, window, "before"));

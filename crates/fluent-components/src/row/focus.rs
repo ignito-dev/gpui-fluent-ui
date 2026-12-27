@@ -1237,6 +1237,8 @@ impl Mount {
         }
         if !nested {
             owner.focus(window, cx);
+            // The collection was drawn before its control lost focus.
+            window.defer(cx, |window, _| window.refresh());
             return;
         }
         // A collection in the row had the stop, and takes focus itself if
