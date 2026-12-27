@@ -1547,7 +1547,11 @@ fn reconcile_modal_layers(window: &mut Window, in_draw: bool, cx: &mut App) {
     if let Some(priority) = current_priority {
         crate::menu::dismiss_popups_below_modal(priority, window, cx);
         if !crate::focus_validation::has_pending_close_validation(window_id, cx) {
-            enforce_modal_focus_in_stack(&stack, window, cx, true);
+            let moved = enforce_modal_focus_in_stack(&stack, window, cx, true);
+            // The focus-lost listener can move focus after the dialog was drawn.
+            if moved && in_draw && !priority_changed {
+                window.defer(cx, |window, _| window.refresh());
+            }
         }
     }
 

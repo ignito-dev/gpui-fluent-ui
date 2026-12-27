@@ -5126,6 +5126,46 @@ fn picker_and_dialog_closing_together_return_focus_to_dialog_opener(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn removing_the_focused_control_in_an_open_modal_moves_the_ring_and_accessible_focus(
+    cx: &mut TestAppContext,
+) {
+    let dialog = DialogHandle::new(false);
+    let shown = Rc::new(Cell::new(true));
+    let window = mount(cx, VIEWPORT, {
+        let dialog = dialog.clone();
+        let shown = shown.clone();
+        move |_, _| {
+            vec![
+                Dialog::new("dialog", &dialog)
+                    .title("Changes")
+                    .child(Switch::new("keep").label("Keep"))
+                    .children(shown.get().then(|| Button::new("discard").label("Discard")))
+                    .into_any_element(),
+            ]
+        }
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    common::enable_a11y(cx, window);
+    common::activate(cx, window);
+    on(cx, window, |window, cx| dialog.open(window, cx));
+    common::settle_frames(cx, window);
+    cx.simulate_keystrokes(window, "tab");
+    common::settle_frames(cx, window);
+    on(cx, window, |window, _| {
+        assert_eq!(common::said(window).1, "Discard");
+    });
+
+    shown.set(false);
+    on(cx, window, |window, _| window.refresh());
+    common::settle_frames(cx, window);
+    on(cx, window, |window, cx| {
+        assert_eq!(common::said(window).1, "Keep");
+        assert!(is_focused(window, "keep"));
+        assert!(common::has_focus_ring(window, cx));
+    });
+}
+
+#[gpui_kit::test]
 fn retained_input_removed_with_dialog_does_not_hold_detached_focus(cx: &mut TestAppContext) {
     cx.update(|c| c.set_reduce_motion(true));
     let show = Rc::new(Cell::new(true));
