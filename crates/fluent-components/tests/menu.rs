@@ -9378,6 +9378,125 @@ fn assert_first_mount_open_focus_in_prepaint_host(
 }
 
 #[gpui_kit::test]
+fn closing_a_cached_menu_reports_focus_on_its_opener(cx: &mut TestAppContext) {
+    close_cached_menu(cx, true);
+}
+
+#[gpui_kit::test]
+fn closing_a_cached_menu_notifies_its_opener_without_a_screen_reader(cx: &mut TestAppContext) {
+    close_cached_menu(cx, false);
+}
+
+fn close_cached_menu(cx: &mut TestAppContext, a11y: bool) {
+    use gpui_kit::{Context, Render, StyleRefinement};
+
+    struct MenuPanel(Rc<Cell<bool>>);
+
+    impl Render for MenuPanel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+            let open = self.0.clone();
+            Menu::new("menu")
+                .at(point(px(180.), px(120.)))
+                .open(open.get())
+                .on_open_change(move |value, _, _| open.set(*value))
+                .item(MenuItem::new("command", "Command"))
+        }
+    }
+
+    let open = Rc::new(Cell::new(false));
+    let panel = cx.new(|_| MenuPanel(open.clone()));
+    let opener = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let trigger = opener.clone();
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        let open = open.clone();
+        vec![
+            div()
+                .id("opener")
+                .role(Role::Button)
+                .aria_label("Open")
+                .track_focus(&trigger)
+                .on_key_down(move |event, window, _| {
+                    if event.keystroke.key == "down" {
+                        open.set(true);
+                        window.refresh();
+                    }
+                })
+                .into_any_element(),
+            panel
+                .clone()
+                .cached(StyleRefinement::default().w(px(180.)).h(px(50.)))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    if a11y {
+        enable_a11y(cx, window);
+    }
+    common::activate(cx, window);
+    cx.simulate_keystrokes(window, "tab down");
+    common::settle_frames(cx, window);
+    on(cx, window, |window, _| {
+        assert!(is_open(window));
+        assert!(!opener.is_focused(window));
+        if a11y {
+            assert_menu_active(window, "command");
+        }
+    });
+
+    // A cached view can return focus after the opener has already prepainted.
+    let returns = Rc::new(Cell::new(0));
+    let _subscription = on(cx, window, |window, cx| {
+        let returns = returns.clone();
+        window.on_focus_in(&opener, cx, move |_, _| returns.set(returns.get() + 1))
+    });
+    cx.simulate_keystrokes(window, "escape");
+    common::settle_frames(cx, window);
+    on(cx, window, |window, _| {
+        assert!(!is_open(window));
+        assert!(opener.is_focused(window));
+        if a11y {
+            assert_eq!(common::said(window).1, "Open");
+        }
+        assert_eq!(returns.get(), 1);
+    });
+}
+
+#[gpui_kit::test]
+fn closing_a_menu_from_the_escape_handler_draws_once(cx: &mut TestAppContext) {
+    for a11y in [false, true] {
+        let draws = Rc::new(Cell::new(0));
+        let window = mount(cx, SMALL_WINDOW, {
+            let draws = draws.clone();
+            move |_, _| {
+                draws.set(draws.get() + 1);
+                vec![
+                    Menu::new("menu")
+                        .trigger(Button::new("trigger").label("Open"))
+                        .item(MenuItem::new("command", "Command"))
+                        .into_any_element(),
+                ]
+            }
+        });
+        cx.update(|cx| cx.set_reduce_motion(true));
+        if a11y {
+            enable_a11y(cx, window);
+        }
+        common::activate(cx, window);
+        cx.simulate_keystrokes(window, "tab down");
+        common::settle_frames(cx, window);
+        on(cx, window, |window, _| assert!(is_open(window)));
+
+        let before = draws.get();
+        cx.simulate_keystrokes(window, "escape");
+        common::settle_frames(cx, window);
+        on(cx, window, |window, _| {
+            assert!(is_focused(window, "trigger"));
+        });
+        assert_eq!(draws.get() - before, 1, "a11y={a11y}");
+    }
+}
+
+#[gpui_kit::test]
 fn newly_mounted_menu_in_cached_view_focuses_first_item_and_restores_on_escape(
     cx: &mut TestAppContext,
 ) {

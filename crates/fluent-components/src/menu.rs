@@ -3694,6 +3694,11 @@ impl PopupFocusStack {
                     chosen
                 }
             };
+            // A cached popup can return focus after the opener was drawn.
+            // GPUI ignores refreshes during the draw.
+            if window.focused(cx) != current {
+                window.defer(cx, |window, _| window.refresh());
+            }
             crate::focus_validation::schedule_focus_validation(
                 window,
                 focused_target,

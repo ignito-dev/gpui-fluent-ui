@@ -884,6 +884,65 @@ fn macos_disables_alt_letter_and_omits_aria_keyshortcuts_while_other_platforms_e
 }
 
 #[gpui_kit::test]
+fn disabling_an_open_menu_in_a_cached_bar_reports_focus_on_the_document(cx: &mut TestAppContext) {
+    use gpui_kit::{AppContext as _, Context, Render, StyleRefinement};
+
+    struct Panel(Rc<Cell<bool>>);
+
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+            MenuBar::new("bar").menu(
+                MenuBarMenu::new("file", "File")
+                    .disabled(self.0.get())
+                    .item(MenuItem::new("new", "New")),
+            )
+        }
+    }
+
+    set_os(cx, OperatingSystem::Linux);
+    let disabled = Rc::new(Cell::new(false));
+    let panel = cx.new(|_| Panel(disabled.clone()));
+    let log = Log::default();
+    let handle = cx.update(|cx| cx.focus_handle());
+    let document_focus = handle.clone();
+    let window = mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            document(&log, &handle),
+            panel
+                .clone()
+                .cached(StyleRefinement::default().w(px(240.)).h(px(45.)))
+                .into_any_element(),
+        ]
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    common::enable_a11y(cx, window);
+    common::activate(cx, window);
+    cx.simulate_keystrokes(window, "tab f10 down");
+    on(cx, window, |window, _| {
+        common::assert_menu_active(window, "new");
+    });
+
+    let returns = Rc::new(Cell::new(0));
+    let _subscription = on(cx, window, |window, cx| {
+        let returns = returns.clone();
+        window.on_focus_in(&document_focus, cx, move |_, _| {
+            returns.set(returns.get() + 1)
+        })
+    });
+    disabled.set(true);
+    on(cx, window, |window, _| window.refresh());
+    common::settle_frames(cx, window);
+    on(cx, window, |window, _| {
+        assert!(is_focused(window, "document"));
+        let tree: serde_json::Value =
+            serde_json::from_str(&window.debug_a11y_tree_json().unwrap()).unwrap();
+        let focused = tree["gpui_focus"].as_str().expect("the focused document");
+        assert_eq!(tree["nodes"][focused]["aria"]["role"], "Document");
+        assert_eq!(returns.get(), 1);
+    });
+}
+
+#[gpui_kit::test]
 fn removing_disabling_or_collapsing_an_active_menu_restores_focus(cx: &mut TestAppContext) {
     set_os(cx, OperatingSystem::Linux);
     let log: Log = Rc::default();
