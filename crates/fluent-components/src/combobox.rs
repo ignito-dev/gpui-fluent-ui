@@ -29,12 +29,11 @@ use gpui_kit::{
 
 use crate::dropdown::{
     ChangeHandler, FIELD_MIN_WIDTH, FieldLook, FieldMetrics, Item, LIST_CONTEXT, List,
-    ListboxGroup, ListboxOption, Navigation, OptionDescriptor, PickHandler, filtered, flat,
-    in_foreground, measure, next_selection, option_status_id,
+    ListboxGroup, ListboxOption, Navigation, PickHandler, ToggleHandler, filtered, flat, measure,
+    next_selection, picker_status,
 };
 use crate::icon::{IconSlot, dismiss_icon};
 use crate::input::InputAppearance;
-use crate::live_status::{PoliteStatusSpec, polite_status_anchor};
 use crate::pointer::Hover;
 use crate::{BuiltinText as Msg, TextOverrides};
 use crate::{FluentSize, Icon, Sizable, TextRole};
@@ -489,14 +488,14 @@ impl RenderOnce for Combobox {
 
         // Chooses an option: replaces or toggles it in the selection, ends
         // the query, and closes a single-select list.
-        let pick: PickHandler = Rc::new({
+        let pick: ToggleHandler = Rc::new({
             let state = weak_state.clone();
             let selected = selected.clone();
             let options = options.clone();
             let on_change = on_change.clone();
             let on_select = on_select.clone();
             let focus = focus.clone();
-            move |value, window, cx| {
+            move |value, by_keyboard, window, cx| {
                 let Some(option) = options.iter().find(|option| option.value() == value) else {
                     return;
                 };
@@ -506,9 +505,10 @@ impl RenderOnce for Combobox {
                 if state
                     .update(cx, |state, cx| {
                         state.navigation.active = Some(value.clone());
-                        state.navigation.mute_announcement();
                         state.end_query();
-                        if !multiselect {
+                        if multiselect {
+                            state.navigation.announce_toggle(by_keyboard);
+                        } else {
                             state.navigation.close();
                         }
                         cx.notify();
@@ -721,45 +721,16 @@ impl RenderOnce for Combobox {
                 })
         });
 
-        let composing = !disabled && input.read(cx).is_composing();
-        let eligible =
-            !disabled && focused && trigger.is_some() && !composing && in_foreground(window, cx);
-        let active_descriptor = active.as_ref().and_then(|active_key| {
-            shown_options
-                .iter()
-                .enumerate()
-                .find(|(_, option)| option.value() == active_key)
-                .map(|(index, option)| OptionDescriptor {
-                    key: option.value(),
-                    name: option.text().as_ref(),
-                    position: index + 1,
-                    count: shown_options.len(),
-                    selected: self.selected.contains(option.value()),
-                    disabled: option.is_disabled(),
-                })
-        });
-        let status_message = state.update(cx, |state, cx| {
-            state.navigation.resolve_announcement(
-                TextOverrides::current(cx),
-                eligible,
-                active_descriptor,
-            )
-        });
-        let status = polite_status_anchor(
-            PoliteStatusSpec {
-                key: state.entity_id(),
-                element_id: option_status_id(state.entity_id()),
-                owner_layer: crate::layer::current(),
-                focus: Some(focus.clone()),
-                is_open: Rc::new({
-                    let weak = weak_state.clone();
-                    move |cx| weak.upgrade().is_some_and(|s| s.read(cx).navigation.open)
-                }),
-                keep_node: Rc::new({
-                    let weak = weak_state.clone();
-                    move |_| weak.upgrade().is_some()
-                }),
-                message: status_message,
+        let status = picker_status(
+            &state,
+            ComboboxState::is_open,
+            |state, cx, eligible| {
+                state.navigation.list_announcement(
+                    TextOverrides::current(cx),
+                    eligible && !disabled && !input.read(cx).is_composing(),
+                    &shown_options,
+                    &self.selected,
+                )
             },
             window,
             cx,
@@ -791,7 +762,10 @@ impl RenderOnce for Combobox {
                     })
                 }
             }),
-            on_pick: pick.clone(),
+            on_pick: Rc::new({
+                let pick = pick.clone();
+                move |value, window, cx| pick(value, false, window, cx)
+            }),
             on_dismiss: Rc::new({
                 let weak = weak_state.clone();
                 move |_, cx| {
@@ -841,7 +815,7 @@ impl RenderOnce for Combobox {
                 .child(chevron)
                 .children(sides)
                 .child(bottom)
-                .child(status)
+                .children(status)
                 .into_any_element()
         } else {
             frame_style
@@ -879,7 +853,7 @@ impl RenderOnce for Combobox {
                         };
                         let active = strong.read(cx).navigation.active.clone();
                         match active {
-                            Some(value) => pick(&value, window, cx),
+                            Some(value) => pick(&value, true, window, cx),
                             None => strong.update(cx, |state, cx| {
                                 state.close();
                                 cx.notify();
@@ -893,7 +867,7 @@ impl RenderOnce for Combobox {
                 .children(sides)
                 .child(bottom)
                 .child(measure(&self.state, ComboboxState::navigation))
-                .child(status)
+                .children(status)
                 .children(list)
                 .into_any_element()
         };

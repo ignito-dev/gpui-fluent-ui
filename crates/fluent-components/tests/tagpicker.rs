@@ -1472,9 +1472,7 @@ fn opening_and_closing_under_a11y_claims_focus_once(cx: &mut TestAppContext) {
 // -- Live-region popup announcements ----------------------------------------------
 
 #[gpui_kit::test]
-fn live_status_announces_navigation_secondary_text_filtering_and_suppresses_selection_echo(
-    cx: &mut TestAppContext,
-) {
+fn live_status_announces_navigation_secondary_text_filtering_and_toggles(cx: &mut TestAppContext) {
     use common::{announced_statuses, assert_single_status};
     use gpui_kit::ElementInputHandler;
     use gpui_kit::test::TestInput;
@@ -1556,12 +1554,15 @@ fn live_status_announces_navigation_secondary_text_filtering_and_suppresses_sele
         );
     }
 
-    // Enter selects the option and leaves the list open without echoing the selection change.
+    // Enter leaves the option in the list and announces its new state.
     on(cx, window, |window, cx| press(window, "enter", cx));
     assert_eq!(*chosen.borrow(), [SharedString::from("dup-2")]);
     assert!(on(cx, window, |_, cx| entity.read(cx).is_open()));
     assert_eq!(
-        assert_single_status(&announced_statuses(cx, window), None),
+        assert_single_status(
+            &announced_statuses(cx, window),
+            Some("Sam Patel, selected, 3 of 4")
+        ),
         status_id
     );
 
@@ -1655,6 +1656,32 @@ fn live_status_announces_navigation_secondary_text_filtering_and_suppresses_sele
     // Disabled tag picker stays silent.
     let disabled = mount_picker(cx, &["alex"], |p| p.disabled(true));
     assert_single_status(&announced_statuses(cx, disabled.window), None);
+}
+
+#[gpui_kit::test]
+fn live_status_announces_toggling_a_filtered_tag_in_the_restored_list(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    let mounted = mount_picker(cx, &[], |p| p);
+    let window = mounted.window;
+    common::activate(cx, window);
+    on(cx, window, |window, cx| focus_field(&mounted, window, cx));
+    type_text(cx, &mounted, "rob");
+    assert_single_status(&announced_statuses(cx, window), Some("Robin Green, 1 of 1"));
+    for (chosen, expected) in [
+        (true, "Robin Green, selected, 3 of 4"),
+        (false, "Robin Green, 3 of 4"),
+        (true, "Robin Green, selected, 3 of 4"),
+    ] {
+        on(cx, window, |window, cx| {
+            press(window, "enter", cx);
+            assert!(field_focused(&mounted, window, cx));
+            assert_eq!(field_text(&mounted, cx), "");
+            assert_eq!(shown_options(window).len(), 4);
+            assert_eq!(shown_tags(window).contains(&"robin"), chosen);
+        });
+        assert_single_status(&announced_statuses(cx, window), Some(expected));
+    }
 }
 
 #[gpui_kit::test]
@@ -1855,12 +1882,13 @@ fn select_only_tagpicker_exposes_empty_value_before_first_choice_and_after_clear
     // Present and empty before any selection so Windows UIA exposes ValuePattern.
     assert_eq!(read_value(cx), (Some(String::new()), Some(String::new())));
 
-    // First choice fills the value.
+    // The focused button already reports the new value. No live echo.
     on(cx, mounted.window, |window, cx| {
         press(window, "tab", cx);
         press(window, "down", cx);
         press(window, "enter", cx);
     });
+    common::assert_single_status(&common::announced_statuses(cx, mounted.window), None);
     assert_eq!(
         read_value(cx),
         (

@@ -244,6 +244,9 @@ pub(crate) type ChangeHandler = Rc<dyn Fn(&[SharedString], &mut Window, &mut App
 /// Chooses one option, by value.
 pub(crate) type PickHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 
+/// Chooses an option, distinguishing keyboard confirmation from a click.
+pub(crate) type ToggleHandler = Rc<dyn Fn(&SharedString, bool, &mut Window, &mut App)>;
+
 /// Closes a list.
 pub(crate) type DismissHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -267,40 +270,37 @@ pub(crate) fn option_status(
     window: &Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
+    picker_status(
+        state,
+        DropdownState::is_open,
+        |state, cx, eligible| {
+            state.navigation.list_announcement(
+                TextOverrides::current(cx),
+                eligible && !disabled,
+                options,
+                selected,
+            )
+        },
+        window,
+        cx,
+    )
+}
+
+/// Publish the option under the keyboard. Build its description only when
+/// an accessibility client is listening, and check focus again at prepaint.
+pub(crate) fn picker_status<T: Focusable + 'static>(
+    state: &Entity<T>,
+    is_open: fn(&T) -> bool,
+    resolve: impl FnOnce(&mut T, &App, bool) -> Option<SharedString>,
+    window: &Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     if !window.is_a11y_active() {
         return None;
     }
-    let (focus, active, has_trigger) = {
-        let state = state.read(cx);
-        (
-            state.focus.clone(),
-            state.navigation.active.clone(),
-            state.navigation.trigger.is_some(),
-        )
-    };
-    let eligible =
-        !disabled && focus.is_focused(window) && has_trigger && in_foreground(window, cx);
-    let active_descriptor = active.as_ref().and_then(|active_key| {
-        options
-            .iter()
-            .enumerate()
-            .find(|(_, option)| option.value() == active_key)
-            .map(|(index, option)| OptionDescriptor {
-                key: option.value(),
-                name: option.text().as_ref(),
-                position: index + 1,
-                count: options.len(),
-                selected: selected.contains(option.value()),
-                disabled: option.is_disabled(),
-            })
-    });
-    let status_message = state.update(cx, |state, cx| {
-        state.navigation.resolve_announcement(
-            TextOverrides::current(cx),
-            eligible,
-            active_descriptor,
-        )
-    });
+    let focus = state.read(cx).focus_handle(cx);
+    let eligible = focus.is_focused(window) && in_foreground(window, cx);
+    let status_message = state.update(cx, |state, cx| resolve(state, cx, eligible));
     let weak_state = state.downgrade();
     Some(polite_status_anchor(
         PoliteStatusSpec {
@@ -310,7 +310,7 @@ pub(crate) fn option_status(
             focus: Some(focus),
             is_open: Rc::new({
                 let weak = weak_state.clone();
-                move |cx| weak.upgrade().is_some_and(|s| s.read(cx).navigation.open)
+                move |cx| weak.upgrade().is_some_and(|s| is_open(s.read(cx)))
             }),
             keep_node: Rc::new(move |_| weak_state.upgrade().is_some()),
             message: status_message,
@@ -398,10 +398,10 @@ pub(crate) struct Navigation {
     typed: String,
     typed_at: Option<Instant>,
     /// Monotonic counter advanced on keyboard open, active-option keyboard
-    /// movement, and committed filter edits.
+    /// movement, multiselect toggles and committed filter edits.
     announcement_generation: u64,
     /// Armed while keyboard navigation or committed filtering owns the active
-    /// option; disarmed on pointer-only opening, option selection, IME
+    /// option; disarmed on pointer opening or selection, IME
     /// composition, and closing.
     announcement_armed: bool,
     /// Last formatted announcement, reused while generation and active option
@@ -431,6 +431,42 @@ impl Navigation {
     pub fn mute_announcement(&mut self) {
         self.announcement_armed = false;
         self.last_announcement = None;
+    }
+
+    /// Announce a keyboard toggle even when the active option did not move.
+    /// A click can follow keyboard navigation, so use the source of this pick.
+    pub fn announce_toggle(&mut self, by_keyboard: bool) {
+        if by_keyboard {
+            self.keyboard = true;
+            self.bump_announcement();
+        } else {
+            self.mute_announcement();
+        }
+    }
+
+    /// The position and state in the list shown after the last input.
+    pub fn list_announcement(
+        &mut self,
+        catalogue: TextOverrides,
+        eligible: bool,
+        options: &[ListboxOption],
+        selected: &[SharedString],
+    ) -> Option<SharedString> {
+        let active = self.active.as_ref().and_then(|key| {
+            options
+                .iter()
+                .enumerate()
+                .find(|(_, option)| option.value() == key)
+                .map(|(index, option)| OptionDescriptor {
+                    key: option.value(),
+                    name: option.text(),
+                    position: index + 1,
+                    count: options.len(),
+                    selected: selected.contains(option.value()),
+                    disabled: option.is_disabled(),
+                })
+        });
+        self.resolve_announcement(catalogue, eligible && self.trigger.is_some(), active)
     }
 
     /// Resolves the polite status text for this frame from the live filtered
@@ -1833,7 +1869,7 @@ impl RenderOnce for Dropdown {
         // closes a single-select list on the trigger. Keyboard toggles in a
         // multiselect list announce the option's new state; pointer clicks
         // stay silent.
-        let pick = {
+        let pick: ToggleHandler = {
             let state = weak_state.clone();
             let selected = selected.clone();
             let options = options.clone();
@@ -1855,11 +1891,8 @@ impl RenderOnce for Dropdown {
                         state.navigation.active = Some(value.clone());
                         if !multiselect {
                             state.navigation.close();
-                        } else if by_keyboard {
-                            state.navigation.keyboard = true;
-                            state.navigation.bump_announcement();
                         } else {
-                            state.navigation.mute_announcement();
+                            state.navigation.announce_toggle(by_keyboard);
                         }
                         cx.notify();
                     }) else {

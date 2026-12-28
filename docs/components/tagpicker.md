@@ -166,14 +166,16 @@ text and its second line, and says whether it is chosen, a disabled one
 says so, and a group is a `Role::Group` named by its label. While the list is
 open and navigated by keyboard or committed filtering, a polite `Role::Status`
 live region announces the active option's spoken name (including its second
-line), state, and position in the filtered list (excluding group headings),
-while suppressing pointer-only opening, hover, IME composition, and selection
-echoes. A read-only picker blocks typing in the filter field rather than popup
-navigation or selection, so keyboard navigation in a read-only picker continues
-to announce highlighted options. Keeping the live region continuously mounted
-across `.cached(...)` views requires Fluent's window `Root`. A disabled
-picker's field is out of the tree, and the control carries the name, the chosen
-options' text as its value, and the disabled flag.
+line), state and position in the filtered list, excluding group headings.
+With a text field, Enter adds or removes a tag and announces the option's
+new state in the full list. The select-only button reports its own value.
+The live region stays silent for pointer actions and during IME composition.
+A read-only picker still allows keyboard navigation and selection.
+
+Keeping the live region continuously mounted across `.cached(...)` views
+requires Fluent's window `Root`. A disabled picker's field is out of the
+tree, and the control carries the name, the chosen options' text as its
+value, and the disabled flag.
 
 In the editable field, movement, Enter and both Tab directions stay in
 the field while text is marked for composition without opening the list

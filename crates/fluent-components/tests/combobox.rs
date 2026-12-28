@@ -914,6 +914,10 @@ fn live_status_announces_keyboard_navigation_filtering_and_states(cx: &mut TestA
     );
     on(cx, mounted.window, |window, cx| press(window, "enter", cx));
     assert_eq!(selected(&mounted), ["blueberry"]);
+    on(cx, mounted.window, |_, cx| {
+        assert_eq!(field_text(&mounted, cx), "Blueberry");
+        assert!(!is_open(&mounted, cx));
+    });
     assert_eq!(
         assert_single_status(&announced_statuses(cx, mounted.window), None),
         status_id
@@ -941,13 +945,105 @@ fn live_status_announces_keyboard_navigation_filtering_and_states(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn live_status_announces_multiselect_toggles_and_repeats_after_clear(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    let mounted = mount_combobox(cx, &["apple"], |c| c.multiselect(true).clearable(true));
+    let window = mounted.window;
+    common::activate(cx, window);
+    tab_in(cx, &mounted);
+    let status_id = assert_single_status(&announced_statuses(cx, window), None);
+    let check = |cx: &mut TestAppContext, expected| {
+        assert_eq!(
+            assert_single_status(&announced_statuses(cx, window), expected),
+            status_id
+        );
+    };
+
+    // A choice ends the query. Its position is in the list now on screen.
+    type_text(cx, &mounted, "ban");
+    check(cx, Some("Banana, 1 of 1"));
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    assert_eq!(selected(&mounted), ["apple", "banana"]);
+    check(cx, Some("Banana, selected, 2 of 4"));
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    assert_eq!(selected(&mounted), ["apple"]);
+    check(cx, Some("Banana, 2 of 4"));
+
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    check(cx, Some("Banana, selected, 2 of 4"));
+    on(cx, window, |window, cx| {
+        window.click(part::CLEAR_ICON, cx);
+        window.render_frame(cx);
+        assert!(selected(&mounted).is_empty());
+        assert!(is_open(&mounted, cx));
+    });
+    check(cx, None);
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    assert_eq!(selected(&mounted), ["banana"]);
+    check(cx, Some("Banana, selected, 2 of 4"));
+
+    // A click stays silent even after keyboard navigation.
+    on(cx, window, |window, cx| {
+        window.click("blueberry", cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(selected(&mounted), ["banana", "blueberry"]);
+    check(cx, None);
+    on(cx, window, |window, cx| press(window, "escape", cx));
+    check(cx, None);
+}
+
+#[gpui_kit::test]
+fn live_status_uses_the_source_of_the_pick_even_after_a_pointer_open(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    let mounted = mount_combobox(cx, &[], |c| c.multiselect(true));
+    let window = mounted.window;
+    common::activate(cx, window);
+    assert_single_status(&announced_statuses(cx, window), None);
+    on(cx, window, |window, cx| {
+        window.click(part::EXPAND_ICON, cx);
+        window.render_frame(cx);
+        window.click("banana", cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(selected(&mounted), ["banana"]);
+    assert_single_status(&announced_statuses(cx, window), None);
+
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    assert!(selected(&mounted).is_empty());
+    assert_single_status(&announced_statuses(cx, window), Some("Banana, 2 of 4"));
+}
+
+#[gpui_kit::test]
+fn live_status_skips_formatting_without_an_accessibility_client(cx: &mut TestAppContext) {
+    use fluent_components::{BuiltinText, TextOverrides};
+
+    let mounted = mount_combobox(cx, &[], |c| c.multiselect(true));
+    common::activate(cx, mounted.window);
+    tab_in(cx, &mounted);
+    on(cx, mounted.window, |window, cx| {
+        assert!(!window.is_a11y_active());
+        TextOverrides::new(|key| {
+            assert!(!matches!(key, BuiltinText::OptionAnnouncement { .. }));
+            None
+        })
+        .install(cx);
+        press(window, "down", cx);
+        press(window, "enter", cx);
+        assert_eq!(selected(&mounted), ["apple"]);
+    });
+}
+
+#[gpui_kit::test]
 fn live_status_handles_groups_duplicate_names_multiselect_and_composition(cx: &mut TestAppContext) {
     use common::{announced_statuses, assert_single_status};
     use fluent_components::ListboxGroup;
     use gpui_kit::ElementInputHandler;
     use gpui_kit::test::TestInput;
 
-    // Groups (excluding headings), duplicate names (matched by key), and multiselect echo suppression.
+    // Groups (excluding headings), duplicate names (matched by key), and multiselect toggles.
     let state: Rc<RefCell<Option<Entity<ComboboxState>>>> = Rc::default();
     let chosen: Rc<RefCell<Vec<SharedString>>> = Rc::default();
     let window = mount(cx, SMALL_WINDOW, {
@@ -992,11 +1088,14 @@ fn live_status_handles_groups_duplicate_names_multiselect_and_composition(cx: &m
     on(cx, window, |window, cx| press(window, "down", cx));
     assert_single_status(&announced_statuses(cx, window), Some("Other, 3 of 3"));
 
-    // Multiselect Enter suppresses selection echo while leaving the list open.
+    // Enter announces the new state while leaving the list open.
     on(cx, window, |window, cx| press(window, "enter", cx));
     assert_eq!(*chosen.borrow(), [SharedString::from("other")]);
     assert!(on(cx, window, |_, cx| entity.read(cx).is_open()));
-    assert_single_status(&announced_statuses(cx, window), None);
+    assert_single_status(
+        &announced_statuses(cx, window),
+        Some("Other, selected, 3 of 3"),
+    );
 
     // Moving away and back announces the updated selected state.
     on(cx, window, |window, cx| press(window, "up", cx));

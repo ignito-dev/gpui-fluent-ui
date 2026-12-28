@@ -163,9 +163,14 @@ frame also carries the name, committed selection value, expanded state, and
 The list is a `Role::ListBox` of `Role::ListBoxOption`s that say whether
 they are chosen. While the list is open and navigated by keyboard or committed
 filtering, a polite `Role::Status` live region announces the active option's
-label, state, and position in the filtered list (excluding group headings),
-without announcing pointer-only opening, hover, IME composition, or selection
-changes. Keeping that live region continuously mounted across `.cached(...)`
+label, state and position in the filtered list, excluding group headings.
+In a multiselect list, Enter clears the filter and announces the option in
+the full list. Adding Tuesday says "Tuesday, selected, 2 of 5" and removing
+it says "Tuesday, 2 of 5". A single choice updates the field and closes the
+list without a second announcement. The live region stays silent for pointer
+actions and during IME composition.
+
+Keeping that live region continuously mounted across `.cached(...)`
 views requires Fluent's window `Root` (without `Root`, GPUI's cached prepaint
 reuse omits AccessKit nodes on cache hits, and the local fallback suppresses
 stale text when a cached view rebuilds).
@@ -181,7 +186,7 @@ list's active option.
 | --- | --- |
 | Typing | Opens the list, filtered to what was typed. A query nothing matches shows no list |
 | Down | Opens the list on the selected option; Up and Down move the active option, stopping at either end |
-| Enter | Chooses the active option and puts its text in the field. On a disabled option it chooses nothing |
+| Enter | Chooses the active option and puts its text in the field. In a multiselect list, adds or removes the option and keeps the list open. Does nothing on a disabled option |
 | Escape | Closes the list and puts the selection back |
 
 A primary click on the chevron opens or closes the list and focuses the field,

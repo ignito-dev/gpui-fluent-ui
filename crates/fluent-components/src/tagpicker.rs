@@ -42,10 +42,9 @@ use gpui_kit::{
 use crate::dropdown::{
     ChangeHandler, DismissHandler, FIELD_MIN_WIDTH, FieldLook, FirstOption, LIST_CONTEXT,
     LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics,
-    PickHandler, in_foreground, measure, option_status_id, typed_text,
+    PickHandler, ToggleHandler, measure, picker_status, typed_text,
 };
 use crate::input::InputAppearance;
-use crate::live_status::{PoliteStatusSpec, polite_status_anchor};
 use crate::menu::HitboxSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::tag::{Tag, TagAppearance, TagGroup, TagSize};
@@ -1043,12 +1042,9 @@ impl RenderOnce for TagPicker {
         let shown_entries = filtered(&self.entries, |option| {
             matches_query(&option.text, querying.as_ref())
         });
-        let shown_walked: Rc<Vec<ListboxOption>> = Rc::new(
-            flat(&shown_entries)
-                .into_iter()
-                .map(TagPickerOption::walked)
-                .collect(),
-        );
+        let shown_options = flat(&shown_entries);
+        let shown_walked: Rc<Vec<ListboxOption>> =
+            Rc::new(shown_options.iter().map(|option| option.walked()).collect());
         let selected = Rc::new(self.selected.clone());
         let on_change = self.on_change.clone();
 
@@ -1056,13 +1052,13 @@ impl RenderOnce for TagPicker {
 
         // Chooses an option: adds it to the selection or takes it out, and
         // ends the query. The list stays open for the next one.
-        let pick: PickHandler = Rc::new({
+        let pick: ToggleHandler = Rc::new({
             let state = weak_state.clone();
             let selected = selected.clone();
             let walked = walked.clone();
             let on_change = on_change.clone();
             let focus = focus.clone();
-            move |value, window, cx| {
+            move |value, by_keyboard, window, cx| {
                 let Some(option) = walked.iter().find(|option| option.value() == value) else {
                     return;
                 };
@@ -1072,7 +1068,8 @@ impl RenderOnce for TagPicker {
                 if state
                     .update(cx, |state, cx| {
                         state.navigation.active = Some(value.clone());
-                        state.navigation.mute_announcement();
+                        // The select-only button already reports its changed value.
+                        state.navigation.announce_toggle(by_keyboard && !select_only);
                         state.end_query();
                         cx.notify();
                     })
@@ -1225,7 +1222,7 @@ impl RenderOnce for TagPicker {
                 };
                 let active = strong.read(cx).navigation.active.clone();
                 match active {
-                    Some(value) => pick(&value, window, cx),
+                    Some(value) => pick(&value, true, window, cx),
                     None => strong.update(cx, |state, cx| {
                         state.close();
                         cx.notify();
@@ -1502,61 +1499,32 @@ impl RenderOnce for TagPicker {
                     ),
             );
 
-        let composing = !disabled && !select_only && input.read(cx).is_composing();
-        let eligible = !disabled
-            && field_focused
-            && trigger.is_some()
-            && !composing
-            && in_foreground(window, cx);
-        let active_descriptor = {
-            let shown_options = flat(&shown_entries);
-            active.as_ref().and_then(|active_key| {
-                shown_options
+        let status = picker_status(
+            &state,
+            TagPickerState::is_open,
+            |state, cx, eligible| {
+                let eligible = eligible
+                    && !disabled
+                    && trigger.is_some()
+                    && (select_only || !input.read(cx).is_composing());
+                let option = shown_options
                     .iter()
                     .enumerate()
-                    .find(|(_, option)| option.value() == active_key)
-                    .map(|(index, option)| {
-                        (
-                            option.value().clone(),
-                            option.spoken_name(),
-                            index + 1,
-                            shown_options.len(),
-                            self.selected.contains(option.value()),
-                            option.is_disabled(),
-                        )
-                    })
-            })
-        };
-        let status_message = state.update(cx, |state, cx| {
-            let descriptor = active_descriptor.as_ref().map(
-                |(key, name, position, count, selected, disabled)| OptionDescriptor {
-                    key,
-                    name: name.as_ref(),
-                    position: *position,
-                    count: *count,
-                    selected: *selected,
-                    disabled: *disabled,
-                },
-            );
-            state
-                .navigation
-                .resolve_announcement(TextOverrides::current(cx), eligible, descriptor)
-        });
-        let status = polite_status_anchor(
-            PoliteStatusSpec {
-                key: self.state.entity_id(),
-                element_id: option_status_id(self.state.entity_id()),
-                owner_layer: crate::layer::current(),
-                focus: Some(focus.clone()),
-                is_open: Rc::new({
-                    let weak = weak_state.clone();
-                    move |cx| weak.upgrade().is_some_and(|s| s.read(cx).navigation.open)
-                }),
-                keep_node: Rc::new({
-                    let weak = weak_state.clone();
-                    move |_| weak.upgrade().is_some()
-                }),
-                message: status_message,
+                    .find(|(_, option)| Some(option.value()) == active.as_ref())
+                    .map(|(index, option)| (index, option, option.spoken_name()));
+                let descriptor = option.as_ref().map(|(index, option, name)| OptionDescriptor {
+                    key: option.value(),
+                    name,
+                    position: index + 1,
+                    count: shown_options.len(),
+                    selected: self.selected.contains(option.value()),
+                    disabled: option.is_disabled(),
+                });
+                state.navigation.resolve_announcement(
+                    TextOverrides::current(cx),
+                    eligible,
+                    descriptor,
+                )
             },
             window,
             cx,
@@ -1586,7 +1554,10 @@ impl RenderOnce for TagPicker {
                     })
                 }
             }),
-            on_pick: pick.clone(),
+            on_pick: Rc::new({
+                let pick = pick.clone();
+                move |value, window, cx| pick(value, false, window, cx)
+            }),
             on_dismiss: Rc::new({
                 let weak = weak_state.clone();
                 move |_, cx| {
@@ -1647,7 +1618,7 @@ impl RenderOnce for TagPicker {
             .children(sides)
             .child(bottom)
             .child(measure(&self.state, TagPickerState::navigation))
-            .child(status)
+            .children(status)
             .children(list);
 
         let root = div()
