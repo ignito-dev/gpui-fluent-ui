@@ -8,9 +8,9 @@
   `Dropdown` or select-only `TagPicker` now also announces its first chosen
   value on Windows.
 - In a multiselect `Combobox` or a `TagPicker` with a text field, a screen
-  reader now says which option Enter added or removed, even when the chosen
-  tag leaves the list. These controls and multiselect `Dropdown` also report
-  a choice the application applies on a later frame.
+  reader now says which option Enter added or removed. These controls and
+  multiselect `Dropdown` also report a choice the application applies on a
+  later frame.
 - The focus ring and screen reader now follow focus when a menu closes, a drawer
   opens or a control in a dialog or row disappears during a redraw.
 - On Windows, NVDA now usually announces text selections even when it

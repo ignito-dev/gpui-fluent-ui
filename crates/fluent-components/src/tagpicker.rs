@@ -661,9 +661,9 @@ impl Metrics {
 /// whether its list is open are kept in the [`TagPickerState`] the caller
 /// retains.
 ///
-/// Every option given is listed, chosen or not, and choosing a chosen one
-/// removes it; a caller that wants the chosen options out of the list leaves
-/// them out, as Fluent's examples do.
+/// The list includes every option you supply. Choosing a selected option
+/// removes it from the selection. Keep every selected option in the list
+/// or the picker cannot draw its tag.
 ///
 /// Unsized, it is as wide as Fluent's minimum, 250px; give it a width for
 /// more room. It grows taller as its tags take more lines.
@@ -1058,11 +1058,7 @@ impl RenderOnce for TagPicker {
                         state.navigation.active = Some(value.clone());
                         // The select-only button already reports its changed value.
                         let announce = by_keyboard && !select_only;
-                        let name = (announce
-                            && change == SelectionChange::Add
-                            && window.is_a11y_active())
-                        .then(|| option.spoken_name());
-                        state.navigation.announce_toggle(announce, change, name);
+                        state.navigation.announce_toggle(announce, change);
                         state.end_query();
                         cx.notify();
                     })
@@ -1513,9 +1509,6 @@ impl RenderOnce for TagPicker {
                     selected: self.selected.contains(option.value()),
                     disabled: option.is_disabled(),
                 });
-                if descriptor.is_none() && !select_only {
-                    state.navigation.confirm_unlisted_tag(&self.selected);
-                }
                 state.navigation.resolve_announcement(
                     TextOverrides::current(cx),
                     eligible,

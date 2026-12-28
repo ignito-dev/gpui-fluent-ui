@@ -508,7 +508,7 @@ impl RenderOnce for Combobox {
                         state.navigation.active = Some(value.clone());
                         state.end_query();
                         if multiselect {
-                            state.navigation.announce_toggle(by_keyboard, change, None);
+                            state.navigation.announce_toggle(by_keyboard, change);
                         } else {
                             state.navigation.close();
                         }

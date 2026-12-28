@@ -58,10 +58,9 @@ impl Render for Task {
 }
 ```
 
-Every option given is listed, chosen or not, and choosing a chosen option
-removes it. If you leave chosen options out, keep their keys in
-`selected_values` so the picker can confirm a choice. It can only draw
-tags for options you supply.
+The list includes every option you supply. Choosing a selected option
+removes it from the selection. Keep every selected option in the list
+or the picker cannot draw its tag.
 
 ### People, and a secondary action
 
@@ -170,9 +169,7 @@ live region announces the active option's spoken name (including its second
 line), state and position in the filtered list, excluding group headings.
 With a text field, Enter requests a change. When the application supplies the
 new selection, the picker announces the option's state in the full list.
-If the application leaves out the chosen option, the picker says its name
-and "selected" once, without a position. The select-only button reports its
-own value.
+The select-only button reports its own value.
 The live region stays silent for pointer actions and during IME composition.
 A read-only picker still allows keyboard navigation and selection.
 
