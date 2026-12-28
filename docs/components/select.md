@@ -124,7 +124,13 @@ ahead of application and control capture handlers requires Fluent's window
 root). A right-click (on macOS a Control+click arrives as a right-click) or
 another button such as Back or Forward closes it and passes through so a
 context menu or navigation can act in the same press. Focus leaving, deactivating the window, or opening a modal dialog above its
-layer also dismisses it without consuming input in another window. A click on the select does not reach a clickable element it is inside. Under
+layer also dismisses it without consuming input in another window. A click on the select does not reach a clickable element it is inside. While
+the list is open the focus stays on the select; because GPUI drops the
+active-descendant claim of a list drawn in the popup layer, a shared polite
+`Role::Status` live region hosted by Fluent's `Root` announces the
+highlighted option (its name, selected and disabled states, and place in the
+list) when opened or moved with the keyboard. Pointer-only opening and hovering
+stay silent. Under
 `LayoutDirection::Rtl`, the closed control mirrors its start/end paddings,
 right-aligns its value text, and anchors the chevron to the left edge, and the
 open listbox mirrors its option rows and check marks right to left.

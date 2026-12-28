@@ -117,9 +117,12 @@ Forward closes it and passes through so a context menu or navigation can act in
 the same press. Focus leaving, deactivating the window, or opening a modal dialog above its
 layer also dismisses it without consuming input in another window. A click on the field or its clear
 button does not reach a clickable element the dropdown is inside. While the
-list is open the focus stays on the trigger, and a screen reader is not told
-which option the arrows are on: GPUI drops the active-descendant claim of a
-list drawn in the popup layer.
+list is open the focus stays on the trigger; because GPUI drops the
+active-descendant claim of a list drawn in the popup layer, a shared polite
+`Role::Status` live region hosted by Fluent's `Root` announces the
+highlighted option (its name, selected and disabled states, and place in the
+list) when opened or moved with the keyboard, and when a multiselect option is
+toggled with Space or Enter. Pointer-only opening and hovering stay silent.
 
 Under `LayoutDirection::Rtl`, the trigger places its label on the right with
 the chevron or clear button on the left, start and end paddings swap, the
