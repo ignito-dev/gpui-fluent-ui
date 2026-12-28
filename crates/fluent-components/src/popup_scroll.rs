@@ -20,15 +20,28 @@ const REPEAT: Duration = Duration::from_millis(100);
 /// Only command and option tops belong here. A group, separator or second
 /// half of a split item must not introduce an extra hover step.
 #[derive(Clone, Default)]
-pub(crate) struct RowTops(Rc<RefCell<Vec<Pixels>>>);
+pub(crate) struct RowTops(Rc<RefCell<Positions>>);
+
+#[derive(Default)]
+struct Positions {
+    origin: Pixels,
+    tops: Vec<Pixels>,
+}
 
 impl RowTops {
     fn clear(&self) {
-        self.0.borrow_mut().clear();
+        self.0.borrow_mut().tops.clear();
     }
 
-    pub fn record(&self, top: Pixels) {
-        self.0.borrow_mut().push(top);
+    pub fn record(&self, top: Pixels, handle: &ScrollHandle) {
+        let mut rows = self.0.borrow_mut();
+        // A heading can precede the first command. Capture the content
+        // origin once, before a keyboard reveal changes the offset.
+        if rows.tops.is_empty() {
+            rows.origin = handle.bounds().top() + handle.offset().y;
+        }
+        let relative = top - rows.origin;
+        rows.tops.push(relative);
     }
 }
 
@@ -169,14 +182,23 @@ impl PopupScroll {
         let next = if page && height >= self.pitch * 2. {
             at + direction * (height - self.pitch)
         } else if let Some(tops) = &self.tops {
-            let tops = tops.0.borrow();
-            let first = tops.first().copied().unwrap_or_default();
-            let i = tops.partition_point(|top| *top - first < at || (down && *top - first == at));
+            let rows = tops.0.borrow();
+            let stop = |top: &Pixels| window.pixel_snap(*top - self.inset);
+            // Keyboard reveal can leave the focus ring in the list padding.
+            // Treat a row within that padding as already aligned.
+            let current = window.pixel_snap(at);
+            let i = rows.tops.partition_point(|top| {
+                if down {
+                    stop(top) <= current + self.inset
+                } else {
+                    stop(top) < current - self.inset
+                }
+            });
             if down {
-                tops.get(i)
-                    .map_or(self.handle.max_offset().y, |top| *top - first)
+                rows.tops.get(i).map_or(self.handle.max_offset().y, stop)
             } else {
-                i.checked_sub(1).map_or(Pixels::ZERO, |i| tops[i] - first)
+                i.checked_sub(1)
+                    .map_or(Pixels::ZERO, |i| stop(&rows.tops[i]))
             }
         } else {
             at + direction * self.pitch

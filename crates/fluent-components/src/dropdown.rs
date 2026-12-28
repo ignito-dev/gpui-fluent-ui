@@ -724,7 +724,7 @@ impl ListScroll {
             &self.tops,
             room,
             metrics.height(theme),
-            theme.spacing.horizontal.xs,
+            window.pixel_snap(theme.spacing.horizontal.xs),
         );
         let layout = (metrics.pitch(theme), arrows.viewport());
         if self
@@ -745,7 +745,8 @@ impl ListScroll {
             return row;
         }
         let tops = self.tops.clone();
-        row.on_prepaint(move |bounds, _, _| tops.record(bounds.top()))
+        let handle = self.handle.clone();
+        row.on_prepaint(move |bounds, _, _| tops.record(bounds.top(), &handle))
     }
 
     /// `row` as the active option, which the list scrolls to.

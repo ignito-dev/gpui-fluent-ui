@@ -853,3 +853,55 @@ pub fn assert_list_at_end(
         "{context}: the padding below the last entry"
     );
 }
+
+/// Exercise the four commands in order, across a leading and a second group
+/// heading. Only one command fits between the strips.
+pub fn check_grouped_arrows(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    viewport: &'static str,
+    hover: bool,
+) {
+    let view = on(cx, handle, |w, cx| {
+        w.render_frame(cx);
+        w.render_frame(cx);
+        let view = list_viewport(w, viewport);
+        let first = bounds_of(w, "a");
+        assert!(
+            first.top() >= view.top() && first.bottom() <= view.bottom(),
+            "{first:?} in {view:?}"
+        );
+        assert!(view.size.height < first.size.height * 2.);
+        view
+    });
+    for (arrow, ids) in [
+        ("popup-scroll-down", ["b", "c", "d"]),
+        ("popup-scroll-up", ["c", "b", "a"]),
+    ] {
+        for (i, id) in ids.into_iter().enumerate() {
+            if hover {
+                if i == 0 {
+                    on(cx, handle, |w, cx| w.hover(arrow, cx));
+                }
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_millis(if i == 0 {
+                        300
+                    } else {
+                        100
+                    }));
+                cx.run_until_parked();
+            } else {
+                on(cx, handle, |w, cx| w.click(arrow, cx));
+            }
+            on(cx, handle, |w, cx| {
+                w.render_frame(cx);
+                let row = bounds_of(w, id);
+                assert!(
+                    row.top() >= view.top() && row.bottom() <= view.bottom(),
+                    "{arrow} to {id}, hover {hover}, {row:?} in {view:?}"
+                );
+                assert_eq!(row.top() - view.top(), view.bottom() - row.bottom());
+            });
+        }
+    }
+}

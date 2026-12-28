@@ -5575,8 +5575,7 @@ fn draw_item_row(
             .is_some_and(|focus| is_focus_visible(focus, window));
     // An access key can enter a submenu in the same frame as the jump
     // to its opener. Keep the opener in view even as focus moves on.
-    let reveal = scroll
-        .filter(|_| !manual && (expanded || (open_child.is_none() && active_on_focused_level)));
+    let reveal = !manual && (expanded || (open_child.is_none() && active_on_focused_level));
     // The ring is outside the item, in the gap between rows. The rows of a
     // group or of a list with no gap touch, so there it lies over the rows
     // either side, and is drawn after them: deferred at the priority the
@@ -5689,14 +5688,15 @@ fn draw_item_row(
             let items = items.clone();
             let id = id.clone();
             move |bounds, window, _| {
-                if let Some(tops) = tops {
-                    tops.record(bounds.top());
+                if let (Some(tops), Some(handle)) = (tops, &scroll) {
+                    tops.record(bounds.top(), handle);
                 }
                 let moved = items.borrow_mut().insert(id, bounds) != Some(bounds);
                 if moved && expanded {
                     window.request_animation_frame();
                 }
-                if let Some(scroll) = reveal
+                if reveal
+                    && let Some(scroll) = scroll
                     && reveal_item(&scroll, bounds, first && window.last_input_was_keyboard())
                         != Pixels::ZERO
                 {

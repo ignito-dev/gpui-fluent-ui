@@ -2018,7 +2018,7 @@ fn popup_arrows_leave_focus_selection_and_the_accessible_list_alone(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn hover_timer_is_gone_after_leaving_closing_or_reaching_the_end(cx: &mut TestAppContext) {
+fn hover_timer_stops_on_leave_or_at_the_end(cx: &mut TestAppContext) {
     // Dropdown uses the same arrows without Menu's separate thumb timer.
     let mounted = mount_dropdown(cx, &[], |list| {
         list.options((0..20).map(|i| ListboxOption::new(format!("item-{i}"), format!("Fruit {i}"))))
@@ -2029,14 +2029,9 @@ fn hover_timer_is_gone_after_leaving_closing_or_reaching_the_end(cx: &mut TestAp
         press(w, "tab", cx);
         press(w, "down", cx);
     });
-    for stop in ["leave", "end", "close"] {
-        let id = if stop == "close" {
-            "popup-scroll-up"
-        } else {
-            "popup-scroll-down"
-        };
+    for stop in ["leave", "end"] {
         let first = on(cx, handle, |w, cx| {
-            w.hover(id, cx);
+            w.hover("popup-scroll-down", cx);
             bounds_of(w, "apple")
         });
         cx.executor().advance_clock(Duration::from_millis(310));
@@ -2044,10 +2039,8 @@ fn hover_timer_is_gone_after_leaving_closing_or_reaching_the_end(cx: &mut TestAp
         on(cx, handle, |w, cx| {
             w.render_frame(cx);
             assert_ne!(bounds_of(w, "apple"), first, "{stop}");
-            match stop {
-                "leave" => w.pointer_move(gpui_kit::point(px(0.), px(0.)), None, cx),
-                "close" => press(w, "escape", cx),
-                _ => {}
+            if stop == "leave" {
+                w.pointer_move(gpui_kit::point(px(0.), px(0.)), None, cx);
             }
         });
         cx.executor().advance_clock(Duration::from_secs(4));
@@ -2064,9 +2057,84 @@ fn hover_timer_is_gone_after_leaving_closing_or_reaching_the_end(cx: &mut TestAp
             w.render_frame(cx);
             match stop {
                 "leave" => assert_list_at_start(w, part::LISTBOX, "banana", "one step", cx),
-                "close" => assert!(!is_open(&mounted, cx)),
                 _ => assert_list_at_end(w, part::LISTBOX, "item-19", "end", cx),
             }
         });
     }
+}
+
+#[gpui_kit::test]
+fn grouped_arrows_visit_every_option_in_a_one_row_dropdown(cx: &mut TestAppContext) {
+    for hover in [true, false] {
+        let handle = mount(cx, gpui_kit::size(SMALL_WINDOW.width, px(88.)), |w, cx| {
+            let state = w.use_keyed_state("grouped", cx, DropdownState::new);
+            vec![
+                Dropdown::new(ID, &state)
+                    .group(
+                        ListboxGroup::new("First")
+                            .options([ListboxOption::new("a", "A"), ListboxOption::new("b", "B")]),
+                    )
+                    .group(
+                        ListboxGroup::new("Second")
+                            .options([ListboxOption::new("c", "C"), ListboxOption::new("d", "D")]),
+                    )
+                    .into_any_element(),
+            ]
+        });
+        cx.update(|cx| cx.set_reduce_motion(true));
+        on(cx, handle, |w, cx| {
+            press(w, "tab", cx);
+            press(w, "down", cx);
+        });
+        common::check_grouped_arrows(cx, handle, part::LISTBOX, hover);
+        on(cx, handle, |w, cx| press(w, "escape", cx));
+    }
+}
+
+#[gpui_kit::test]
+fn programmatic_close_cancels_hover_before_the_next_step(cx: &mut TestAppContext) {
+    let mounted = mount_dropdown(cx, &[], |list| {
+        list.options((0..60).map(|i| ListboxOption::new(format!("item-{i}"), format!("Fruit {i}"))))
+    });
+    let handle = mounted.window;
+    cx.update(|cx| cx.set_reduce_motion(true));
+    on(cx, handle, |w, cx| {
+        press(w, "tab", cx);
+        press(w, "down", cx);
+        w.hover("popup-scroll-down", cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(310));
+    cx.run_until_parked();
+    let (before, pointer) = on(cx, handle, |w, cx| {
+        w.render_frame(cx);
+        assert_list_at_start(w, part::LISTBOX, "banana", "first step", cx);
+        let before = bounds_of(w, "apple");
+        let pointer = w.mouse_position();
+        mounted
+            .state
+            .update(cx, |state, cx| state.set_open(false, cx));
+        w.render_frame(cx);
+        assert!(w.try_find(part::LISTBOX).is_none());
+        (before, pointer)
+    });
+    // Enough time for exactly one more tick, far short of the end.
+    cx.executor().advance_clock(Duration::from_millis(110));
+    cx.run_until_parked();
+    assert!(
+        !cx.executor()
+            .dispatcher()
+            .as_test()
+            .unwrap()
+            .advance_clock_to_next_timer()
+    );
+    on(cx, handle, |w, cx| {
+        assert_eq!(w.mouse_position(), pointer);
+        assert!(!w.last_input_was_keyboard());
+        // Programmatic reopening preserves the previous scroll offset.
+        mounted
+            .state
+            .update(cx, |state, cx| state.set_open(true, cx));
+        w.render_frame(cx);
+        assert_eq!(bounds_of(w, "apple"), before);
+    });
 }

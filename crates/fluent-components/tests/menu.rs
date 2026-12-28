@@ -453,6 +453,37 @@ mod scrolling {
     }
 
     #[gpui_kit::test]
+    fn grouped_arrows_visit_every_command_in_a_one_row_menu(cx: &mut TestAppContext) {
+        for hover in [true, false] {
+            let (handle, _) = mount_menu(
+                cx,
+                |_| {
+                    MenuList::new()
+                        .entry(
+                            MenuGroup::new("first")
+                                .header("First")
+                                .entry(MenuItem::new("a", "A"))
+                                .entry(MenuItem::new("b", "B")),
+                        )
+                        .divider()
+                        .entry(
+                            MenuGroup::new("second")
+                                .header("Second")
+                                .entry(MenuItem::new("c", "C"))
+                                .entry(MenuItem::new("d", "D")),
+                        )
+                },
+                unchanged,
+            );
+            cx.simulate_window_resize(handle, gpui_kit::size(SMALL_WINDOW.width, px(90.)));
+            cx.run_until_parked();
+            on(cx, handle, open_by_keyboard);
+            common::check_grouped_arrows(cx, handle, "menu-scroll", hover);
+            on(cx, handle, |w, cx| w.press("escape", cx));
+        }
+    }
+
+    #[gpui_kit::test]
     fn arrows_step_over_separators_after_a_delay_and_stop_on_leave_and_close(
         cx: &mut TestAppContext,
     ) {
