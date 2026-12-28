@@ -1781,3 +1781,37 @@ fn a_low_virtual_list_reveals_the_chosen_family_between_the_arrows(cx: &mut Test
         assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
     });
 }
+
+#[gpui_kit::test]
+fn snapped_font_gaps_keep_the_selection_centred_and_steps_aligned(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, many_families(), Some("Family 10"), |p| p);
+    cx.update(|cx| fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(1.1), cx));
+    on(cx, mounted.window, |w, cx| {
+        w.set_scale_factor(1.25);
+        w.render_frame(cx);
+    });
+    open_with_pointer(cx, &mounted);
+    let top = on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        let view = common::list_viewport(w, part::LISTBOX);
+        let top = view.top() + w.pixel_snap(px(4.));
+        let pitch = w.pixel_snap(px(34.)) + w.pixel_snap(px(2.));
+        assert!((w.find("Family 07").bounds().top() - top).abs() < px(0.01));
+        assert!((w.find("Family 10").bounds().top() - top - pitch * 3.).abs() < px(0.01));
+        assert!((w.find("Family 14").bounds().top() - top - pitch * 7.).abs() < px(0.01));
+        w.hover("popup-scroll-down", cx);
+        top
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(2200));
+    cx.run_until_parked();
+    on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        let after = w.find("Family 27").bounds().top();
+        assert!((after - top).abs() < px(0.01), "{after:?} vs {top:?}");
+        press(w, "down", cx);
+        let view = common::list_viewport(w, part::LISTBOX);
+        let row = w.find("Family 11").bounds();
+        assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
+    });
+}

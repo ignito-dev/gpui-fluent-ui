@@ -1503,3 +1503,24 @@ fn paging_counts_headings_and_reaches_disabled_rows_in_rtl(cx: &mut TestAppConte
         }
     });
 }
+
+#[gpui_kit::test]
+fn snapped_palette_steps_stay_on_whole_rows(cx: &mut TestAppContext) {
+    let stage = stage(cx, SMALL_WINDOW, [files(60)]);
+    on(cx, stage.window, |w, cx| {
+        fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(1.12), cx);
+        w.set_scale_factor(1.5);
+        w.render_frame(cx);
+        w.render_frame(cx);
+        w.hover("popup-scroll-down", cx);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(2200));
+    cx.run_until_parked();
+    on(cx, stage.window, |w, cx| {
+        w.render_frame(cx);
+        // Twenty rows, including the heading above the first file.
+        assert!(near(bounds_of(w, "row-19").top(), rows_box(w, cx).top()));
+        assert_whole_rows(w, cx, 60, "twenty hover steps");
+    });
+}

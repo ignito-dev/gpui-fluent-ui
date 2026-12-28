@@ -699,3 +699,87 @@ fn compact_fontpicker_ring_aligns_with_snapped_rows_at_fractional_text_scale(
     });
     cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.), cx));
 }
+
+#[gpui_kit::test]
+fn snapped_font_rows_stay_aligned_through_repeated_steps(cx: &mut TestAppContext) {
+    set_density(cx, Some(FluentSize::Small));
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.1), cx));
+    for scale in [1., 1.25, 1.5] {
+        let (handle, _) = FontPicker.open(cx, Content::plain(60), None);
+        let top = on(cx, handle, |w, cx| {
+            w.set_scale_factor(scale);
+            w.render_frame(cx);
+            w.render_frame(cx);
+            let top = bounds_of(w, id(0)).top();
+            w.hover("popup-scroll-down", cx);
+            top
+        });
+        for at in 1..=20 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(if at == 1 {
+                    300
+                } else {
+                    100
+                }));
+            cx.run_until_parked();
+            on(cx, handle, |w, cx| {
+                w.render_frame(cx);
+                let y = bounds_of(w, id(at)).top();
+                assert!(
+                    (y - top).abs() < px(0.01),
+                    "step {at} at {scale}x, {y:?} vs {top:?}"
+                );
+            });
+        }
+        on(cx, handle, |w, cx| {
+            press(w, "down", cx);
+            let row = bounds_of(w, id(1));
+            let view = common::list_viewport(w, part::LISTBOX);
+            assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
+            press(w, "escape", cx);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn snapped_font_rows_fit_exactly_eight_families(cx: &mut TestAppContext) {
+    set_density(cx, Some(FluentSize::Small));
+    cx.update(|cx| FluentTheme::update(|theme| theme.set_text_scale(1.1), cx));
+    let (handle, _) = FontPicker.open(cx, Content::plain(8), None);
+    on(cx, handle, |w, cx| {
+        for scale in [1., 1.25, 1.5] {
+            w.set_scale_factor(scale);
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert!(w.try_find("popup-scroll-up").is_none());
+            assert!(w.try_find("popup-scroll-down").is_none());
+            let view = bounds_of(w, part::LISTBOX);
+            let pitch = bounds_of(w, id(1)).top() - bounds_of(w, id(0)).top();
+            let expected = pitch * 8. + w.pixel_snap(px(4.)) * 2.;
+            assert!(
+                (view.size.height - expected).abs() < px(0.01),
+                "{scale}x, {view:?} vs {expected:?}"
+            );
+            let first = bounds_of(w, id(0));
+            for _ in 0..7 {
+                press(w, "down", cx);
+            }
+            assert_eq!(bounds_of(w, id(0)), first, "eight rows fit at {scale}x");
+            for _ in 0..7 {
+                press(w, "up", cx);
+            }
+        }
+    });
+    cx.simulate_window_scale_factor_change(handle, 1.);
+    // Eight snapped 26px rows plus 8px of padding need a 216px viewport.
+    for (height, overflow) in [(231., true), (232., false)] {
+        cx.simulate_window_resize(handle, gpui_kit::size(SMALL_WINDOW.width, px(height)));
+        cx.run_until_parked();
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert_eq!(w.scale_factor(), 1.);
+            assert_eq!(w.try_find("popup-scroll-down").is_some(), overflow);
+        });
+    }
+}

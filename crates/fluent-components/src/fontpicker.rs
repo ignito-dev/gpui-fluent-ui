@@ -600,10 +600,12 @@ impl RenderOnce for FontPicker {
         selection_color.a = 0.4;
         let surface = theme.colors.neutral_background_1;
         let option_metrics = crate::dropdown::OptionMetrics::new(size, cx);
+        // VirtualList snaps each row and gap independently before adding
+        // them up. The viewport and arrow steps must use the same pitch.
         let list_metrics = ListMetrics {
-            row: option_metrics.height(theme),
-            gap: option_metrics.gap,
-            padding: theme.spacing.horizontal.xs,
+            row: window.pixel_snap(option_metrics.height(theme)),
+            gap: window.pixel_snap(option_metrics.gap),
+            padding: window.pixel_snap(theme.spacing.horizontal.xs),
         };
 
         let disabled = self.disabled;
@@ -615,7 +617,7 @@ impl RenderOnce for FontPicker {
         // Neither write notifies a field that already holds them.
         let state = self.state.clone();
         let input = state.read(cx).input.clone();
-        let room = window.viewport_size().height - theme.spacing.vertical.s * 2.;
+        let room = window.pixel_snap(window.viewport_size().height - theme.spacing.vertical.s * 2.);
         let (write, visible, sizes, arrows) = state.update(cx, |state, _| {
             state.families = self.families.clone();
             state.selected = self.selected.clone();
@@ -638,16 +640,17 @@ impl RenderOnce for FontPicker {
                 .pitch
                 .replace(pitch)
                 .is_some_and(|before| before != pitch);
+            let height = |rows| window.pixel_snap(list_metrics.height(rows));
             let arrows = crate::popup_scroll::PopupScroll::uniform(
                 &state.scroll,
                 room,
                 pitch,
                 list_metrics.padding,
-                visible.len() > ROWS_IN_VIEW || list_metrics.height(visible.len()) > room,
+                visible.len() > ROWS_IN_VIEW || height(visible.len()) > room,
             );
-            let rows = ((arrows.viewport() - list_metrics.padding * 2. + list_metrics.gap) / pitch)
-                .floor()
-                .clamp(1., ROWS_IN_VIEW as f32) as usize;
+            let rows = (1..=ROWS_IN_VIEW)
+                .rfind(|&rows| height(rows) <= arrows.viewport())
+                .unwrap_or(1);
             let resized = std::mem::replace(&mut state.rows_in_view, rows) != rows;
             if state.navigation.open && (has_changed || resized) {
                 state.align_active(&visible);
@@ -1226,7 +1229,7 @@ impl Surface {
                 // also 2px, adjacent off-screen rows sit cleanly outside the
                 // clip when aligned to whole rows. The rows of a compact
                 // application touch, and show the 2px of padding next to them.
-                let ring_room = theme.stroke.thick;
+                let ring_room = window.pixel_snap(theme.stroke.thick);
                 let outer_pad = metrics.padding - ring_room;
                 let list = VirtualList::vertical(part::ROWS, host, sizes, &scroll, {
                     move |_, range, window, cx| {
@@ -1234,7 +1237,7 @@ impl Surface {
                         let last = range.end.min(count).saturating_sub(1);
                         let mut ring = ring_on.as_ref().and_then(|active| {
                             let at = range.clone().find(|at| families.get(*at) == Some(active))?;
-                            let row = window.pixel_snap(metrics.row);
+                            let row = metrics.row;
                             let up = row * (last - at) as f32;
                             let ring = crate::dropdown::option_ring(window, theme);
                             Some(
