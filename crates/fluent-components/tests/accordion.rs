@@ -176,6 +176,22 @@ fn a_screen_reader_hears_each_header_by_its_label(cx: &mut TestAppContext) {
     }
 }
 
+// The levels are counted from 1 here and from 0 in AccessKit.
+#[gpui_kit::test]
+fn a_screen_reader_hears_the_headings_level(cx: &mut TestAppContext) {
+    let levels = |cx: &mut TestAppContext, window| -> Vec<Option<u64>> {
+        announced(cx, window)
+            .into_iter()
+            .filter(|(_, aria)| aria["role"] == "Heading")
+            .map(|(_, aria)| aria["level"].as_u64())
+            .collect()
+    };
+    let mounted = mount_accordion(cx, &[], |accordion| accordion);
+    assert_eq!(levels(cx, mounted.window), [Some(2); 3]);
+    let mounted = mount_accordion(cx, &[], |accordion| accordion.heading_level(1));
+    assert_eq!(levels(cx, mounted.window), [Some(0); 3]);
+}
+
 #[test]
 fn a_header_asks_for_the_open_items_fluent_would_leave() {
     let accordion = |open: &[&str]| {

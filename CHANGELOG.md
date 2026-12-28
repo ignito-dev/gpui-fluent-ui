@@ -15,6 +15,8 @@
   with its state's entity id no longer freezes the window when that state changes.
 - On Windows and Linux, a screen reader now says the `accessibility_label` of a
   text `StatusItem`. Such an item had no name there.
+- On Windows, the headings of an `Accordion` and of the groups in a
+  `CommandPalette` now have the right level. It was one too deep.
 
 ## 0.3.4-alpha (2026-12-26)
 

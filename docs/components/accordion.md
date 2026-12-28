@@ -78,7 +78,7 @@ On `Accordion`:
 | Chevron | `with_expand_icon_position(AccordionExpandIconPosition)` | `Start` (default): before the label, pointing at it while closed and down while open. `End`: at the far end, pointing down while closed and up while open |
 | In the chevron's place | `expand_icons(closed: IconName, open: IconName)` | A glyph for every closed item's header and one for every open item's, 20px, in the header's colour, at the chevron's end. Neither is turned |
 | Header width | `inline(bool)` | Off: each header is as wide as the accordion. On: as wide as its content |
-| Heading level | `heading_level(usize)` | 3 by default |
+| Heading level | `heading_level(usize)` | Counted from 1, 3 by default |
 
 On `AccordionItem`:
 

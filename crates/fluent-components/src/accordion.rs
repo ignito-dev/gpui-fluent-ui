@@ -219,7 +219,7 @@ impl Accordion {
         self
     }
 
-    /// Sets the level of the headers' headings. 3 unless set.
+    /// Sets the level of the headers' headings, from 1. 3 unless set.
     pub fn heading_level(mut self, level: usize) -> Self {
         self.heading_level = level;
         self
@@ -643,7 +643,8 @@ impl RenderOnce for AccordionItem {
 
         let header = AccordionHeader::new(trigger)
             .id(part::HEADER)
-            .level(context.heading_level)
+            // Base passes the level on as it is, and AccessKit counts from 0.
+            .level(context.heading_level.saturating_sub(1))
             .rounded(theme.radius.medium)
             .text_color(color)
             .when(context.inline && !rtl, |this| this.self_start())

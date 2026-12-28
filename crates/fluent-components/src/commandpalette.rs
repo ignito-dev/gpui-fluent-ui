@@ -669,7 +669,8 @@ impl RenderOnce for CommandPalette {
                             .id((part::HEADING, index))
                             .test_support()
                             .role(Role::Heading)
-                            .aria_level(3)
+                            // Level 3: AccessKit counts from 0.
+                            .aria_level(2)
                             .aria_label(text.clone())
                             .into_any_element(),
                         Row::Item { position, item } => {

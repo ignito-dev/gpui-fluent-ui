@@ -473,6 +473,13 @@ fn accessible_dialog_names_the_editor_list_and_options(cx: &mut TestAppContext) 
         "query input should not duplicate the dialog label: {combobox}"
     );
     assert_eq!(announced_node(&tree, part::RESULTS)["role"], "ListBox");
+    let headings: Vec<_> = tree
+        .iter()
+        .filter(|(_, aria)| aria["role"] == "Heading")
+        .map(|(_, aria)| aria["level"].as_u64())
+        .collect();
+    // Level 3, counted from 0.
+    assert_eq!(headings, [Some(2), Some(2)]);
     let selected = announced_node(&tree, "last");
     assert_eq!(selected["role"], "ListBoxOption");
     assert_eq!(selected["selected"], true);
