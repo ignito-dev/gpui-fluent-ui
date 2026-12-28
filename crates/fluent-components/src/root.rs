@@ -22,8 +22,12 @@ const SHADOW_SIZE: Pixels = px(0.);
 /// alone.
 const CORRECTIONS: u8 = 3;
 
-/// How far either side of the frame edge starts a resize.
+/// How far a resize can reach into the content and out into the shadow.
 const RESIZE_HIT_SIZE: Pixels = px(4.);
+const RESIZE_OUTSIDE: Pixels = px(8.);
+
+/// How far along each visible edge a corner starts a diagonal resize.
+const RESIZE_CORNER: Pixels = px(16.);
 
 /// The corner radius of a client-decorated window.
 const WINDOW_RADIUS: Pixels = px(8.);
@@ -372,7 +376,6 @@ fn window_frame(surface: AnyElement, window: &mut Window, cx: &mut App) -> AnyEl
     window.set_client_corner_radii(radii);
 
     let fully_tiled = tiling.top && tiling.bottom && tiling.left && tiling.right;
-    let visible_shadow = if fully_tiled { px(0.) } else { SHADOW_SIZE };
     let insets = window_content_insets(window);
     let resizable = window.is_resizable() && !fully_tiled;
     let theme = cx.fluent();
@@ -423,7 +426,13 @@ fn window_frame(surface: AnyElement, window: &mut Window, cx: &mut App) -> AnyEl
     let frame = frame.child(crate::live_status::root_live_status_host(window, cx));
     frame
         .when(resizable, |this| {
-            this.children(resize_handles(visible_shadow, &tiling, window, cx))
+            this.children(resize_handles(
+                SHADOW_SIZE,
+                &tiling,
+                window,
+                cx,
+                Window::start_window_resize,
+            ))
         })
         .into_any_element()
 }
@@ -434,68 +443,104 @@ fn window_frame(surface: AnyElement, window: &mut Window, cx: &mut App) -> AnyEl
 /// cursor rather than one hit test in a pointer-move handler. A band straddles
 /// the visible edge so the pointer can grab it from the shadow outside as well
 /// as from the content just inside.
-fn resize_handles(shadow: Pixels, tiling: &Tiling, window: &Window, cx: &App) -> Vec<AnyElement> {
-    // Corners are grabbed before edges, so they come last and paint on top.
-    let edges: [(&'static str, ResizeEdge, bool); 4] = [
-        ("top", ResizeEdge::Top, tiling.top),
-        ("bottom", ResizeEdge::Bottom, tiling.bottom),
-        ("left", ResizeEdge::Left, tiling.left),
-        ("right", ResizeEdge::Right, tiling.right),
-    ];
-    let corners: [(&'static str, ResizeEdge, bool); 4] = [
-        ("top-left", ResizeEdge::TopLeft, tiling.top || tiling.left),
-        (
-            "top-right",
-            ResizeEdge::TopRight,
-            tiling.top || tiling.right,
-        ),
-        (
-            "bottom-left",
-            ResizeEdge::BottomLeft,
-            tiling.bottom || tiling.left,
-        ),
-        (
-            "bottom-right",
-            ResizeEdge::BottomRight,
-            tiling.bottom || tiling.right,
-        ),
-    ];
-    let band = shadow + RESIZE_HIT_SIZE;
-    let corner = band + RESIZE_HIT_SIZE;
-    let inset = shadow - RESIZE_HIT_SIZE;
+fn resize_handles(
+    shadow: Pixels,
+    tiling: &Tiling,
+    window: &Window,
+    cx: &App,
+    start_resize: impl Fn(&Window, ResizeEdge) + Clone + 'static,
+) -> Vec<AnyElement> {
+    use ResizeEdge::*;
 
-    edges
-        .into_iter()
-        .chain(corners)
-        .filter(|(_, _, tiled)| !tiled)
-        .map(|(id, edge, _)| {
-            let handle = div()
-                .id(gpui_kit::SharedString::from(format!("window-resize-{id}")))
-                .absolute()
-                .map(|this| match edge {
-                    ResizeEdge::Top => this.top(inset).left(band).right(band).h(band),
-                    ResizeEdge::Bottom => this.bottom(inset).left(band).right(band).h(band),
-                    ResizeEdge::Left => this.left(inset).top(band).bottom(band).w(band),
-                    ResizeEdge::Right => this.right(inset).top(band).bottom(band).w(band),
-                    ResizeEdge::TopLeft => this.top(inset).left(inset).size(corner),
-                    ResizeEdge::TopRight => this.top(inset).right(inset).size(corner),
-                    ResizeEdge::BottomLeft => this.bottom(inset).left(inset).size(corner),
-                    ResizeEdge::BottomRight => this.bottom(inset).right(inset).size(corner),
-                })
-                .cursor(cursor_for(edge))
-                // A resize edge is window chrome: it is drawn over a modal
-                // dialog's scrim, and a press on it is not one outside a menu.
-                .occlude()
-                .child(crate::chrome::mark())
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    gpui_kit::base::TextSelection::end(window, cx);
-                    cx.stop_active_drag(window);
-                    cx.stop_propagation();
-                    window.start_window_resize(edge);
-                });
-            crate::chrome::lift(handle, window, cx)
-        })
-        .collect()
+    let mut handles = Vec::with_capacity(12);
+    let mut add = |edge, strip: Div| {
+        let start_resize = start_resize.clone();
+        let handle = strip
+            .id(("window-resize", handles.len()))
+            .absolute()
+            .cursor(cursor_for(edge))
+            // A resize edge is window chrome: it is drawn over a modal
+            // dialog's scrim, and a press on it is not one outside a menu.
+            .occlude()
+            .child(crate::chrome::mark())
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                gpui_kit::base::TextSelection::end(window, cx);
+                cx.stop_active_drag(window);
+                cx.stop_propagation();
+                start_resize(window, edge);
+            });
+        handles.push(crate::chrome::lift(handle, window, cx));
+    };
+
+    let outer = (shadow - RESIZE_OUTSIDE).max(px(0.));
+    let inner = shadow + RESIZE_HIT_SIZE;
+    let thickness = inner - outer;
+    // Stop opposite corners at the midpoint in a small window. A tiled
+    // neighbour has neither a shadow nor a corner, so go all the way to it.
+    let viewport = window.viewport_size();
+    let corner_x = (shadow + RESIZE_CORNER).min(viewport.width / 2.);
+    let corner_y = (shadow + RESIZE_CORNER).min(viewport.height / 2.);
+    let gap = |tiled, corner| if tiled { px(0.) } else { corner };
+
+    // The horizontal arm includes the elbow of each L. The vertical arm
+    // starts just below it (or ends just above it at the bottom).
+    for (edge, left, right, tiled) in [
+        (Top, TopLeft, TopRight, tiling.top),
+        (Bottom, BottomLeft, BottomRight, tiling.bottom),
+    ] {
+        if tiled {
+            continue;
+        }
+        let strip = || {
+            let strip = div().h(thickness);
+            if edge == Top {
+                strip.top(outer)
+            } else {
+                strip.bottom(outer)
+            }
+        };
+        add(
+            edge,
+            strip()
+                .left(gap(tiling.left, corner_x))
+                .right(gap(tiling.right, corner_x)),
+        );
+        if !tiling.left {
+            add(left, strip().left(outer).w(corner_x - outer));
+        }
+        if !tiling.right {
+            add(right, strip().right(outer).w(corner_x - outer));
+        }
+    }
+    for (edge, top, bottom, tiled) in [
+        (Left, TopLeft, BottomLeft, tiling.left),
+        (Right, TopRight, BottomRight, tiling.right),
+    ] {
+        if tiled {
+            continue;
+        }
+        let strip = || {
+            let strip = div().w(thickness);
+            if edge == Left {
+                strip.left(outer)
+            } else {
+                strip.right(outer)
+            }
+        };
+        add(
+            edge,
+            strip()
+                .top(gap(tiling.top, corner_y))
+                .bottom(gap(tiling.bottom, corner_y)),
+        );
+        if !tiling.top {
+            add(top, strip().top(inner).h(corner_y - inner));
+        }
+        if !tiling.bottom {
+            add(bottom, strip().bottom(inner).h(corner_y - inner));
+        }
+    }
+    handles
 }
 
 fn cursor_for(edge: ResizeEdge) -> CursorStyle {
@@ -516,6 +561,189 @@ mod tests {
         test::{TestEventExt as _, TestWindowExt as _},
     };
 
+    use std::{cell::Cell, rc::Rc};
+
+    #[cfg(all(target_os = "linux", feature = "title_bar"))]
+    #[gpui_kit::test]
+    fn resize_bands_leave_caption_buttons_clickable(cx: &mut TestAppContext) {
+        struct Caption(Rc<Cell<bool>>);
+
+        impl Render for Caption {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let closed = self.0.clone();
+                crate::TitleBar::new()
+                    .w_full()
+                    .on_close_window(move |_, _, _| closed.set(true))
+            }
+        }
+
+        cx.update(crate::init);
+        for left in [false, true] {
+            let closed = Rc::new(Cell::new(false));
+            let h = cx.open_window(size(px(640.), px(480.)), |w, c| {
+                let view = c.new(|_| Caption(closed.clone()));
+                Root::new(view, w, c)
+            });
+            let tiling = Tiling {
+                left,
+                ..Tiling::default()
+            };
+            cx.simulate_window_decorations_change(h.into(), Decorations::Client { tiling });
+            cx.run_until_parked();
+            cx.update_window(h.into(), |_, w, c| {
+                w.render_frame(c);
+                let right = w.viewport_size().width - px(20.);
+                // The test platform has no minimise or maximise action. Press
+                // each control, then release away from it except for Close.
+                for (button, offset) in [("minimise", 115.), ("maximise", 69.), ("close", 23.)] {
+                    let p = point(right - px(offset), px(20.) + crate::TITLE_BAR_HEIGHT / 2.);
+                    w.pointer_move(p, None, c);
+                    w.pointer_down(p, MouseButton::Left, c);
+                    assert!(w.default_prevented(), "{button} did not take the press");
+                    let up = if button == "close" {
+                        p
+                    } else {
+                        point(px(100.), px(100.))
+                    };
+                    w.pointer_up(up, MouseButton::Left, c);
+                }
+                assert!(closed.get());
+            })
+            .unwrap();
+        }
+    }
+
+    struct ResizeView {
+        shadow: Pixels,
+        tiling: Tiling,
+        pressed: Rc<Cell<bool>>,
+        resized: Rc<Cell<Option<ResizeEdge>>>,
+    }
+
+    impl Render for ResizeView {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pressed = self.pressed.clone();
+            let resized = self.resized.clone();
+            div()
+                .relative()
+                .size_full()
+                .child(
+                    div()
+                        .size_full()
+                        .cursor(CursorStyle::PointingHand)
+                        .on_mouse_down(MouseButton::Left, move |_, _, _| pressed.set(true)),
+                )
+                // GPUI's test platform ignores start_window_resize. Record
+                // the direction requested by the real mouse-down handler.
+                .children(resize_handles(
+                    self.shadow,
+                    &self.tiling,
+                    window,
+                    cx,
+                    move |_, edge| {
+                        resized.set(Some(edge));
+                    },
+                ))
+        }
+    }
+
+    fn check_resize_bands(cx: &mut TestAppContext, shadow: f32, tiling: Tiling) {
+        use ResizeEdge::*;
+
+        let pressed = Rc::new(Cell::new(false));
+        let resized = Rc::new(Cell::new(None));
+        let h = cx.open_window(size(px(640.), px(480.)), |_, _| ResizeView {
+            shadow: px(shadow),
+            tiling,
+            pressed: pressed.clone(),
+            resized: resized.clone(),
+        });
+        let mut check = |x, y, expected: Option<ResizeEdge>| {
+            let p = point(px(x), px(y));
+            cx.update_window(h.into(), |_, w, c| {
+                w.pointer_move(p, None, c);
+                w.pointer_down(p, MouseButton::Left, c);
+                w.pointer_up(p, MouseButton::Left, c);
+            })
+            .unwrap();
+            let cursor = cx.update(|c| c.debug_state()["windows"][0]["cursor_style"].clone());
+            let style = match expected {
+                Some(Top | Bottom) => CursorStyle::ResizeUpDown,
+                Some(Left | Right) => CursorStyle::ResizeLeftRight,
+                Some(TopLeft | BottomRight) => CursorStyle::ResizeUpLeftDownRight,
+                Some(TopRight | BottomLeft) => CursorStyle::ResizeUpRightDownLeft,
+                None => CursorStyle::PointingHand,
+            };
+            assert_eq!(
+                (pressed.take(), resized.take(), cursor),
+                (expected.is_none(), expected, serde_json::json!(style)),
+                "at {p:?}, shadow {shadow}, {tiling:?}"
+            );
+        };
+
+        let left = if tiling.left { 0. } else { shadow };
+        let right = 640. - shadow;
+        let top = shadow;
+        let bottom = 480. - shadow;
+        for x in [left + 5., 320., right - 5.] {
+            for y in [top + 5., 240., bottom - 5.] {
+                check(x, y, None);
+            }
+        }
+        for d in [2., -4., -7.] {
+            if d < -shadow {
+                continue;
+            }
+            check(320., top + d, Some(Top));
+            check(320., bottom - d, Some(Bottom));
+            check(right - d, 240., Some(Right));
+            if !tiling.left {
+                check(left + d, 240., Some(Left));
+            }
+            for (y, sign, edge, start, end) in [
+                (top, 1., Top, TopLeft, TopRight),
+                (bottom, -1., Bottom, BottomLeft, BottomRight),
+            ] {
+                check(right - d, y + sign * d, Some(end));
+                check(right - 15., y + sign * d, Some(end));
+                check(right - d, y + sign * 15., Some(end));
+                check(right - 17., y + sign * d, Some(edge));
+                check(right - d, y + sign * 17., Some(Right));
+                if tiling.left {
+                    check(1., y + sign * d, Some(edge));
+                    check(1., y + sign * 10., None);
+                    check(1., 240., None);
+                } else {
+                    check(left + d, y + sign * d, Some(start));
+                    check(left + 15., y + sign * d, Some(start));
+                    check(left + d, y + sign * 15., Some(start));
+                }
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn resize_bands_straddle_the_frame(cx: &mut TestAppContext) {
+        check_resize_bands(cx, 20., Tiling::default());
+    }
+
+    #[gpui_kit::test]
+    fn resize_bands_meet_a_tiled_edge(cx: &mut TestAppContext) {
+        check_resize_bands(
+            cx,
+            20.,
+            Tiling {
+                left: true,
+                ..Tiling::default()
+            },
+        );
+    }
+
+    #[gpui_kit::test]
+    fn resize_bands_without_a_shadow(cx: &mut TestAppContext) {
+        check_resize_bands(cx, 0., Tiling::default());
+    }
+
     struct ResizeEdgeDialogView {
         dialog: crate::DialogHandle,
         menu: bool,
@@ -532,6 +760,7 @@ mod tests {
                 &Tiling::default(),
                 window,
                 cx,
+                Window::start_window_resize,
             ));
             if self.dialog.is_open() {
                 root = root.child(

@@ -2,6 +2,9 @@
 
 ## 0.3.5-alpha (unreleased)
 
+- On Linux, the edges that resize a window with its own frame now reach only 4px
+  into it. They covered most of the window buttons and the outer part of a
+  scrollbar.
 - With its list open, a `Dropdown` or `Select` now tells a screen reader which
   option the keyboard is on; in a multiselect `Dropdown`, toggling an option
   says "selected" when added and drops "selected" when removed. An empty
