@@ -26,7 +26,7 @@ components! {
     timepicker "timepicker"(init): TimePicker, TimePickerState, Time, HourCycle;
     autosuggestbox "autosuggestbox": AutoSuggestBox, AutoSuggestBoxState, QuerySubmitted;
     combobox "combobox": Combobox, ComboboxState;
-    dialog "dialog": Dialog, DialogHandle, DialogModalType;
+    dialog "dialog": Dialog, DialogHandle, DialogModalType, modal_backdrop;
     dropdown "dropdown"(init): Dropdown, DropdownState, ListboxGroup, ListboxOption;
     input "input": Input, InputAppearance, InputEnter, InputEvent, InputState;
     popover "popover": Popover, PopoverAppearance, SurfacePlacement;

@@ -2698,3 +2698,97 @@ fn the_bar_works_while_a_modal_dialog_in_another_overlay_is_open(cx: &mut TestAp
         }
     }
 }
+
+#[gpui_kit::test]
+fn close_over_an_app_backdrop(cx: &mut TestAppContext) {
+    click_over_app_backdrop(cx, DialogHost::Page);
+}
+
+#[gpui_kit::test]
+fn close_over_an_app_backdrop_in_a_popover(cx: &mut TestAppContext) {
+    click_over_app_backdrop(cx, DialogHost::Popover);
+}
+
+#[gpui_kit::test]
+fn close_over_a_cached_app_backdrop_in_a_drawer(cx: &mut TestAppContext) {
+    click_over_app_backdrop(cx, DialogHost::Drawer);
+}
+
+fn click_over_app_backdrop(cx: &mut TestAppContext, host: DialogHost) {
+    use fluent_components::{Drawer, Popover, modal_backdrop};
+    use gpui_kit::base::{Dialog, DialogHandle};
+    use gpui_kit::{Context, IntoElement, Render, StyleRefinement};
+
+    struct Modal(DialogHandle, Rc<Cell<usize>>);
+    impl Render for Modal {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.1.set(self.1.get() + 1);
+            let backdrop = div()
+                .id("app-backdrop")
+                .test_support()
+                .size_full()
+                .occlude();
+            Dialog::new(cx)
+                .handle(self.0.clone())
+                .backdrop(modal_backdrop(backdrop))
+                .popup(div().child("Review"))
+        }
+    }
+
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let dialog = DialogHandle::new(false);
+    let closes = Rc::new(Cell::new(0));
+    let draws = Rc::new(Cell::new(0));
+    let modal = cx.new(|_| Modal(dialog.clone(), draws.clone()));
+    let window = mount(cx, VIEWPORT, {
+        let closes = closes.clone();
+        move |_, _| {
+            let closes = closes.clone();
+            let content = match host {
+                DialogHost::Popover => Popover::new("host")
+                    .open(true)
+                    .overlay_closable(false)
+                    .trigger(Button::new("details").label("Details"))
+                    .child(modal.clone())
+                    .into_any_element(),
+                DialogHost::Drawer => Drawer::new("host")
+                    .overlay()
+                    .open(true)
+                    .child(
+                        modal
+                            .clone()
+                            .cached(StyleRefinement::default().size(px(120.))),
+                    )
+                    .into_any_element(),
+                _ => modal.clone().into_any_element(),
+            };
+            vec![
+                TitleBar::new()
+                    .title("Notes")
+                    .on_close_window(move |_, _, _| closes.set(closes.get() + 1))
+                    .into_any_element(),
+                content,
+            ]
+        }
+    });
+    draw_frames(cx, window, 2);
+    on(cx, window, |window, cx| dialog.open(window, cx));
+    draw_frames(cx, window, 4);
+    if host == DialogHost::Drawer {
+        let before = draws.get();
+        draw_frames(cx, window, 2);
+        assert_eq!(draws.get(), before, "the app modal must replay from cache");
+    }
+    on(cx, window, |window, cx| {
+        let close = control_center(0);
+        assert!(bounds_of(window, "app-backdrop").contains(&close));
+        if !cfg!(target_os = "macos") {
+            click_position(window, close, cx);
+            assert_eq!(closes.get(), usize::from(!cfg!(target_os = "windows")));
+        }
+        assert!(dialog.is_open());
+        move_to(window, bar_bounds().center(), cx);
+        assert!(down_goes_on(window, bar_bounds().center(), cx));
+        assert!(dialog.is_open());
+    });
+}

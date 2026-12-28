@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.6-alpha (unreleased)
+
+- Wrap a full-window modal backdrop in `modal_backdrop` when using
+  `gpui-base`'s `Dialog` to keep the window buttons, drag regions and
+  resize edges usable.
+
 ## 0.3.5-alpha (2026-12-28)
 
 - On Linux, the edges that resize a window with its own frame now reach only 4px

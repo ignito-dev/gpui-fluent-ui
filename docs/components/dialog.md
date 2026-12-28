@@ -245,6 +245,31 @@ impl Render for RenameDialog {
 }
 ```
 
+## Your own modal backdrop
+
+If you build a modal with `base::Dialog`, wrap its full-window backdrop in
+`modal_backdrop` (the `dialog` feature). The window buttons, drag regions
+and resize edges stay usable. Use it only for a modal backdrop that covers
+the title bar. Fluent's `Dialog` already handles this.
+
+```rust
+use gpui_fluent_ui::{base, component::modal_backdrop, *};
+
+fn review(cx: &mut App, handle: &base::DialogHandle) -> base::Dialog {
+    let shade = div().size_full().bg(rgba(0x00000066)).occlude();
+    base::Dialog::new(cx)
+        .handle(handle.clone())
+        .backdrop(modal_backdrop(shade))
+        .popup(base::DialogPopup::new().child("Review changes"))
+}
+```
+
+The helper does not trap focus, block popups, handle Escape or decide when
+to close. Your app and Base still own those choices. Give stacked Base
+dialogs distinct layers. The helper follows the painted backdrop, including
+in a cached view. Showing or hiding it can take one extra frame to update
+the [title bar](title_bar.md). There is no cleanup call.
+
 ## Keyboard and accessibility
 
 The dialog is `Role::Dialog`, named by `accessibility_label` or its title (a

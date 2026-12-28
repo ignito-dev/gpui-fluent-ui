@@ -849,6 +849,23 @@ fn take_modal_paint_changed(window_id: WindowId, cx: &App) -> bool {
         .is_some_and(|notes| notes.modal_paint_changed.borrow_mut().remove(&window_id))
 }
 
+/// A cached scrim replays its hitbox without running prepaint. Remember
+/// the round in which the chrome last found it.
+#[derive(Default)]
+struct Scrim {
+    prepainted: bool,
+    round: Option<usize>,
+}
+
+/// Only Fluent dialogs enter the focus and popup stack. A Base backdrop
+/// contributes just its layer and scrim to the window's chrome.
+struct AppBackdrop {
+    id: GlobalElementId,
+    guard: EntityId,
+    priority: usize,
+    scrim: Scrim,
+}
+
 struct OpenDialogEntry {
     id: EntityId,
     /// The mounted entity survives a close and reopen. A pending focus
@@ -878,13 +895,7 @@ struct OpenDialogEntry {
     /// skips) so a visible or newly shown modal blocks lower deferred layers
     /// on the same frame before `paint` runs.
     prepainted_this_frame: bool,
-    /// Whether a modal dialog's scrim has been prepainted in this frame. One
-    /// in a cached view is not.
-    scrim_prepainted: bool,
-    /// The round of deferred draws by which the scrim was prepainted, as the
-    /// window's chrome found it: see [`scrims_come_after`]. It holds for as
-    /// long as the dialog is drawn from a cached view.
-    scrim_round: Option<usize>,
+    scrim: Scrim,
     /// Where the dialog is in the element tree, as of its last render: the
     /// ids of the elements it is inside, then its own. A popup surface that
     /// is among them hosts the dialog, and is not under it.
@@ -918,6 +929,7 @@ impl OpenDialogEntry {
 #[derive(Default)]
 struct WindowDialogStack {
     open: Vec<OpenDialogEntry>,
+    backdrops: Vec<AppBackdrop>,
     /// Present ONLY for the synchronous duration of an `on_open_change(false)`
     /// callback so a dialog opened inside it can inherit the original return
     /// target. Cleared unconditionally when that callback returns.
@@ -929,6 +941,16 @@ struct WindowDialogStack {
 }
 
 impl WindowDialogStack {
+    fn reset_prepaint(&mut self) {
+        for entry in &mut self.open {
+            entry.prepainted_this_frame = false;
+            entry.scrim.prepainted = false;
+        }
+        for entry in &mut self.backdrops {
+            entry.scrim.prepainted = false;
+        }
+    }
+
     fn prune_closed(&mut self) {
         self.open.retain_mut(|entry| {
             let keep = entry.handle.is_open();
@@ -1020,6 +1042,7 @@ impl WindowDialogStack {
 
     fn is_empty_and_idle(&self) -> bool {
         self.open.is_empty()
+            && self.backdrops.is_empty()
             && self.sync_handoff.is_none()
             && self.last_blocking_modal_priority.is_none()
     }
@@ -1118,6 +1141,108 @@ pub(crate) fn is_popup_blocked_by_modal(id: &ElementId, window: &mut Window, cx:
     })
 }
 
+/// Keeps Fluent window buttons, drag regions and resize edges above a
+/// full-window modal backdrop supplied to `gpui_kit::base::Dialog`.
+///
+/// Use this only when the backdrop covers the title bar and blocks the
+/// rest of the window. It does not trap focus, block popups, handle Escape
+/// or change dismissal. Fluent's [`Dialog`] already lifts the chrome.
+///
+/// The first paint and the last one can each take a further frame to
+/// update the bar, including a bar in a cached view.
+///
+/// ```
+/// use fluent_components::modal_backdrop;
+/// use gpui_kit::{App, InteractiveElement as _, Styled as _, base, div};
+///
+/// fn review(cx: &mut App) -> base::Dialog {
+///     base::Dialog::new(cx)
+///         .open(true)
+///         .backdrop(modal_backdrop(div().size_full().occlude()))
+/// }
+/// ```
+pub fn modal_backdrop<E: gpui_kit::ParentElement>(backdrop: E) -> E {
+    backdrop.child(
+        canvas(AppBackdrop::prepaint, AppBackdrop::paint)
+            .absolute()
+            .size_0(),
+    )
+}
+
+impl AppBackdrop {
+    fn prepaint(_: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> (GlobalElementId, usize) {
+        // Base exposes the dialog layer during prepaint but not paint.
+        let priority = layer::current();
+        let key = ("fluent-modal-backdrop", priority).into();
+        window.with_global_id(key, |id, window| {
+            let window_id = window.window_handle().window_id();
+            if let Some(stack) = cx
+                .try_global::<OpenDialogStacks>()
+                .and_then(|stacks| stacks.windows.get(&window_id))
+                && let Some(entry) = stack
+                    .borrow_mut()
+                    .backdrops
+                    .iter_mut()
+                    .find(|b| b.id == *id)
+            {
+                entry.scrim.prepainted = true;
+                entry.scrim.round = None;
+            }
+            (id.clone(), priority)
+        })
+    }
+
+    fn paint(
+        _: Bounds<Pixels>,
+        (id, priority): (GlobalElementId, usize),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        use gpui_kit::AppContext as _;
+
+        // Only paint owns the registration. GPUI reuses it on a cache hit
+        // and releases it on the first frame without this backdrop.
+        window.with_element_state(&id, |state: Option<Entity<()>>, window| {
+            if let Some(state) = state {
+                return ((), state);
+            }
+            ensure_window_closed_observer(cx);
+            let window_id = window.window_handle().window_id();
+            let stack = cx
+                .default_global::<OpenDialogStacks>()
+                .windows
+                .entry(window_id)
+                .or_default()
+                .clone();
+            let guard = cx.new(|_| ());
+            let guard_id = guard.entity_id();
+            stack.borrow_mut().backdrops.push(Self {
+                id: id.clone(),
+                guard: guard_id,
+                priority,
+                scrim: Scrim::default(),
+            });
+            // The bar may have been drawn first, or replayed from a cache.
+            window.defer(cx, |window, _| window.refresh());
+            window
+                .observe_release(&guard, cx, move |_, window, cx| {
+                    // The same element id may already have been painted again.
+                    stack
+                        .borrow_mut()
+                        .backdrops
+                        .retain(|entry| entry.guard != guard_id);
+                    prune_window_if_idle(&stack, window_id, cx);
+                    window.refresh();
+                })
+                .detach();
+            ((), guard)
+        });
+        if !crate::menu::has_fluent_root(window, cx) {
+            on_root_frame_paint(window, cx);
+        }
+    }
+}
+
 /// Where the window's chrome is painted while a modal [`Dialog`]'s scrim is
 /// in `window`'s frame: drawn in the last one or prepainted in this. A dialog
 /// that is open but not drawn, under `div().hidden()` say, has none.
@@ -1132,7 +1257,7 @@ pub(crate) fn chrome_priority(window: &Window, cx: &App) -> Option<usize> {
         .windows
         .get(&window_id)?
         .borrow();
-    if !stack.open.iter().any(OpenDialogEntry::is_blocking_modal) {
+    if stack.backdrops.is_empty() && !stack.open.iter().any(OpenDialogEntry::is_blocking_modal) {
         return None;
     }
     let highest = stack
@@ -1140,6 +1265,7 @@ pub(crate) fn chrome_priority(window: &Window, cx: &App) -> Option<usize> {
         .iter()
         .filter(|entry| entry.modal && entry.handle.is_open())
         .map(|entry| entry.priority)
+        .chain(stack.backdrops.iter().map(|entry| entry.priority))
         .max()?;
     Some(layer::chrome(highest))
 }
@@ -1155,15 +1281,21 @@ pub(crate) fn scrims_come_after(round: usize, window: &Window, cx: &App) -> bool
     else {
         return false;
     };
+    let mut stack = stack.borrow_mut();
+    let WindowDialogStack {
+        open, backdrops, ..
+    } = &mut *stack;
+    let scrims = open
+        .iter_mut()
+        .filter(|entry| entry.is_blocking_modal())
+        .map(|entry| &mut entry.scrim)
+        .chain(backdrops.iter_mut().map(|entry| &mut entry.scrim));
     let mut later = false;
-    for entry in &mut stack.borrow_mut().open {
-        if !entry.is_blocking_modal() {
-            continue;
-        }
-        if entry.scrim_prepainted {
-            entry.scrim_round.get_or_insert(round);
+    for scrim in scrims {
+        if scrim.prepainted {
+            scrim.round.get_or_insert(round);
         } else {
-            later |= entry.scrim_round.is_none_or(|last| round < last);
+            later |= scrim.round.is_none_or(|last| round < last);
         }
     }
     later
@@ -1527,10 +1659,7 @@ fn reconcile_modal_layers(window: &mut Window, in_draw: bool, cx: &mut App) {
         let mut stack_ref = stack.borrow_mut();
         stack_ref.prune_closed();
         let current = stack_ref.topmost_painted_modal_priority();
-        for entry in &mut stack_ref.open {
-            entry.prepainted_this_frame = false;
-            entry.scrim_prepainted = false;
-        }
+        stack_ref.reset_prepaint();
         let changed = current != stack_ref.last_blocking_modal_priority;
         stack_ref.last_blocking_modal_priority = current;
         (changed, current)
@@ -1627,13 +1756,7 @@ pub(crate) fn prepare_window(window: &mut Window, cx: &mut App) {
     else {
         return;
     };
-    {
-        let mut stack_ref = stack.borrow_mut();
-        for entry in &mut stack_ref.open {
-            entry.prepainted_this_frame = false;
-            entry.scrim_prepainted = false;
-        }
-    }
+    stack.borrow_mut().reset_prepaint();
     if prune_window_if_idle(&stack, window_id, cx) {
         return;
     }
@@ -1743,8 +1866,7 @@ fn dialog_prepaint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyEleme
                     let pos = stack_ref.open.iter().position(|e| e.id == dialog_id)?;
                     let entry = &mut stack_ref.open[pos];
                     entry.prepainted_this_frame = true;
-                    entry.scrim_prepainted = false;
-                    entry.scrim_round = None;
+                    entry.scrim = Scrim::default();
                     entry.modal.then_some(entry.priority)
                 });
             if let Some(priority) = dismiss_below_priority {
@@ -1783,7 +1905,7 @@ fn dialog_paint_tracker(dialog_id: EntityId, window_id: WindowId) -> AnyElement 
                     let mut stack = stack.borrow_mut();
                     let pos = stack.open.iter().position(|e| e.id == dialog_id)?;
                     let entry = &mut stack.open[pos];
-                    entry.scrim_prepainted = true;
+                    entry.scrim.prepainted = true;
                     if !std::mem::take(&mut entry.needs_initial_focus) {
                         return None;
                     }
@@ -2065,8 +2187,7 @@ impl Dialog {
                         paint_token: Weak::new(),
                         needs_initial_focus: false,
                         prepainted_this_frame: false,
-                        scrim_prepainted: false,
-                        scrim_round: None,
+                        scrim: Scrim::default(),
                         path,
                     });
                 }
@@ -2283,8 +2404,7 @@ fn make_base_open_change(
                     paint_token: Weak::new(),
                     needs_initial_focus: false,
                     prepainted_this_frame: false,
-                    scrim_prepainted: false,
-                    scrim_round: None,
+                    scrim: Scrim::default(),
                     // Its next render says where it is, before it is painted.
                     path: Rc::from([]),
                 });
@@ -2883,6 +3003,116 @@ mod tests {
     use gpui_kit::base::Root;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Context, Entity, Render, TestAppContext, size};
+
+    #[gpui_kit::test]
+    fn only_painted_backdrops_lift_chrome(cx: &mut TestAppContext) {
+        struct Backdrops {
+            hidden: bool,
+            upper: DialogHandle,
+            fluent: DialogHandle,
+            draws: usize,
+        }
+        impl Render for Backdrops {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.draws += 1;
+                div()
+                    .child(Dialog::new("fluent", &self.fluent).title("Review"))
+                    .child(
+                        gpui_kit::base::Dialog::new(cx)
+                            .open(true)
+                            .layer(1, !self.upper.is_open())
+                            .backdrop(modal_backdrop(
+                                div().size_full().when(self.hidden, |el| el.hidden()),
+                            )),
+                    )
+                    .child(
+                        gpui_kit::base::Dialog::new(cx)
+                            .handle(self.upper.clone())
+                            .layer(2, true)
+                            .backdrop(modal_backdrop(div().size_full())),
+                    )
+            }
+        }
+        struct Page(Option<Entity<Backdrops>>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().children(
+                    self.0
+                        .clone()
+                        .map(|view| view.cached(StyleRefinement::default().size_full())),
+                )
+            }
+        }
+
+        cx.update(crate::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let upper = DialogHandle::new(true);
+        let fluent = DialogHandle::new(false);
+        let backdrops = cx.new(|_| Backdrops {
+            hidden: false,
+            upper: upper.clone(),
+            fluent: fluent.clone(),
+            draws: 0,
+        });
+        let page = cx.new(|_| Page(Some(backdrops.clone())));
+        let win: gpui_kit::AnyWindowHandle = cx
+            .open_window(size(px(640.), px(480.)), |window, cx| {
+                Root::new(page.clone(), window, cx)
+            })
+            .into();
+        let check = |cx: &mut TestAppContext, highest: Option<usize>| {
+            for _ in 0..3 {
+                cx.update_window(win, |_, w, c| w.draw(c).clear(c)).unwrap();
+                cx.run_until_parked();
+            }
+            cx.update_window(win, |_, w, c| {
+                assert_eq!(chrome_priority(w, c), highest.map(layer::chrome));
+                assert_eq!(is_layer_blocked_by_modal(0, w, c), fluent.is_open());
+                if highest.is_none() {
+                    assert!(!has_active_modal_work(win.window_id(), c));
+                }
+            })
+            .unwrap();
+        };
+        check(cx, Some(3010));
+        let draws = cx.read(|c| backdrops.read(c).draws);
+        check(cx, Some(3010));
+        assert_eq!(draws, cx.read(|c| backdrops.read(c).draws));
+
+        cx.update_window(win, |_, w, c| {
+            upper.close(w, c);
+            w.draw(c).clear(c);
+            upper.open(w, c);
+            w.draw(c).clear(c);
+        })
+        .unwrap();
+        check(cx, Some(3010));
+        cx.update_window(win, |_, w, c| upper.close(w, c)).unwrap();
+        check(cx, Some(2010));
+        cx.update_window(win, |_, w, c| fluent.open(w, c)).unwrap();
+        check(cx, Some(2010));
+        backdrops.update(cx, |view, cx| {
+            view.hidden = true;
+            cx.notify();
+        });
+        check(cx, Some(1010));
+        cx.update_window(win, |_, w, c| fluent.close(w, c)).unwrap();
+        check(cx, None);
+        cx.update_window(win, |_, w, c| upper.open(w, c)).unwrap();
+        check(cx, Some(3010));
+        page.update(cx, |page, cx| {
+            page.0 = None;
+            cx.notify();
+        });
+        check(cx, None);
+        page.update(cx, |page, cx| {
+            page.0 = Some(backdrops);
+            cx.notify();
+        });
+        check(cx, Some(3010));
+        cx.update_window(win, |_, w, _| w.remove_window()).unwrap();
+        cx.read(|c| assert!(!has_active_modal_work(win.window_id(), c)));
+    }
 
     struct RegistryHarness {
         dialog: DialogHandle,
