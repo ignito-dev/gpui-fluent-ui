@@ -1849,3 +1849,98 @@ fn live_status_isolates_two_dropdowns_and_survives_cached_draws(cx: &mut TestApp
         );
     }
 }
+
+#[gpui_kit::test]
+fn live_status_clearable_multiselect_keyboard_clear_mutes_and_reannounces(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    for clear_key in ["backspace", "delete"] {
+        let mounted = mount_dropdown(cx, &["apple"], |dropdown| {
+            dropdown.multiselect(true).clearable(true)
+        });
+        common::activate(cx, mounted.window);
+        let status_id = assert_single_status(&announced_statuses(cx, mounted.window), None);
+
+        // Open on the selected Apple.
+        on(cx, mounted.window, |window, cx| {
+            press(window, "tab", cx);
+            press(window, "down", cx);
+        });
+        assert_eq!(
+            assert_single_status(
+                &announced_statuses(cx, mounted.window),
+                Some("Apple, selected, 1 of 6")
+            ),
+            status_id,
+            "{clear_key}: open on selected Apple"
+        );
+
+        // Backspace / Delete clears selection and mutes the live region so
+        // choosing Apple again changes the status text instead of staying silent.
+        on(cx, mounted.window, |window, cx| {
+            press(window, clear_key, cx);
+        });
+        assert!(selected(&mounted).is_empty(), "{clear_key}: cleared");
+        assert!(
+            on(cx, mounted.window, |_, cx| is_open(&mounted, cx)),
+            "{clear_key}: list stays open"
+        );
+        assert_eq!(
+            assert_single_status(&announced_statuses(cx, mounted.window), None),
+            status_id,
+            "{clear_key}: keyboard clear must mute announcement"
+        );
+
+        // Selecting Apple again with Space announces its selected state cleanly.
+        on(cx, mounted.window, |window, cx| press(window, "space", cx));
+        assert_eq!(selected(&mounted), ["apple"], "{clear_key}: reselected");
+        assert_eq!(
+            assert_single_status(
+                &announced_statuses(cx, mounted.window),
+                Some("Apple, selected, 1 of 6")
+            ),
+            status_id,
+            "{clear_key}: Space after clear must announce Apple, selected"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn empty_dropdown_exposes_empty_value_before_first_choice_and_after_clearing(
+    cx: &mut TestAppContext,
+) {
+    let mounted = mount_dropdown(cx, &[], |dropdown| dropdown.clearable(true));
+    common::activate(cx, mounted.window);
+
+    let read_value = |cx: &mut TestAppContext| {
+        let snapshot = on(cx, mounted.window, |window, _| {
+            window.find(ID).value().map(str::to_owned)
+        });
+        let nodes = announced(cx, mounted.window);
+        let tree = announced_node(&nodes, ID)["value"]
+            .as_str()
+            .map(str::to_owned);
+        (snapshot, tree)
+    };
+
+    // Present and empty before any selection so Windows UIA exposes ValuePattern.
+    assert_eq!(read_value(cx), (Some(String::new()), Some(String::new())));
+
+    // First choice fills the value.
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        press(window, "down", cx);
+        press(window, "enter", cx);
+    });
+    assert_eq!(
+        read_value(cx),
+        (Some("Banana".to_owned()), Some("Banana".to_owned()))
+    );
+
+    // Clearing returns the value to present-and-empty.
+    on(cx, mounted.window, |window, cx| {
+        press(window, "backspace", cx);
+    });
+    assert_eq!(read_value(cx), (Some(String::new()), Some(String::new())));
+}

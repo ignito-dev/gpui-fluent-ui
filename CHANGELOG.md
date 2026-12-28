@@ -3,8 +3,10 @@
 ## 0.3.5-alpha (unreleased)
 
 - With its list open, a `Dropdown` or `Select` now tells a screen reader which
-  option the keyboard is on, and in a multiselect `Dropdown` whether toggling
-  it selected or cleared it.
+  option the keyboard is on; in a multiselect `Dropdown`, toggling an option
+  says "selected" when added and drops "selected" when removed. An empty
+  `Dropdown` or select-only `TagPicker` now also announces its first chosen
+  value on Windows.
 - The focus ring and screen reader now follow focus when a menu closes, a drawer
   opens or a control in a dialog or row disappears during a redraw.
 - On Windows, NVDA now usually announces text selections even when it

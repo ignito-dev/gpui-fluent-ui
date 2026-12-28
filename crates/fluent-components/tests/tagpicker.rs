@@ -1831,3 +1831,47 @@ fn a_disabled_fields_long_hint_ends_in_an_ellipsis(cx: &mut TestAppContext) {
     }
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
 }
+
+#[gpui_kit::test]
+fn select_only_tagpicker_exposes_empty_value_before_first_choice_and_after_clearing(
+    cx: &mut TestAppContext,
+) {
+    use common::announced_node;
+
+    let mounted = mount_picker(cx, &[], |picker| picker.select_only(true));
+    common::activate(cx, mounted.window);
+
+    let read_value = |cx: &mut TestAppContext| {
+        let snapshot = on(cx, mounted.window, |window, _| {
+            window.find(ID).value().map(str::to_owned)
+        });
+        let nodes = announced(cx, mounted.window);
+        let tree = announced_node(&nodes, ID)["value"]
+            .as_str()
+            .map(str::to_owned);
+        (snapshot, tree)
+    };
+
+    // Present and empty before any selection so Windows UIA exposes ValuePattern.
+    assert_eq!(read_value(cx), (Some(String::new()), Some(String::new())));
+
+    // First choice fills the value.
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        press(window, "enter", cx);
+    });
+    assert_eq!(
+        read_value(cx),
+        (
+            Some("Alex Morgan".to_owned()),
+            Some("Alex Morgan".to_owned())
+        )
+    );
+
+    // Toggling the only chosen option off returns the value to present-and-empty.
+    on(cx, mounted.window, |window, cx| {
+        press(window, "enter", cx);
+    });
+    assert_eq!(read_value(cx), (Some(String::new()), Some(String::new())));
+}

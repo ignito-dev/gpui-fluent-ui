@@ -2051,7 +2051,7 @@ impl RenderOnce for Dropdown {
             .when_some(self.accessibility_label.clone(), |this, label| {
                 this.accessibility_label(label)
             })
-            .when_some(chosen_text, |this, text| this.accessibility_value(text))
+            .accessibility_value(chosen_text.unwrap_or_default())
             .on_open_change({
                 let state = weak_state.clone();
                 let selected = selected.clone();
@@ -2187,6 +2187,10 @@ impl RenderOnce for Dropdown {
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         let key = event.keystroke.key.as_str();
                         if clearable && matches!(key, "backspace" | "delete") {
+                            let _ = type_state.update(cx, |state, cx| {
+                                state.navigation.mute_announcement();
+                                cx.notify();
+                            });
                             if let Some(on_change) = clear_change.as_ref() {
                                 on_change(&[], window, cx);
                             }

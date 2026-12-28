@@ -33,7 +33,8 @@ selection, translation and plural rules to the application.
 | CommandPalette | Dialog, query and results names, placeholder, empty state, result count and highlighted option |
 | AutoSuggestBox | Suggestion count and highlighted option |
 | TimePicker | Field and segment names, empty value and day periods |
-| Dropdown and Combobox | Clear selection. Combobox also announces the highlighted option |
+| Dropdown and Combobox | Clear selection and highlighted option |
+| Select | Highlighted option |
 | Dialog and Drawer | Close button |
 | MessageBar and Toast | Dismiss button |
 | FindBar | Commands, placeholders, options and match counts |

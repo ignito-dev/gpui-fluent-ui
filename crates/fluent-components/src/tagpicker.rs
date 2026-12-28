@@ -1285,9 +1285,7 @@ impl RenderOnce for TagPicker {
                 .when_some(self.accessibility_label.clone(), |this, label| {
                     this.accessibility_label(label)
                 })
-                .when(!chosen_text.is_empty(), |this| {
-                    this.accessibility_value(chosen_text.clone())
-                })
+                .accessibility_value(chosen_text.clone())
                 .on_open_change(on_open_change)
                 .on_confirm(on_confirm)
                 .flex()
