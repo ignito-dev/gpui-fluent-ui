@@ -160,20 +160,55 @@ fn bar(search: &Entity<InputState>) -> TitleBar {
 | Translucent | `translucent(bool)` | Off by default (`is_translucent()` reads it). On, draws the bar's resolved background (default `neutral_background_1` or any `.bg(...)` set through `Styled`) at 80% opacity over a system backdrop while keeping text, controls and window buttons opaque. In High Contrast the bar stays solid. Turn it on only when the window shows a backdrop |
 | Content | `child(…)`, `children(…)` | Any elements, after the title |
 | Window buttons | `window_controls(bool)` | `true` (default) draws minimise, maximise and close on Windows and Linux; `false` leaves them to the application's own children. It changes nothing on macOS |
-| Close | `on_close_window(handler)` | On Linux only: runs the handler when the bar's close button is clicked, instead of removing the window. On Windows and macOS the system's own control closes the window; use `Window::on_window_should_close` for a confirmation on every platform |
+| Close | `on_close_window(handler)` | Handles the bar's close button on Linux. See [Unsaved changes](#unsaved-changes) |
 
-The close handler's signature:
+### Unsaved changes
 
-```rust,ignore
-.on_close_window(|event: &ClickEvent, window: &mut Window, cx: &mut App| { /* ask first */ })
+On Linux, use **both** handlers to ask about unsaved changes. Without
+`on_close_window`, the bar's X calls `window.remove_window()` directly.
+That skips `Window::on_window_should_close`. The system still uses
+`on_window_should_close` for requests such as Alt+F4. On Windows and macOS
+the system handles the close button too.
+
+Register the system handler once when the window opens. Here both paths
+call `can_close`. If it opens a question, it returns `false`. The answer
+handler calls `window.remove_window()` only after the user agrees.
+
+```rust
+use gpui_fluent_ui::{component::{DialogHandle, TitleBar}, *};
+
+#[derive(Clone)]
+struct Document {
+    dirty: Entity<bool>,
+    confirm: DialogHandle,
+}
+
+impl Document {
+    fn can_close(&self, window: &mut Window, cx: &mut App) -> bool {
+        if !*self.dirty.read(cx) {
+            return true;
+        }
+        self.confirm.open(window, cx);
+        false
+    }
+
+    fn setup(&self, window: &mut Window, cx: &mut App) {
+        let doc = self.clone();
+        window.on_window_should_close(cx, move |window, cx| doc.can_close(window, cx));
+    }
+
+    fn bar(&self) -> TitleBar {
+        let doc = self.clone();
+        TitleBar::new().on_close_window(move |_, window, cx| {
+            if doc.can_close(window, cx) {
+                window.remove_window();
+            }
+        })
+    }
+}
 ```
 
-It is run by the close button the bar draws on Linux. On Windows the bar
-reports its buttons to the system as the caption's own, and the system acts
-on them, and on macOS the close button is the system's traffic light: the
-handler is not called on either. A confirmation that has to hold on every
-platform, and for a close that does not come from the bar at all, belongs in
-GPUI's `Window::on_window_should_close`.
+### Window options
 
 `TitleBar::window_options()` returns the `WindowOptions` to open the window
 with, and `TitleBar::title_bar_options()` only the `TitlebarOptions` inside

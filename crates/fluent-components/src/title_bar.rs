@@ -213,19 +213,33 @@ impl TitleBar {
         self
     }
 
-    /// Handles a click on the bar's close button, instead of removing the
-    /// window, on Linux: the one platform where that click is the bar's.
+    /// Handles a click on the Linux close button. Without this handler the
+    /// button calls [`Window::remove_window`] directly. That skips
+    /// [`Window::on_window_should_close`].
     ///
-    /// On Windows the bar draws the button but reports it to the system as
-    /// the caption's own, and the system acts on it; on macOS the close
-    /// button is the system's traffic light. Neither calls the handler, and
-    /// the bar cannot route them to it: GPUI has no call that asks a window
-    /// to close.
+    /// To ask about unsaved changes on Linux, use both handlers. Register
+    /// `on_window_should_close` once for system requests such as Alt+F4.
+    /// Call the same check here and remove the window only if it agrees.
+    /// On Windows and macOS the system handles the button and calls only
+    /// `on_window_should_close`.
     ///
-    /// An unsaved-changes confirmation that has to hold on every platform
-    /// therefore needs GPUI's `Window::on_window_should_close`, which covers
-    /// the system's close button and a close that does not come from the bar
-    /// at all. This handler covers the bar's own button.
+    /// ```
+    /// use fluent_components::TitleBar;
+    /// use gpui_kit::{App, Window};
+    ///
+    /// fn install(
+    ///     window: &mut Window,
+    ///     cx: &mut App,
+    ///     can_close: fn(&mut Window, &mut App) -> bool,
+    /// ) -> TitleBar {
+    ///     window.on_window_should_close(cx, can_close);
+    ///     TitleBar::new().on_close_window(move |_, window, cx| {
+    ///         if can_close(window, cx) {
+    ///             window.remove_window();
+    ///         }
+    ///     })
+    /// }
+    /// ```
     pub fn on_close_window(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,

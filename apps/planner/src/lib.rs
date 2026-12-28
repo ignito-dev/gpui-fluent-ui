@@ -72,13 +72,6 @@ pub fn run_with(application: Application, storage: Result<Option<Storage>, Stora
             if cfg!(debug_assertions) && std::env::var_os("PLANNER_GRID").is_some() {
                 gpui_fluent_ui::component::layout::show_grid_overlay(true, cx);
             }
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
-
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -100,7 +93,18 @@ pub fn run_with(application: Application, storage: Result<Option<Storage>, Stora
             let temporary = matches!(storage, Ok(None));
             let today = planner_core::today();
             let opening = gpui_fluent_ui::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| Planner::with_storage(storage, today, window, cx))
+                let view = cx.new(|cx| Planner::with_storage(storage, today, window, cx));
+                // On Linux the window drops before the app runs the store's
+                // quit hook. Keep the store alive for its final write.
+                let planner = view.clone();
+                cx.on_window_closed(move |cx, _| {
+                    let _keep_alive = &planner;
+                    if cx.windows().is_empty() {
+                        cx.quit();
+                    }
+                })
+                .detach();
+                view
             });
             cx.spawn(async move |_| {
                 if let Err(error) = opening.await {
