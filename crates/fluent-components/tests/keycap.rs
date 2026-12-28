@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{PaintedBox, SMALL_WINDOW, mount, on, painted_boxes};
+use common::{PaintedBox, SMALL_WINDOW, announced, mount, on, painted_boxes};
 use fluent_components::keycap::{self, part};
 use fluent_components::{Keycap, action_shortcut, shortcut_label};
 use fluent_theme::ActiveFluentTheme as _;
@@ -207,6 +207,35 @@ fn a_shortcut_is_a_label_whose_value_is_the_shortcut_in_words(cx: &mut TestAppCo
         assert_eq!(quiet.role(), None);
         assert_eq!(quiet.value(), None);
     });
+    let labels = announced(cx, window)
+        .into_iter()
+        .filter(|(_, aria)| aria["role"] == "Label")
+        .count();
+    assert_eq!(labels, 4, "no node for quiet or for any individual cap");
+}
+
+/// Even two copies of the same shortcut need separate nodes when a loop
+/// draws them under the fixture's column, which has no id.
+#[gpui_kit::test]
+fn shortcuts_made_in_a_loop_are_each_a_label(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        ["ctrl-s", "ctrl-p", "ctrl-s"]
+            .into_iter()
+            .map(|stroke| {
+                Keycap::new(keys(stroke))
+                    .with_os(OperatingSystem::Windows)
+                    .into_any_element()
+            })
+            .collect()
+    });
+    let nodes = announced(cx, window);
+    let mut labels: Vec<_> = nodes
+        .iter()
+        .filter(|(_, aria)| aria["role"] == "Label")
+        .map(|(_, aria)| aria["value"].as_str().expect("a shortcut"))
+        .collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["Ctrl+P", "Ctrl+S", "Ctrl+S"]);
 }
 
 /// With no platform chosen, the caps use the names of the platform the
@@ -246,9 +275,12 @@ fn an_actions_shortcut_is_found_from_the_keymap(cx: &mut TestAppContext) {
         ]);
     });
     let window = mount(cx, SMALL_WINDOW, |window: &mut Window, _| {
-        Keycap::for_action(&Save, None, window)
-            .map(|caps| caps.with_id("save").into_any_element())
-            .into_iter()
+        let save = Keycap::for_action(&Save, None, window)
+            .map(|caps| caps.with_id("save").into_any_element());
+        (0..2)
+            .filter_map(|_| Keycap::for_action(&CloseOthers, None, window))
+            .map(|caps| caps.into_any_element())
+            .chain(save)
             .collect()
     });
     // The keymap is read from the frame drawn last.
@@ -269,6 +301,11 @@ fn an_actions_shortcut_is_found_from_the_keymap(cx: &mut TestAppContext) {
         );
         assert_eq!(window.find("save").value(), Some("Ctrl+S"));
     });
+    let chords = announced(cx, window)
+        .into_iter()
+        .filter(|(_, aria)| aria["role"] == "Label" && aria["value"] == "Ctrl+K Ctrl+W")
+        .count();
+    assert_eq!(chords, 2);
 }
 
 #[test]

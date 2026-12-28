@@ -49,9 +49,8 @@ pub mod part {
 #[derive(IntoElement)]
 #[must_use]
 pub struct Keycap {
-    /// The id given with `with_id`, or else where the caps were made, as a
-    /// `Text` is identified: the label node needs an id.
-    id: ElementId,
+    id: Option<ElementId>,
+    call_site: &'static Location<'static>,
     keystrokes: Vec<Keystroke>,
     os: Option<OperatingSystem>,
     disabled: bool,
@@ -72,7 +71,8 @@ impl Keycap {
     #[track_caller]
     pub fn chord(keystrokes: impl IntoIterator<Item = Keystroke>) -> Self {
         Self {
-            id: ElementId::CodeLocation(*Location::caller()),
+            id: None,
+            call_site: Location::caller(),
             keystrokes: keystrokes.into_iter().collect(),
             os: None,
             disabled: false,
@@ -96,7 +96,7 @@ impl Keycap {
 
     /// Gives the shortcut an element id, under which its parts are observed.
     pub fn with_id(mut self, id: impl Into<ElementId>) -> Self {
-        self.id = id.into();
+        self.id = Some(id.into());
         self
     }
 
@@ -157,7 +157,7 @@ impl Styled for Keycap {
 }
 
 impl RenderOnce for Keycap {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let os = self.os.unwrap_or_else(|| cx.platform_info().os);
         let theme = cx.fluent();
         let colors = &theme.colors;
@@ -235,19 +235,26 @@ impl RenderOnce for Keycap {
                     .children(keys)
             });
 
-        div()
-            .id(self.id)
-            .test_support()
-            .when(!self.presentational, |this| {
-                this.role(Role::Label).aria_value(spoken)
-            })
+        let caps = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(chord_gap)
             .children(keystrokes)
             // Last, so the caller's styles win.
-            .refine_style(&self.style)
+            .refine_style(&self.style);
+        let build = |id: ElementId| {
+            caps.id(id)
+                .test_support()
+                .when(!self.presentational, |this| {
+                    this.role(Role::Label).aria_value(spoken)
+                })
+                .into_any_element()
+        };
+        match self.id {
+            Some(id) => build(id),
+            None => crate::places::at_call_site(window, self.call_site, "keycap", build),
+        }
     }
 }
 

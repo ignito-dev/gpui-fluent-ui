@@ -406,6 +406,11 @@ are not an identity: when a row without an id of its own leaves a list, the
 texts after it each take the place before, and a screen reader is told those
 nodes changed their words. Give the rows ids, or the texts.
 
+`Keycap` uses the same rule. Shortcuts made in a loop by `new`, `chord` or
+`for_action` get separate labels (`keycap#0`, `keycap#1` and so on), even
+when they show the same keys. With `with_id`, the label and its parts stay
+under the given id.
+
 What is not read, by rule 6: a text that names a control (every label this
 library draws in a button, a check box, a radio, a switch, a tab, an option, a
 menu item, a tree or list row, a tag, a breadcrumb item, a Nav row, a spinner,

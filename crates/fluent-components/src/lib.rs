@@ -80,6 +80,7 @@ pub mod layout;
 mod live_status;
 pub mod localization;
 mod paint;
+mod places;
 mod pointer;
 mod raster;
 pub mod root;

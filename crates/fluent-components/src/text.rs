@@ -1,10 +1,6 @@
 //! Text: a run of text set in a step of Fluent 2's type ramp.
 
-use std::{
-    cell::Cell,
-    panic::Location,
-    rc::{Rc, Weak},
-};
+use std::{cell::Cell, panic::Location};
 
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use fluent_tokens::TextStyleToken;
@@ -649,11 +645,11 @@ impl RenderOnce for Text {
                 .test_support()
                 .into_any_element(),
             (Some(id), None) => text.id(id).test_support().into_any_element(),
-            (None, Some((content, heading))) => CallSiteText {
-                call_site: self.call_site,
-                text: Some((text, content, heading)),
+            (None, Some((content, heading))) => {
+                crate::places::at_call_site(window, self.call_site, "text", |id| {
+                    announce(text.id(id), content, heading).into_any_element()
+                })
             }
-            .into_any_element(),
             (None, None) => text.into_any_element(),
         }
     }
@@ -828,118 +824,5 @@ impl Element for NamedContent {
     ) {
         let _scope = NamedContentScope::enter();
         self.0.paint(window, cx);
-    }
-}
-
-/// A text that was given no id, under the one it takes from where it was
-/// made.
-///
-/// GPUI knows a node by its element's id path, and two nodes with one path
-/// are a panic in a debug build and a node lost in a release build
-/// (`gpui-pre` 0.3.16 `src/window/a11y.rs:412-423`). Where `Text::new` was
-/// called is an id that needs nothing of the caller and is the same every
-/// frame, but one line makes many texts when it is in a loop. So the call
-/// site is only this element's id, and the text itself is a child with its
-/// place among the texts this call site has made under this parent in the
-/// frame being drawn: `text#0` for the only one, which is the usual case.
-struct CallSiteText {
-    call_site: &'static Location<'static>,
-    /// The text's box, its words and its heading level, until it is laid
-    /// out.
-    text: Option<(Div, SharedString, Option<usize>)>,
-}
-
-/// The places taken, in the frame being drawn, among the texts of one call
-/// site under one parent. Kept as that parent path's element state.
-///
-/// A place is held by the element that took it and is free again when that
-/// element is dropped, which GPUI does to every element of a frame when the
-/// frame is done. So each frame hands the places out again from 0 in the
-/// order the texts are laid out, and nothing counts on from one frame to
-/// the next.
-#[derive(Default)]
-struct Places(Vec<Weak<()>>);
-
-impl Places {
-    /// The first free place, and what holds it.
-    fn take(&mut self) -> (usize, Rc<()>) {
-        let hold = Rc::new(());
-        let taken = Rc::downgrade(&hold);
-        let place = match self.0.iter().position(|place| place.strong_count() == 0) {
-            Some(free) => {
-                self.0[free] = taken;
-                free
-            }
-            None => {
-                self.0.push(taken);
-                self.0.len() - 1
-            }
-        };
-        (place, hold)
-    }
-}
-
-impl Element for CallSiteText {
-    /// The text, and its hold on its place.
-    type RequestLayoutState = (AnyElement, Rc<()>);
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(ElementId::CodeLocation(*self.call_site))
-    }
-
-    fn source_location(&self) -> Option<&'static Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        let id = id.expect("an element with an id is laid out with its path");
-        let (place, hold) = window.with_element_state(id, |places: Option<Places>, _| {
-            let mut places = places.unwrap_or_default();
-            (places.take(), places)
-        });
-        let (text, content, heading) = self.text.take().expect("an element is laid out once");
-        let mut text = announce(
-            text.id(ElementId::NamedInteger(
-                SharedString::new_static("text"),
-                place as u64,
-            )),
-            content,
-            heading,
-        )
-        .into_any_element();
-        // The text's box is this element's: it adds none of its own.
-        (text.request_layout(window, cx), (text, hold))
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        (text, _): &mut Self::RequestLayoutState,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Self::PrepaintState {
-        text.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        (text, _): &mut Self::RequestLayoutState,
-        _: &mut Self::PrepaintState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        text.paint(window, cx);
     }
 }

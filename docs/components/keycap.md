@@ -108,6 +108,11 @@ macOS `Control+Option+Shift+Command+K`, the symbols spelled out.
 - `presentational(true)` leaves the caps out of the tree, for caps inside a
   control that already names its shortcut in its accessible description.
 
+Each shortcut gets its own label, even when a loop draws the same shortcut
+twice. Like `Text`, a `Keycap` without an id takes its place in layout order
+at the line that made it. If the shortcuts can change order, give each row
+an id or use `Keycap::with_id` so the label moves with its shortcut.
+
 ## Design decisions
 
 - **One cap a key, no `+` between them.** PowerToys and the Windows

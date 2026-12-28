@@ -21,6 +21,9 @@
   text `StatusItem`. Such an item had no name there.
 - On Windows, the headings of an `Accordion` and of the groups in a
   `CommandPalette` now have the right level. It was one too deep.
+- A screen reader now gets every `Keycap` made in a loop. With a screen reader
+  connected, a debug build could panic and a release build lost all but the
+  first shortcut from the accessibility tree.
 
 ## 0.3.4-alpha (2026-12-26)
 
