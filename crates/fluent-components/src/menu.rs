@@ -6249,7 +6249,17 @@ impl RenderOnce for Menu {
 
 impl RenderOnce for MenuList {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let id = self.id.take().unwrap_or_else(|| part::LIST.into());
+        match self.id.take() {
+            Some(id) => self.inline(id, window, cx),
+            None => crate::places::with_numbered_parent(window, part::LIST, |window| {
+                self.inline(part::LIST.into(), window, cx)
+            }),
+        }
+    }
+}
+
+impl MenuList {
+    fn inline(mut self, id: ElementId, window: &mut Window, cx: &mut App) -> AnyElement {
         let starting_path = self.starting_path();
         let state = window.use_keyed_state(id.clone(), cx, |window, cx| {
             let mut state = MenuState::new(true, window, cx);
@@ -6388,7 +6398,7 @@ impl RenderOnce for MenuList {
             .child(measure)
             .children(fallback_release_guard(window, cx))
             .refine_style(&style);
-        MenuSurfaceElement(element)
+        MenuSurfaceElement(element).into_any_element()
     }
 }
 

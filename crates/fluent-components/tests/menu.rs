@@ -4180,6 +4180,25 @@ fn the_pointer_takes_focus_in_a_list_in_place_and_opens_its_submenu(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn sibling_lists_without_ids_are_each_a_menu(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        (0..2)
+            .map(|_| {
+                MenuList::new()
+                    .accessibility_label("Edit")
+                    .entry(MenuItem::new("copy", "Copy"))
+                    .into_any_element()
+            })
+            .collect()
+    });
+    let menus = announced(cx, window)
+        .into_iter()
+        .filter(|(_, aria)| aria["role"] == "Menu" && aria["label"] == "Edit")
+        .count();
+    assert_eq!(menus, 2);
+}
+
+#[gpui_kit::test]
 fn a_list_in_place_is_a_menu_named_by_its_label(cx: &mut TestAppContext) {
     let (window, _) = mount_in_place(cx, checkable);
     on(cx, window, |window, _| {

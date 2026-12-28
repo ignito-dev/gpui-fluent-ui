@@ -581,13 +581,22 @@ impl From<ToastIntent> for StatusGlyph {
 
 impl RenderOnce for Toast {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // A toaster already gives every toast a container with its own id.
+        if self.dismiss_in_toaster.is_some() {
+            return self.surface(SURFACE.into(), window, cx);
+        }
+        if let Some(id) = self.id.as_ref().map(part::container) {
+            return self.surface(id, window, cx);
+        }
+        crate::places::with_numbered_parent(window, SURFACE, |window| {
+            self.surface(SURFACE.into(), window, cx)
+        })
+    }
+}
+
+impl Toast {
+    fn surface(self, id: ElementId, window: &mut Window, cx: &mut App) -> AnyElement {
         let in_toaster = self.dismiss_in_toaster.is_some();
-        // In a toaster the toast is inside its container, which carries its
-        // id; on its own it carries the id itself.
-        let id = match (&self.id, in_toaster) {
-            (Some(id), false) => part::container(id),
-            _ => ElementId::from(SURFACE),
-        };
         let announcement = crate::live_status::announcement(
             ElementId::from((id.clone(), ANNOUNCEMENT)),
             match self.politeness() {
@@ -853,6 +862,7 @@ impl RenderOnce for Toast {
             .child(announcement)
             .refine_style(&self.style)
             .test_support()
+            .into_any_element()
     }
 }
 

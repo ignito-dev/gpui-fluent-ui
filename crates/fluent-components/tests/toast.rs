@@ -559,6 +559,25 @@ fn a_toast_on_its_own_is_announced_as_it_is_asked_to_be(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn sibling_toasts_without_ids_each_have_a_group_and_an_announcement(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        (0..2)
+            .map(|_| Toast::new("Saved").into_any_element())
+            .collect()
+    });
+    let groups = announced(cx, window)
+        .into_iter()
+        .filter(|(_, aria)| aria["role"] == "Group" && aria["label"] == "Saved")
+        .count();
+    assert_eq!(groups, 2);
+    let found = announcements(cx, window);
+    assert_eq!(found.len(), 2);
+    for announcement in &found {
+        assert_announcement(announcement, "Status", "Saved");
+    }
+}
+
+#[gpui_kit::test]
 fn a_toast_on_its_own_is_a_group_with_its_title_and_body(cx: &mut TestAppContext) {
     let window = mount(cx, SMALL_WINDOW, |_, _| {
         vec![

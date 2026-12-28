@@ -31,6 +31,24 @@ pub(crate) fn at_call_site(
     .into_any_element()
 }
 
+/// Keep the public part id on the child and number its parent instead.
+/// Enter the same scope while building the child, since a menu or toast
+/// looks up its state before GPUI lays out its elements.
+pub(crate) fn with_numbered_parent(
+    window: &mut Window,
+    name: &'static str,
+    build: impl FnOnce(&mut Window) -> AnyElement,
+) -> AnyElement {
+    let (place, hold) = take_place(window, name.into());
+    let id = ElementId::from((name, place));
+    Scope {
+        child: window.with_id(id.clone(), build),
+        id,
+        _hold: hold,
+    }
+    .into_any_element()
+}
+
 fn take_place(window: &mut Window, key: ElementId) -> (usize, Rc<()>) {
     window.with_global_id(key, |id, window| {
         window.with_element_state(id, |places: Option<Places>, _| {

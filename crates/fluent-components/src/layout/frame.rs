@@ -219,7 +219,7 @@ impl RenderOnce for NavigationToggle {
             self.show_label
         };
         // The tooltip is the button's name: a glyph alone has none.
-        Tooltip::new("app-frame-navigation-toggle-tip", label)
+        let toggle = Tooltip::new("app-frame-navigation-toggle-tip", label)
             .with_relationship(TooltipRelationship::Label)
             .with_placement(SurfacePlacement::Below)
             .trigger(
@@ -228,7 +228,10 @@ impl RenderOnce for NavigationToggle {
                     .with_size(crate::size::resolve_control_size(self.size, cx))
                     .icon(IconName::Navigation)
                     .on_click(move |_, window, cx| show_navigation(!shown, window, cx)),
-            )
+            );
+        crate::places::with_numbered_parent(window, part::NAVIGATION_TOGGLE, |_| {
+            toggle.into_any_element()
+        })
     }
 }
 

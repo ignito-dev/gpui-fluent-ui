@@ -2006,6 +2006,20 @@ fn a_full_height_drawer_child_fills_the_padded_body(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui_kit::test]
+fn sibling_navigation_toggles_are_each_a_button(cx: &mut TestAppContext) {
+    let window = common::mount(cx, common::SMALL_WINDOW, |_, _| {
+        (0..2)
+            .map(|_| NavigationToggle::new().into_any_element())
+            .collect()
+    });
+    let buttons = common::announced(cx, window)
+        .into_iter()
+        .filter(|(_, aria)| aria["role"] == "Button" && aria["label"] == "Hide navigation")
+        .count();
+    assert_eq!(buttons, 2);
+}
+
 /// A framed window whose navigation folds below x-large, with the toggle
 /// in its bar.
 fn mount_folding(cx: &mut TestAppContext, viewport: Size<Pixels>) -> AnyWindowHandle {
