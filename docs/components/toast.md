@@ -77,7 +77,7 @@ On `Toast::new(title)`:
 | Dismiss text | `dismiss_text(impl Into<SharedString>)` | The link uses the [application translation](../localization.md) of "Dismiss" unless set. A toast about something that can be taken back says "Undo", with `on_dismiss` taking it back |
 | Dismiss disabled | `dismiss_disabled(bool)` | Shows the dismiss link without letting it be activated |
 | Dismiss name | `dismiss_label(impl Into<SharedString>)` | The link's name for assistive technology, where its text does not say enough: "Dismiss message". Its text unless set |
-| Id | `with_id(impl Into<ToastId>)` | What dismisses or updates the toast. A toaster ignores a toast dispatched with the id of one it is showing or holding. Without one, the toaster gives it one |
+| Id | `with_id(impl Into<ToastId>)` | What dismisses or updates the toast. A toaster ignores a toast dispatched with the id of one it is showing or holding. Without one, the toaster gives it one. Give a toast you draw yourself an id when others beside it can come or go, or a screen reader may hear it again |
 | Time | `timeout(Duration)`, `persistent()` | How long the toast stays once it has entered; the toaster's own unless set. `persistent()` keeps it until it is dismissed |
 | Placement | `with_placement(ToastPlacement)` | The toaster's own unless set |
 | Politeness | `with_politeness(ToastPoliteness)` | `Polite` or `Assertive`. Without one, an info toast or one with no intent is polite and the rest assertive |
