@@ -103,8 +103,13 @@ modal dialog takes the presses on the part of the bar it covers, though window
 buttons there can still be seen: lay it out `within` `TitleBar::content_bounds`
 to keep them working.
 
-Two things follow from how GPUI 0.3.0 draws:
+GPUI 0.3.0 has three limits to keep in mind.
 
+- Keep the bar within four nested `deferred` layers. Hiding a modal can
+  otherwise exceed GPUI's limit of ten rounds and panic. The bar uses up
+  to six rounds to keep its buttons above a modal. A scrim more than six
+  rounds deeper than the bar can take presses on the buttons. Count the
+  dialog's own deferred layer too.
 - GPUI paints deferred draws in priority order, but puts the hitboxes of nested
   deferred draws above those of everything deferred once, whatever the
   priorities

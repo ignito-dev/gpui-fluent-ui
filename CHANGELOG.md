@@ -2,6 +2,8 @@
 
 ## 0.3.6-alpha (unreleased)
 
+- Hiding a modal after its first frame no longer causes a panic when
+  `TitleBar` is nested up to four layers deep in GPUI `deferred` elements.
 - Wrap a full-window modal backdrop in `modal_backdrop` when using
   `gpui-base`'s `Dialog` to keep the window buttons, drag regions and
   resize edges usable.

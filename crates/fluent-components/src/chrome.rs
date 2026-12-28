@@ -93,9 +93,8 @@ pub(crate) fn lift(element: impl IntoElement, window: &Window, cx: &App) -> AnyE
     element.into_any_element()
 }
 
-/// Defers lifted chrome, within what clips it, and puts its hitboxes over
-/// those of every modal dialog's scrim, as the chrome itself is painted over
-/// them all.
+/// Defers lifted chrome within its clip so that its hitboxes follow the
+/// scrims of nested modal dialogs.
 ///
 /// GPUI's `deferred` leaves the clip behind: what is cut away of a bar would
 /// be drawn over the dialog, and a press there would move the window. Each
@@ -116,12 +115,14 @@ pub(crate) fn lift(element: impl IntoElement, window: &Window, cx: &App) -> AnyE
 mod after_scrims {
     use super::*;
 
-    /// How many rounds GPUI prepaints before it panics.
-    pub(super) const MOST_ROUNDS: usize = 10;
+    /// GPUI 0.3.0 allows ten rounds in all and hides the current depth.
+    /// If a scrim disappears before we learn its round, the bar uses all
+    /// six rounds here. That leaves room for four deferred ancestors.
+    /// A scrim more than six rounds deeper can take the bar's presses.
+    pub(super) const MOST_ROUNDS: usize = 6;
 
-    /// Defers its child out of `round`, 0 being the window's content, to the
-    /// round after it: always from the content, and later if a scrim is still
-    /// to be prepainted by then. It draws the child here if none is.
+    /// Round zero is where this piece of chrome starts. Defer it once for
+    /// paint order, then only while a scrim still needs to prepaint.
     pub(super) struct AfterScrims {
         /// Taken when it is deferred.
         child: Option<AnyElement>,

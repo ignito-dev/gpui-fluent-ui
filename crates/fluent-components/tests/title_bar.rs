@@ -2792,3 +2792,111 @@ fn click_over_app_backdrop(cx: &mut TestAppContext, host: DialogHost) {
         assert!(dialog.is_open());
     });
 }
+
+#[gpui_kit::test]
+fn a_deferred_bar_survives_a_hidden_fluent_modal(cx: &mut TestAppContext) {
+    hide_after_one_frame(cx, false, 1);
+}
+
+#[gpui_kit::test]
+fn a_deferred_bar_survives_a_hidden_app_modal(cx: &mut TestAppContext) {
+    hide_after_one_frame(cx, true, 1);
+}
+
+#[gpui_kit::test]
+fn a_bar_four_layers_deep_survives_a_hidden_modal(cx: &mut TestAppContext) {
+    hide_after_one_frame(cx, false, 4);
+}
+
+fn defer_by(element: impl gpui_kit::IntoElement, depth: usize) -> gpui_kit::AnyElement {
+    (0..depth).fold(element.into_any_element(), |child, _| {
+        gpui_kit::deferred(child).into_any_element()
+    })
+}
+
+fn hide_after_one_frame(cx: &mut TestAppContext, base: bool, bar_depth: usize) {
+    use fluent_components::{Dialog, DialogHandle, modal_backdrop};
+    use gpui_kit::{Context, IntoElement, Render, base};
+
+    struct Page {
+        handle: DialogHandle,
+        base: bool,
+        bar_depth: usize,
+        hidden: bool,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let modal = if self.base {
+                base::Dialog::new(cx)
+                    .handle(self.handle.clone())
+                    .backdrop(modal_backdrop(div().size_full().occlude()))
+                    .into_any_element()
+            } else {
+                Dialog::new("one-frame", &self.handle)
+                    .title("Review")
+                    .into_any_element()
+            };
+            let cover = if self.hidden { div().hidden() } else { div() };
+            div()
+                .size_full()
+                .child(defer_by(TitleBar::new(), self.bar_depth))
+                .child(cover.child(modal))
+        }
+    }
+
+    cx.update(fluent_components::init);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let handle = DialogHandle::new(false);
+    let page = cx.new(|_| Page {
+        handle: handle.clone(),
+        base,
+        bar_depth,
+        hidden: false,
+    });
+    let win = cx.open_window(VIEWPORT, |w, cx| base::Root::new(page.clone(), w, cx));
+    on(cx, win.into(), |w, cx| {
+        // Hide the scrim before the bar has learned which round it was in.
+        handle.open(w, cx);
+        w.draw(cx).clear(cx);
+        page.update(cx, |page, _| page.hidden = true);
+        w.draw(cx).clear(cx);
+    });
+}
+
+#[gpui_kit::test]
+fn the_bar_works_over_a_scrim_in_the_sixth_round(cx: &mut TestAppContext) {
+    use fluent_components::{Dialog, DialogHandle, dialog::part};
+
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let dialog = DialogHandle::new(true);
+    let closes = Rc::new(Cell::new(0));
+    let window = mount(cx, VIEWPORT, {
+        let dialog = dialog.clone();
+        let closes = closes.clone();
+        move |_, _| {
+            let closes = closes.clone();
+            vec![
+                TitleBar::new()
+                    .on_close_window(move |_, _, _| closes.set(closes.get() + 1))
+                    .into_any_element(),
+                // Dialog defers its own backdrop once more.
+                defer_by(Dialog::new("deep", &dialog).title("Review"), 5),
+            ]
+        }
+    });
+    draw_frames(cx, window, 4);
+    on(cx, window, |window, cx| {
+        let close = control_center(0);
+        assert!(bounds_of(window, part::BACKDROP).contains(&close));
+        if !cfg!(target_os = "macos") {
+            click_position(window, close, cx);
+            assert_eq!(closes.get(), usize::from(!cfg!(target_os = "windows")));
+        }
+        assert!(dialog.is_open());
+        let free = bar_bounds().center();
+        move_to(window, free, cx);
+        assert!(down_goes_on(window, free, cx));
+        assert!(dialog.is_open());
+    });
+}
