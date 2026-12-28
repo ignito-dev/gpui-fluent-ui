@@ -76,6 +76,10 @@ press and blocked behind a modal scrim. Each direct child must contain its
 controls within its own bounds: what a child draws outside them, other than a
 popup, is in the bar's free space, and a press there is the bar's.
 
+If you build your own modal with `base::Dialog`, wrap its full-window
+backdrop in [`modal_backdrop`](dialog.md#your-own-modal-backdrop) to keep
+the window controls usable. Fluent's `Dialog` already does this.
+
 A modal dialog's scrim covers the whole window. The bar draws its chrome
 over the scrim so the caption buttons stay undimmed. On the first frame of
 a page modal, chrome drawn before the bar knows about the scrim is still

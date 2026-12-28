@@ -1155,9 +1155,9 @@ pub(crate) fn is_popup_blocked_by_modal(id: &ElementId, window: &mut Window, cx:
 /// use fluent_components::modal_backdrop;
 /// use gpui_kit::{App, InteractiveElement as _, Styled as _, base, div};
 ///
-/// fn review(cx: &mut App) -> base::Dialog {
+/// fn review(cx: &mut App, handle: &base::DialogHandle) -> base::Dialog {
 ///     base::Dialog::new(cx)
-///         .open(true)
+///         .handle(handle.clone())
 ///         .backdrop(modal_backdrop(div().size_full().occlude()))
 /// }
 /// ```

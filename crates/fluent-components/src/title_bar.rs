@@ -117,6 +117,10 @@ type CloseHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 ///
 /// Open the window with [`TitleBar::window_options`] so the platform leaves the
 /// caption to the application.
+///
+/// Fluent modal dialogs keep the window controls usable. If you build a
+/// modal with `gpui_kit::base::Dialog`, wrap its full-window backdrop in
+/// `modal_backdrop` (the `dialog` feature) to get the same behaviour.
 #[derive(IntoElement)]
 #[must_use]
 pub struct TitleBar {
@@ -227,12 +231,15 @@ impl TitleBar {
     /// use fluent_components::TitleBar;
     /// use gpui_kit::{App, Window};
     ///
-    /// fn install(
-    ///     window: &mut Window,
-    ///     cx: &mut App,
-    ///     can_close: fn(&mut Window, &mut App) -> bool,
-    /// ) -> TitleBar {
+    /// type CanClose = fn(&mut Window, &mut App) -> bool;
+    ///
+    /// // Call once when the window opens.
+    /// fn setup(window: &mut Window, cx: &mut App, can_close: CanClose) {
     ///     window.on_window_should_close(cx, can_close);
+    /// }
+    ///
+    /// // Call from render with the same check.
+    /// fn bar(can_close: CanClose) -> TitleBar {
     ///     TitleBar::new().on_close_window(move |_, window, cx| {
     ///         if can_close(window, cx) {
     ///             window.remove_window();
@@ -1291,6 +1298,129 @@ mod tests {
                 })
                 .unwrap();
             }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn an_app_backdrop_refreshes_the_bar_on_mount_and_release(cx: &mut TestAppContext) {
+        use gpui_kit::{AnyWindowHandle, Entity, MouseMoveEvent, base, deferred};
+
+        struct Bar(Rc<Cell<usize>>);
+        impl Render for Bar {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let closes = self.0.clone();
+                TitleBar::new().w_full().on_close_window(move |_, _, _| {
+                    closes.set(closes.get() + 1);
+                })
+            }
+        }
+
+        struct Page {
+            bar: Entity<Bar>,
+            cached: bool,
+            dialog: base::DialogHandle,
+        }
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let bar = if self.cached {
+                    self.bar
+                        .clone()
+                        .cached(StyleRefinement::default().w_full().h(TITLE_BAR_HEIGHT))
+                        .into_any_element()
+                } else {
+                    self.bar.clone().into_any_element()
+                };
+                // A lower overlay owns the caption again as soon as the
+                // modal goes away. A stale lift would leave it clickable.
+                div()
+                    .size_full()
+                    .child(bar)
+                    .child(deferred(div().absolute().inset_0().occlude()))
+                    .child(deferred(
+                        base::Dialog::new(cx)
+                            .handle(self.dialog.clone())
+                            .backdrop(crate::modal_backdrop(div().size_full().occlude())),
+                    ))
+            }
+        }
+
+        cx.update(crate::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let viewport = size(px(640.), px(480.));
+        let position = point(viewport.width - CONTROL_WIDTH / 2., TITLE_BAR_HEIGHT / 2.);
+        for (rooted, cached) in [(true, false), (true, true), (false, true)] {
+            let dialog = base::DialogHandle::new(false);
+            let closes = Rc::new(Cell::new(0));
+            let page = Page {
+                bar: cx.new(|_| Bar(closes.clone())),
+                cached,
+                dialog: dialog.clone(),
+            };
+            let win: AnyWindowHandle = if rooted {
+                cx.open_window(viewport, |w, cx| base::Root::new(cx.new(|_| page), w, cx))
+                    .into()
+            } else {
+                cx.open_window(viewport, |_, _| page).into()
+            };
+            cx.run_until_parked();
+            cx.update_window(win, |_, w, cx| {
+                assert_eq!(crate::menu::has_fluent_root(w, cx), rooted);
+                assert!(!crate::chrome::is_window_chrome(position, w));
+                dialog.open(w, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(win, |_, w, cx| {
+                assert!(crate::chrome::is_window_chrome(position, w), "on mount");
+                // The nested backdrop was in round two. A cached replay
+                // needs that round, with no prepaint mark from the last frame.
+                assert!(crate::dialog::scrims_come_after(1, w, cx));
+                assert!(!crate::dialog::scrims_come_after(2, w, cx));
+
+                // The pointer helpers draw first, hiding a missing refresh.
+                if cfg!(target_os = "linux") {
+                    w.dispatch_event(
+                        MouseMoveEvent {
+                            position,
+                            pressed_button: None,
+                            modifiers: Modifiers::default(),
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                    w.dispatch_event(
+                        MouseDownEvent {
+                            position,
+                            button: MouseButton::Left,
+                            click_count: 1,
+                            first_mouse: false,
+                            modifiers: Modifiers::default(),
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                    w.dispatch_event(
+                        MouseUpEvent {
+                            position,
+                            button: MouseButton::Left,
+                            click_count: 1,
+                            modifiers: Modifiers::default(),
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                    assert_eq!(closes.get(), 1);
+                    assert!(dialog.is_open());
+                }
+                dialog.close(w, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(win, |_, w, _| {
+                assert!(!crate::chrome::is_window_chrome(position, w), "on release");
+                w.remove_window();
+            })
+            .unwrap();
         }
     }
 
