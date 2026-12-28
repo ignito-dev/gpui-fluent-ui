@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.5-alpha (unreleased)
+## 0.3.5-alpha (2026-12-28)
 
 - On Linux, the edges that resize a window with its own frame now reach only 4px
   into it. They covered most of the window buttons and the outer part of a
