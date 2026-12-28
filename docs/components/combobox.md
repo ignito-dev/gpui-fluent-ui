@@ -164,8 +164,9 @@ The list is a `Role::ListBox` of `Role::ListBoxOption`s that say whether
 they are chosen. While the list is open and navigated by keyboard or committed
 filtering, a polite `Role::Status` live region announces the active option's
 label, state and position in the filtered list, excluding group headings.
-In a multiselect list, Enter clears the filter and announces the option in
-the full list. Adding Tuesday says "Tuesday, selected, 2 of 5" and removing
+In a multiselect list, Enter clears the filter. When the application supplies
+the new selection, the combobox announces the option in the full list.
+Adding Tuesday says "Tuesday, selected, 2 of 5" and removing
 it says "Tuesday, 2 of 5". A single choice updates the field and closes the
 list without a second announcement. The live region stays silent for pointer
 actions and during IME composition.

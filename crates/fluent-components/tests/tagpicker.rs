@@ -1472,6 +1472,20 @@ fn opening_and_closing_under_a11y_claims_focus_once(cx: &mut TestAppContext) {
 // -- Live-region popup announcements ----------------------------------------------
 
 #[gpui_kit::test]
+fn live_status_waits_for_the_owner_to_apply_a_toggle(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, &[], |p| p.on_change(|_, _, _| {}));
+    common::check_controlled_toggle(
+        cx,
+        mounted.window,
+        &mounted.selected,
+        "alex",
+        "Alex Morgan, 1 of 4",
+        "Alex Morgan, selected, 1 of 4",
+        "enter",
+    );
+}
+
+#[gpui_kit::test]
 fn live_status_announces_navigation_secondary_text_filtering_and_toggles(cx: &mut TestAppContext) {
     use common::{announced_statuses, assert_single_status};
     use gpui_kit::ElementInputHandler;
@@ -1682,6 +1696,94 @@ fn live_status_announces_toggling_a_filtered_tag_in_the_restored_list(cx: &mut T
         });
         assert_single_status(&announced_statuses(cx, window), Some(expected));
     }
+}
+
+#[gpui_kit::test]
+fn live_status_announces_a_chosen_tag_left_out_of_the_list(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    let chosen = Rc::new(RefCell::new(Vec::<SharedString>::new()));
+    let window = mount(cx, SMALL_WINDOW, {
+        let chosen = chosen.clone();
+        move |window, cx| {
+            let state = window.use_keyed_state(ID, cx, TagPickerState::new);
+            let options = [
+                TagPickerOption::new("alex", "Alex Morgan").secondary_text("Full time"),
+                TagPickerOption::new("sam", "Sam Patel"),
+            ];
+            let write = chosen.clone();
+            vec![
+                TagPicker::new(ID, &state)
+                    .options(
+                        options
+                            .into_iter()
+                            .filter(|option| !chosen.borrow().contains(option.value())),
+                    )
+                    .selected_values(chosen.borrow().clone())
+                    .on_change(move |values, _, _| *write.borrow_mut() = values.to_vec())
+                    .into_any_element(),
+            ]
+        }
+    });
+    common::activate(cx, window);
+    let id = assert_single_status(&announced_statuses(cx, window), None);
+    on(cx, window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        press(window, "enter", cx);
+        assert_eq!(shown_options(window), ["Sam Patel"]);
+    });
+    // Keep the same node and text through redraws. The old position is gone.
+    for _ in 0..2 {
+        assert_eq!(
+            assert_single_status(
+                &announced_statuses(cx, window),
+                Some("Alex Morgan, Full time, selected")
+            ),
+            id
+        );
+    }
+    on(cx, window, |window, cx| press(window, "down", cx));
+    assert_single_status(&announced_statuses(cx, window), Some("Sam Patel, 1 of 1"));
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    assert_single_status(&announced_statuses(cx, window), Some("Sam Patel, selected"));
+    on(cx, window, |window, cx| press(window, "escape", cx));
+    assert_single_status(&announced_statuses(cx, window), None);
+
+    // A click that removes an option from the list must stay silent too.
+    chosen.borrow_mut().clear();
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        press(window, "down", cx);
+        window.click("sam", cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(*chosen.borrow(), [SharedString::from("sam")]);
+    assert_single_status(&announced_statuses(cx, window), None);
+}
+
+#[gpui_kit::test]
+fn live_status_read_only_field_still_announces_enter_after_a_late_change(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    let mounted = mount_picker(cx, &[], |p| p.read_only(true).on_change(|_, _, _| {}));
+    let window = mounted.window;
+    common::activate(cx, window);
+    on(cx, window, |window, cx| {
+        focus_field(&mounted, window, cx);
+        press(window, "down", cx);
+    });
+    // The screen reader starts after Enter but before the owner responds.
+    on(cx, window, |window, cx| {
+        press(window, "enter", cx);
+        assert!(!window.is_a11y_active());
+    });
+    assert_single_status(&announced_statuses(cx, window), None);
+    mounted.selected.borrow_mut().push("alex".into());
+    assert_single_status(
+        &announced_statuses(cx, window),
+        Some("Alex Morgan, selected, 1 of 4"),
+    );
 }
 
 #[gpui_kit::test]

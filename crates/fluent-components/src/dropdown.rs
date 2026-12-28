@@ -219,22 +219,35 @@ pub(crate) fn filtered(items: &[Item], keep: impl Fn(&ListboxOption) -> bool) ->
         .collect()
 }
 
-/// The selection after `value` is chosen: it replaces a single selection,
-/// and toggles in a multiple one.
-pub(crate) fn next_selection(
-    selected: &[SharedString],
-    value: &SharedString,
-    multiselect: bool,
-) -> Vec<SharedString> {
-    if !multiselect {
-        return vec![value.clone()];
+/// Decide the requested change once, for the owner and the announcement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelectionChange {
+    Replace,
+    Add,
+    Remove,
+}
+
+impl SelectionChange {
+    pub fn new(selected: &[SharedString], value: &SharedString, multiselect: bool) -> Self {
+        if !multiselect {
+            Self::Replace
+        } else if selected.contains(value) {
+            Self::Remove
+        } else {
+            Self::Add
+        }
     }
-    if selected.contains(value) {
-        selected.iter().filter(|v| *v != value).cloned().collect()
-    } else {
-        let mut next = selected.to_vec();
-        next.push(value.clone());
-        next
+
+    pub fn apply(self, selected: &[SharedString], value: &SharedString) -> Vec<SharedString> {
+        match self {
+            Self::Replace => vec![value.clone()],
+            Self::Remove => selected.iter().filter(|v| *v != value).cloned().collect(),
+            Self::Add => {
+                let mut next = selected.to_vec();
+                next.push(value.clone());
+                next
+            }
+        }
     }
 }
 
@@ -320,6 +333,18 @@ pub(crate) fn picker_status<T: Focusable + 'static>(
     ))
 }
 
+/// The English name and state, also used when a chosen tag has no position.
+fn option_name_and_state(name: &str, selected: bool, disabled: bool) -> String {
+    let mut text = String::from(name);
+    if selected {
+        text.push_str(", selected");
+    }
+    if disabled {
+        text.push_str(", disabled");
+    }
+    text
+}
+
 /// Formats one highlighted option for a polite live region:
 /// `"{name}[, selected][, disabled], {position} of {count}"`.
 pub(crate) fn format_option_announcement(
@@ -341,13 +366,7 @@ pub(crate) fn format_option_announcement(
             disabled,
         },
         || {
-            let mut text = String::from(name);
-            if selected {
-                text.push_str(", selected");
-            }
-            if disabled {
-                text.push_str(", disabled");
-            }
+            let mut text = option_name_and_state(name, selected, disabled);
             let _ = write!(text, ", {position} of {count}");
             text.into()
         },
@@ -373,6 +392,17 @@ struct AnnouncementCache {
     count: usize,
     disabled: bool,
     message: SharedString,
+}
+
+/// A keyboard request belongs to the active option until the next navigation,
+/// click or close. The owner may supply the new selection several frames later.
+enum ToggleAnnouncement {
+    Pending {
+        selected: bool,
+        tag_name: Option<SharedString>,
+    },
+    /// Keep the confirmed message stable across redraws, just like a listed option.
+    UnlistedTag(SharedString),
 }
 
 /// Which option the keyboard is on, and whether the list is open: the state
@@ -404,6 +434,7 @@ pub(crate) struct Navigation {
     /// option; disarmed on pointer opening or selection, IME
     /// composition, and closing.
     announcement_armed: bool,
+    toggle: Option<ToggleAnnouncement>,
     /// Last formatted announcement, reused while generation and active option
     /// identity/position/count are unchanged so external selection updates or
     /// repaints do not echo.
@@ -422,6 +453,7 @@ impl Navigation {
 
     /// Arms and advances the active-option polite status announcement.
     pub fn bump_announcement(&mut self) {
+        self.toggle = None;
         self.announcement_armed = true;
         self.announcement_generation = self.announcement_generation.wrapping_add(1);
     }
@@ -429,18 +461,49 @@ impl Navigation {
     /// Suppresses active-option polite status output until the next keyboard
     /// navigation or committed filter edit.
     pub fn mute_announcement(&mut self) {
+        self.toggle = None;
         self.announcement_armed = false;
         self.last_announcement = None;
     }
 
     /// Announce a keyboard toggle even when the active option did not move.
     /// A click can follow keyboard navigation, so use the source of this pick.
-    pub fn announce_toggle(&mut self, by_keyboard: bool) {
-        if by_keyboard {
-            self.keyboard = true;
-            self.bump_announcement();
-        } else {
+    pub fn announce_toggle(
+        &mut self,
+        by_keyboard: bool,
+        change: SelectionChange,
+        tag_name: Option<SharedString>,
+    ) {
+        if !by_keyboard {
             self.mute_announcement();
+            return;
+        }
+        self.keyboard = true;
+        self.bump_announcement();
+        self.toggle = Some(ToggleAnnouncement::Pending {
+            selected: change == SelectionChange::Add,
+            tag_name,
+        });
+    }
+
+    /// The owner can omit a chosen tag from the options in the very frame
+    /// that confirms it. Never invent a position or reuse its former one.
+    pub fn confirm_unlisted_tag(&mut self, selected: &[SharedString]) {
+        let Some(toggle) = &self.toggle else {
+            return;
+        };
+        let chosen = self.active.as_ref().is_some_and(|key| selected.contains(key));
+        match toggle {
+            ToggleAnnouncement::Pending {
+                selected: true,
+                tag_name: Some(name),
+            } if chosen => {
+                self.toggle = Some(ToggleAnnouncement::UnlistedTag(
+                    option_name_and_state(name, true, false).into(),
+                ));
+            }
+            ToggleAnnouncement::UnlistedTag(_) if !chosen => self.toggle = None,
+            _ => {}
         }
     }
 
@@ -471,7 +534,7 @@ impl Navigation {
 
     /// Resolves the polite status text for this frame from the live filtered
     /// model, returning `None` when closed, muted, unfocused, disabled,
-    /// backgrounded, composing, or with no active option.
+    /// backgrounded or composing. A confirmed tag can outlive its option.
     pub fn resolve_announcement(
         &mut self,
         catalogue: TextOverrides,
@@ -479,13 +542,25 @@ impl Navigation {
         option: Option<OptionDescriptor<'_>>,
     ) -> Option<SharedString> {
         if !eligible || !self.open || !self.keyboard || !self.announcement_armed {
+            self.toggle = None;
             self.last_announcement = None;
             return None;
         }
         let Some(option) = option else {
             self.last_announcement = None;
-            return None;
+            return match &self.toggle {
+                Some(ToggleAnnouncement::UnlistedTag(message)) => Some(message.clone()),
+                _ => None,
+            };
         };
+        // Do not cache the previous selection under the new generation.
+        // Once confirmed, unrelated selection changes stay silent as before.
+        if let Some(ToggleAnnouncement::Pending { selected, .. }) = self.toggle
+            && option.selected != selected
+        {
+            return None;
+        }
+        self.toggle = None;
         if let Some(cached) = self.last_announcement.as_ref()
             && self.catalogue.same_catalogue(&catalogue)
             && cached.generation == self.announcement_generation
@@ -1887,19 +1962,20 @@ impl RenderOnce for Dropdown {
                     if option.disabled {
                         return;
                     }
+                    let change = SelectionChange::new(&selected, value, multiselect);
                     let Ok(()) = state.update(cx, |state, cx| {
                         state.navigation.active = Some(value.clone());
                         if !multiselect {
                             state.navigation.close();
                         } else {
-                            state.navigation.announce_toggle(by_keyboard);
+                            state.navigation.announce_toggle(by_keyboard, change, None);
                         }
                         cx.notify();
                     }) else {
                         return;
                     };
                     if let Some(on_change) = on_change.as_ref() {
-                        on_change(&next_selection(&selected, value, multiselect), window, cx);
+                        on_change(&change.apply(&selected, value), window, cx);
                     }
                     if !multiselect {
                         if let Some(on_select) = on_select.as_ref() {

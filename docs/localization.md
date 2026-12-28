@@ -44,7 +44,11 @@ selection, translation and plural rules to the application.
 | DocumentTabs | Tab list, scrolling, creation, closing, overflow and pinned or modified states |
 
 For `OptionAnnouncement`, include the option name, position, count and any
-selected or disabled state. For `CalendarGrid`, preserve the caller's label
+selected or disabled state. If the application omits a newly chosen tag
+from the list, it has no position. The picker uses the tag's spoken name
+with the English suffix ", selected" for that announcement.
+
+For `CalendarGrid`, preserve the caller's label
 and include the displayed month, selection if present and today's date.
 Provide compact names for the fixed-width calendar cells. The
 [Japanese Calendar example](../apps/gallery/src/examples/calendar.rs)

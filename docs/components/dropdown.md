@@ -122,7 +122,8 @@ active-descendant claim of a list drawn in the popup layer, a shared polite
 `Role::Status` live region hosted by Fluent's `Root` announces the
 highlighted option (its name, selected and disabled states, and place in the
 list) when opened or moved with the keyboard, and when a multiselect option is
-toggled with Space or Enter. Pointer-only opening and hovering stay silent.
+toggled with Space or Enter. The announcement waits for the application
+to supply the new selection. Pointer-only opening and hovering stay silent.
 
 Under `LayoutDirection::Rtl`, the trigger places its label on the right with
 the chevron or clear button on the left, start and end paddings swap, the

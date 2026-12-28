@@ -795,6 +795,20 @@ fn every_press_on_the_focused_field_darkens_its_underline(cx: &mut TestAppContex
 // -- Live-region popup announcements ----------------------------------------------
 
 #[gpui_kit::test]
+fn live_status_waits_for_the_owner_to_apply_a_toggle(cx: &mut TestAppContext) {
+    let mounted = mount_combobox(cx, &[], |c| c.multiselect(true).on_change(|_, _, _| {}));
+    common::check_controlled_toggle(
+        cx,
+        mounted.window,
+        &mounted.selected,
+        "apple",
+        "Apple, 1 of 4",
+        "Apple, selected, 1 of 4",
+        "enter",
+    );
+}
+
+#[gpui_kit::test]
 fn live_status_announces_keyboard_navigation_filtering_and_states(cx: &mut TestAppContext) {
     use common::{announced_statuses, assert_single_status};
     use gpui_kit::test::TestEventExt as _;

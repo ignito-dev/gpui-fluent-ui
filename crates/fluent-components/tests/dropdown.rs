@@ -1399,6 +1399,20 @@ fn a_dropdown_with_min_width_shrinks_with_long_label_in_a_narrow_row(cx: &mut Te
 // -- Live-region popup announcements ------------------------------------------
 
 #[gpui_kit::test]
+fn live_status_waits_for_the_owner_to_apply_a_toggle(cx: &mut TestAppContext) {
+    let mounted = mount_dropdown(cx, &[], |c| c.multiselect(true).on_change(|_, _, _| {}));
+    common::check_controlled_toggle(
+        cx,
+        mounted.window,
+        &mounted.selected,
+        "apple",
+        "Apple, 1 of 6",
+        "Apple, selected, 1 of 6",
+        "space",
+    );
+}
+
+#[gpui_kit::test]
 fn live_status_announces_keyboard_navigation_typeahead_and_states(cx: &mut TestAppContext) {
     use common::{announced_statuses, assert_single_status};
 

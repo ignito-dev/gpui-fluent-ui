@@ -42,7 +42,7 @@ use gpui_kit::{
 use crate::dropdown::{
     ChangeHandler, DismissHandler, FIELD_MIN_WIDTH, FieldLook, FirstOption, LIST_CONTEXT,
     LastOption, ListScroll, ListboxOption, Navigation, OptionDescriptor, OptionMetrics,
-    PickHandler, ToggleHandler, measure, picker_status, typed_text,
+    PickHandler, SelectionChange, ToggleHandler, measure, picker_status, typed_text,
 };
 use crate::input::InputAppearance;
 use crate::menu::HitboxSlot;
@@ -932,18 +932,6 @@ fn tag_appearance(appearance: InputAppearance) -> TagAppearance {
     }
 }
 
-/// The selection after `value` is chosen from the list: added at the end, or
-/// taken out if it was there.
-fn toggled(selected: &[SharedString], value: &SharedString) -> Vec<SharedString> {
-    if selected.contains(value) {
-        selected.iter().filter(|v| *v != value).cloned().collect()
-    } else {
-        let mut next = selected.to_vec();
-        next.push(value.clone());
-        next
-    }
-}
-
 impl RenderOnce for TagPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.fluent();
@@ -994,7 +982,7 @@ impl RenderOnce for TagPicker {
         // every tag, and a field emptied if the query has ended.
         let state = self.state.clone();
         let (input, querying, clear, tag_focus, button_focus) = state.update(cx, |state, cx| {
-            state.options = walked.clone();
+            state.options = walked;
             state.select_only = select_only;
             while state.tags.len() < chosen.len() {
                 state.tags.push(cx.focus_handle());
@@ -1055,21 +1043,26 @@ impl RenderOnce for TagPicker {
         let pick: ToggleHandler = Rc::new({
             let state = weak_state.clone();
             let selected = selected.clone();
-            let walked = walked.clone();
             let on_change = on_change.clone();
             let focus = focus.clone();
             move |value, by_keyboard, window, cx| {
-                let Some(option) = walked.iter().find(|option| option.value() == value) else {
+                let Some(option) = options.iter().find(|option| option.value() == value) else {
                     return;
                 };
                 if option.is_disabled() {
                     return;
                 }
+                let change = SelectionChange::new(&selected, value, true);
                 if state
                     .update(cx, |state, cx| {
                         state.navigation.active = Some(value.clone());
                         // The select-only button already reports its changed value.
-                        state.navigation.announce_toggle(by_keyboard && !select_only);
+                        let announce = by_keyboard && !select_only;
+                        let name = (announce
+                            && change == SelectionChange::Add
+                            && window.is_a11y_active())
+                        .then(|| option.spoken_name());
+                        state.navigation.announce_toggle(announce, change, name);
                         state.end_query();
                         cx.notify();
                     })
@@ -1078,7 +1071,7 @@ impl RenderOnce for TagPicker {
                     return;
                 }
                 if let Some(on_change) = on_change.as_ref() {
-                    on_change(&toggled(&selected, value), window, cx);
+                    on_change(&change.apply(&selected, value), window, cx);
                 }
                 focus.focus(window, cx);
             }
@@ -1520,6 +1513,9 @@ impl RenderOnce for TagPicker {
                     selected: self.selected.contains(option.value()),
                     disabled: option.is_disabled(),
                 });
+                if descriptor.is_none() && !select_only {
+                    state.navigation.confirm_unlisted_tag(&self.selected);
+                }
                 state.navigation.resolve_announcement(
                     TextOverrides::current(cx),
                     eligible,

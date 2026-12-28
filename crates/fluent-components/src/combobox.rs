@@ -29,8 +29,8 @@ use gpui_kit::{
 
 use crate::dropdown::{
     ChangeHandler, FIELD_MIN_WIDTH, FieldLook, FieldMetrics, Item, LIST_CONTEXT, List,
-    ListboxGroup, ListboxOption, Navigation, PickHandler, ToggleHandler, filtered, flat, measure,
-    next_selection, picker_status,
+    ListboxGroup, ListboxOption, Navigation, PickHandler, SelectionChange, ToggleHandler, filtered,
+    flat, measure, picker_status,
 };
 use crate::icon::{IconSlot, dismiss_icon};
 use crate::input::InputAppearance;
@@ -502,12 +502,13 @@ impl RenderOnce for Combobox {
                 if option.is_disabled() {
                     return;
                 }
+                let change = SelectionChange::new(&selected, value, multiselect);
                 if state
                     .update(cx, |state, cx| {
                         state.navigation.active = Some(value.clone());
                         state.end_query();
                         if multiselect {
-                            state.navigation.announce_toggle(by_keyboard);
+                            state.navigation.announce_toggle(by_keyboard, change, None);
                         } else {
                             state.navigation.close();
                         }
@@ -518,7 +519,7 @@ impl RenderOnce for Combobox {
                     return;
                 }
                 if let Some(on_change) = on_change.as_ref() {
-                    on_change(&next_selection(&selected, value, multiselect), window, cx);
+                    on_change(&change.apply(&selected, value), window, cx);
                 }
                 if !multiselect && let Some(on_select) = on_select.as_ref() {
                     on_select(value, window, cx);

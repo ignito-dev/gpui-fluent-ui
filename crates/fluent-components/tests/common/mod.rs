@@ -730,6 +730,54 @@ pub fn assert_single_status(
     id.clone()
 }
 
+/// The owner of this multiselect applies two requests late and refuses a third.
+/// Open first so the accessibility client joins an existing keyboard session.
+pub fn check_controlled_toggle(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    selected: &std::cell::RefCell<Vec<gpui_kit::SharedString>>,
+    key: &'static str,
+    unselected: &str,
+    chosen: &str,
+    confirm: &str,
+) {
+    activate(cx, handle);
+    let press = |cx: &mut TestAppContext, stroke: &str| {
+        on(cx, handle, |window, cx| {
+            window.press(stroke, cx);
+            window.render_frame(cx);
+        });
+    };
+    press(cx, "tab");
+    press(cx, "down");
+    on(cx, handle, |window, _| assert!(!window.is_a11y_active()));
+    let id = assert_single_status(&announced_statuses(cx, handle), Some(unselected));
+
+    // The first redraw still has the old selection. Only the owner can confirm it.
+    press(cx, confirm);
+    selected.borrow_mut().push(key.into());
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, handle), Some(chosen)),
+        id
+    );
+    press(cx, confirm);
+    selected.borrow_mut().clear();
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, handle), Some(unselected)),
+        id
+    );
+
+    // Decline the next request, then change the selection after a pointer pick.
+    press(cx, confirm);
+    assert_single_status(&announced_statuses(cx, handle), None);
+    on(cx, handle, |window, cx| {
+        window.click(key, cx);
+        window.render_frame(cx);
+    });
+    selected.borrow_mut().push(key.into());
+    assert_single_status(&announced_statuses(cx, handle), None);
+}
+
 /// Checks that the option `value` of the open list `listbox` has its keyboard
 /// ring, and that the list, which clips what it scrolls, cuts none of it.
 #[track_caller]

@@ -366,8 +366,11 @@ this. `Dropdown`, `Select`, `Combobox`, `TagPicker`, `FontPicker` and
 `CommandPalette` use it to announce highlighted options on keyboard open,
 navigation, type-ahead or committed filtering. In a multiselect `Dropdown`
 or `Combobox`, or a `TagPicker` with a text field, a keyboard toggle also
-announces the option's new state. For example, adding Tuesday says
-"Tuesday, selected, 2 of 5" and removing it says "Tuesday, 2 of 5".
+announces the option's new state once the application supplies it, even on
+a later frame. Adding Tuesday says "Tuesday, selected, 2 of 5" and removing
+it says "Tuesday, 2 of 5". If a chosen tag leaves the list, the picker
+omits the position. Moving to another option or closing the list ends the
+wait for a change.
 To add similar announcements to a custom control, use
 [`PoliteStatus`](components/politestatus.md).
 
