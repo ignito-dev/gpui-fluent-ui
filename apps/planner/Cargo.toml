@@ -49,3 +49,8 @@ tempfile = "3.27.0"
 name = "pictures"
 path = "tests/pictures.rs"
 harness = false
+
+# The native event loop has to start on the main thread on macOS.
+[[test]]
+name = "quit"
+harness = false

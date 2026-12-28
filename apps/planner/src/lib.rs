@@ -94,7 +94,7 @@ pub fn run_with(application: Application, storage: Result<Option<Storage>, Stora
             let today = planner_core::today();
             let opening = gpui_fluent_ui::open_window(options, cx, move |window, cx| {
                 let view = cx.new(|cx| Planner::with_storage(storage, today, window, cx));
-                // On Linux the window drops before the app runs the store's
+                // The window can drop before the app runs the store's
                 // quit hook. Keep the store alive for its final write.
                 let planner = view.clone();
                 cx.on_window_closed(move |cx, _| {

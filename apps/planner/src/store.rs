@@ -7,13 +7,17 @@
 //! coalesced into the next snapshot. Show [`Store::save_error`] until
 //! [`Store::retry_save`] or a subsequent edit saves successfully.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 use gpui_fluent_ui::{
     AppContext as _, Context, EventEmitter, Image, SharedString, Subscription, Task,
 };
 use planner_core::{
-    Date, Document, ModelError, Settings, Status, Storage, TaskId, Workspace, WorkspaceMode,
+    Date, Document, ModelError, Settings, Status, Storage, StorageError, TaskId, Workspace,
+    WorkspaceMode,
 };
 
 use crate::{photo, theme};
@@ -33,10 +37,28 @@ pub enum StoreEvent {
     SaveFailed,
 }
 
+struct WorkspaceFile {
+    storage: Storage,
+    written: Mutex<u64>,
+}
+
+impl WorkspaceFile {
+    fn save(&self, revision: u64, workspace: &Workspace) -> Result<(), StorageError> {
+        // The quit write can start before an older queued save. Hold the
+        // lock through the file replacement so the newest revision wins.
+        let mut written = self.written.lock().unwrap();
+        if revision > *written {
+            self.storage.save(workspace)?;
+            *written = revision;
+        }
+        Ok(())
+    }
+}
+
 pub struct Store {
     workspace: Workspace,
     profile_image: Option<Arc<Image>>,
-    storage: Option<Storage>,
+    file: Option<Arc<WorkspaceFile>>,
     today: Date,
     /// Counts changes. A write records the count it wrote, so the store
     /// knows whether the file is behind.
@@ -64,26 +86,17 @@ impl Store {
         cx: &mut Context<Self>,
     ) -> Self {
         theme::apply(workspace.settings(), cx);
-        // A change made in the moment before the window closes is still
-        // written: wait for any in-flight background write first so an older
-        // snapshot cannot overwrite the final quit flush.
+        // GPUI blocks the main thread during shutdown. The final write
+        // must finish without a foreground task or another store update.
         let quit = cx.on_app_quit(|store, cx| {
             store.quitting = true;
-            let in_flight = store.saving.take();
-            let snapshot = store
-                .storage
-                .as_ref()
-                .filter(|_| store.has_unsaved_changes())
-                .map(|storage| (storage.clone(), store.workspace.clone()));
-            cx.spawn(async move |store, cx| {
-                if let Some(task) = in_flight {
-                    task.await;
-                }
-                let flushed = store.update(cx, |store, cx| store.flush(cx));
-                if flushed.is_err()
-                    && let Some((storage, workspace)) = snapshot
-                    && let Err(error) = storage.save(&workspace)
-                {
+            let Some(file) = store.file.clone().filter(|_| store.has_unsaved_changes()) else {
+                return Task::ready(());
+            };
+            let revision = store.revision;
+            let workspace = store.workspace.clone();
+            cx.background_spawn(async move {
+                if let Err(error) = file.save(revision, &workspace) {
                     eprintln!("planner: could not save workspace on quit: {error}");
                 }
             })
@@ -91,7 +104,12 @@ impl Store {
         let mut store = Self {
             profile_image: workspace.settings().profile_photo().and_then(photo::image),
             workspace,
-            storage,
+            file: storage.map(|storage| {
+                Arc::new(WorkspaceFile {
+                    storage,
+                    written: Mutex::new(0),
+                })
+            }),
             today,
             revision: 0,
             saved_revision: 0,
@@ -149,7 +167,7 @@ impl Store {
     }
 
     pub fn storage(&self) -> Option<&Storage> {
-        self.storage.as_ref()
+        self.file.as_ref().map(|file| &file.storage)
     }
 
     /// What went wrong the last time the file was written, until a write
@@ -245,7 +263,7 @@ impl Store {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
-        if self.storage.is_none() {
+        if self.file.is_none() {
             // Dialogs wait for this event before navigating to the new item.
             cx.emit(StoreEvent::Saved);
             cx.notify();
@@ -259,14 +277,13 @@ impl Store {
     }
 
     fn start_save(&mut self, cx: &mut Context<Self>) {
-        let Some(storage) = self.storage.clone() else {
+        let Some(file) = self.file.clone() else {
             return;
         };
         let revision = self.revision;
         let workspace = self.workspace.clone();
         let write = cx.background_spawn(async move {
-            storage
-                .save(&workspace)
+            file.save(revision, &workspace)
                 .map_err(|error| SharedString::from(error.to_string()))
         });
         self.saving = Some(cx.spawn(async move |store, cx| {
@@ -294,28 +311,28 @@ impl Store {
                 .ok();
         }));
     }
+}
 
-    /// Writes what the file does not hold yet, now, on this thread.
-    fn flush(&mut self, cx: &mut Context<Self>) {
-        if !self.has_unsaved_changes() {
-            return;
-        }
-        let Some(storage) = &self.storage else {
-            return;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_autosave_cannot_replace_the_quit_snapshot() {
+        let home = tempfile::tempdir().unwrap();
+        let file = WorkspaceFile {
+            storage: Storage::at(home.path().join("workspace.json")),
+            written: Mutex::new(0),
         };
-        match storage.save(&self.workspace) {
-            Ok(()) => {
-                self.saved_revision = self.revision;
-                self.save_error = None;
-                cx.emit(StoreEvent::Saved);
-            }
-            Err(error) => {
-                let message: SharedString = error.to_string().into();
-                eprintln!("planner: could not save workspace on quit: {message}");
-                self.save_error = Some(message);
-                cx.emit(StoreEvent::SaveFailed);
-            }
-        }
-        cx.notify();
+        let mut workspace = Workspace::new();
+        workspace.settings_mut().set_profile_name("Final");
+        file.save(2, &workspace).unwrap();
+        workspace.settings_mut().set_profile_name("First");
+        file.save(1, &workspace).unwrap();
+
+        let planner_core::LoadOutcome::Loaded(saved) = file.storage.load().unwrap() else {
+            panic!("no workspace on exit");
+        };
+        assert_eq!(saved.settings().profile_name(), "Final");
     }
 }
