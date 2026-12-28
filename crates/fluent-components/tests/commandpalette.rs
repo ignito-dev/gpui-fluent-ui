@@ -389,7 +389,7 @@ fn large_results_use_viewport_width_height_and_virtual_rows(cx: &mut TestAppCont
         assert!(window.try_find("row-0").is_some());
         assert!(window.try_find("row-100").is_none());
         key(window, "pagedown", cx);
-        assert_eq!(window.find("row-6").selected(), Some(true));
+        assert_eq!(window.find("row-5").selected(), Some(true));
         key(window, "pageup", cx);
         assert_eq!(window.find("row-0").selected(), Some(true));
         key(window, "up", cx);
@@ -1147,7 +1147,7 @@ fn compact_palette_pages_by_the_visible_row_count(cx: &mut TestAppContext) {
         assert_eq!(bounds_of(window, "row-0").size.height, px(24.));
         assert_eq!(bounds_of(window, part::QUERY).size.height, px(24.));
         key(window, "pagedown", cx);
-        assert_eq!(window.find("row-8").selected(), Some(true));
+        assert_eq!(window.find("row-7").selected(), Some(true));
         key(window, "pageup", cx);
         assert_eq!(window.find("row-0").selected(), Some(true));
     });
@@ -1167,6 +1167,9 @@ fn files(count: usize) -> PaletteGroup {
 /// The box the result rows are shown in: the listbox below its top gap.
 fn rows_box(window: &Window, cx: &App) -> Bounds<Pixels> {
     let gap = cx.fluent().spacing.vertical.xs;
+    if window.try_find("popup-scroll-up").is_some() {
+        return common::list_viewport(window, part::RESULTS);
+    }
     let mut rows = bounds_of(window, part::RESULTS);
     rows.origin.y += gap;
     rows.size.height -= gap;
@@ -1359,7 +1362,7 @@ fn results_that_fit_have_no_scrollbar_or_gutter(cx: &mut TestAppContext) {
             .palette
             .update(cx, |state, cx| state.set_results([files(7)], cx));
         window.render_frame(cx);
-        assert_eq!(rows_box(window, cx).size.height, px(32. * 7.));
+        assert_eq!(rows_box(window, cx).size.height, px(32. * 6.));
         assert!(thumb(window, cx).is_some(), "one row too many");
         stage
             .palette
@@ -1420,6 +1423,24 @@ fn rows_stay_whole_when_their_height_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn popup_arrows_page_virtual_results_without_moving_query_focus(cx: &mut TestAppContext) {
+    let stage = stage(cx, SMALL_WINDOW, [files(60)]);
+    on(cx, stage.window, |window, cx| {
+        let editor = window.focused(cx).expect("the query has focus");
+        let view = rows_box(window, cx);
+        let last = bounds_of(window, "row-4");
+        assert_eq!(last.bottom(), view.bottom());
+        window.click("popup-scroll-down", cx);
+        window.render_frame(cx);
+        assert_eq!(bounds_of(window, "row-4").top(), view.top());
+        assert!(editor.is_focused(window));
+        key(window, "down", cx);
+        assert_eq!(window.find("row-1").selected(), Some(true));
+        assert_whole_rows(window, cx, 60, "after paging with an arrow");
+    });
+}
+
+#[gpui_kit::test]
 fn the_scrollbar_scrolls_and_leaves_focus_in_the_query(cx: &mut TestAppContext) {
     use gpui_kit::MouseButton;
     use gpui_kit::test::TestEventExt as _;
@@ -1459,7 +1480,7 @@ fn paging_counts_headings_and_reaches_disabled_rows_in_rtl(cx: &mut TestAppConte
     });
     let stage = stage(
         cx,
-        size(px(480.), px(320.)),
+        size(px(480.), px(368.)),
         items().into_iter().chain([files(10)]),
     );
     on(cx, stage.window, |window, cx| {

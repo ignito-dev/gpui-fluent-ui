@@ -433,7 +433,7 @@ fn a_last_option_taller_than_the_popup_aligns_its_top_and_ring(cx: &mut TestAppC
         press(window, "tab", cx);
         press(window, "down", cx);
         press(window, "end", cx);
-        let list = bounds_of(window, part::LISTBOX);
+        let list = common::list_viewport(window, part::LISTBOX);
         let tall = bounds_of(window, "tall");
         let ring = cx.fluent().stroke.thick;
         assert!(

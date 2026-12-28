@@ -693,8 +693,9 @@ pub(crate) struct ListScroll {
     active: LayoutSlot,
     /// The box of its group's label, when it is the group's first option.
     label: LayoutSlot,
-    /// From the top of one row to the top of the next in the last layout.
-    pitch: Rc<Cell<Option<Pixels>>>,
+    /// Row pitch and viewport height in the previous layout.
+    last_layout: Rc<Cell<Option<(Pixels, Pixels)>>>,
+    tops: crate::popup_scroll::RowTops,
 }
 
 /// Where a part of the list notes its box as it is laid out.
@@ -707,23 +708,44 @@ impl ListScroll {
         self.handle.set_offset(Point::default());
     }
 
-    /// Takes the pitch of the rows about to be laid out, with the place of the
-    /// active option among the `count` there are.
-    ///
-    /// The offset is in pixels, so a list whose rows change under it, because
-    /// the application's density or text size does, would leave its active
-    /// option out of view. It scrolls to it again.
-    pub fn follow_pitch(&self, pitch: Pixels, active: Option<usize>, count: usize) {
-        let has_changed = self
-            .pitch
-            .replace(Some(pitch))
-            .is_some_and(|before| before != pitch);
-        if has_changed
+    /// A change in density or viewport height can hide the active option
+    /// even when the keyboard has not moved.
+    pub fn layout(
+        &self,
+        metrics: OptionMetrics,
+        active: Option<usize>,
+        count: usize,
+        window: &Window,
+        theme: &FluentTheme,
+    ) -> crate::popup_scroll::PopupScroll {
+        let room = window.pixel_snap(window.viewport_size().height - theme.spacing.vertical.s * 2.);
+        let arrows = crate::popup_scroll::PopupScroll::measured(
+            &self.handle,
+            &self.tops,
+            room,
+            metrics.height(theme),
+            theme.spacing.horizontal.xs,
+        );
+        let layout = (metrics.pitch(theme), arrows.viewport());
+        if self
+            .last_layout
+            .replace(Some(layout))
+            .is_some_and(|before| before != layout)
             && self.pending.get().is_none()
             && let Some(at) = active
         {
             self.pending.set(Some(Reveal::option(at, count)));
         }
+        arrows
+    }
+
+    pub fn track_row<E: gpui_kit::ParentElement>(&self, row: E) -> E {
+        use gpui_kit::base::ElementExt as _;
+        if self.handle.max_offset().y == Pixels::ZERO {
+            return row;
+        }
+        let tops = self.tops.clone();
+        row.on_prepaint(move |bounds, _, _| tops.record(bounds.top()))
     }
 
     /// `row` as the active option, which the list scrolls to.
@@ -1127,8 +1149,9 @@ impl List {
         let count = options.len();
         let active = self.active.as_ref();
         let active = active.and_then(|active| options.iter().position(|o| o.value == *active));
-        self.scroll
-            .follow_pitch(self.metrics.pitch(theme), active, count);
+        let arrows = self
+            .scroll
+            .layout(self.metrics, active, count, window, theme);
         let mut position = 0;
         let mut groups = 0;
         let mut entries = Vec::with_capacity(self.items.len());
@@ -1187,9 +1210,6 @@ impl List {
         }
 
         let radius = theme.radius.medium;
-        // As tall as the window allows; Fluent sizes its list to the room
-        // there is, and so does the positioner's clamp.
-        let room = window.viewport_size().height - theme.spacing.vertical.s * 2.;
         div()
             .id(part::LISTBOX)
             .test_support()
@@ -1219,21 +1239,22 @@ impl List {
                     move |window, cx| dismiss(window, cx)
                 },
             ))
-            .child(
-                self.scroll.scroller(
+            .map(|body| {
+                let list = self.scroll.scroller(
                     div()
                         .id("listbox-scroll")
                         .role(Role::ListBox)
                         .when_some(self.label, |this, label| this.aria_label(label))
                         .aria_size_of_set(count)
-                        .max_h(room)
+                        .max_h(arrows.viewport())
                         .flex()
                         .flex_col()
                         .gap(self.metrics.gap)
                         .p(theme.spacing.horizontal.xs)
                         .children(entries),
-                ),
-            )
+                );
+                arrows.surround(body, list)
+            })
             // Fluent outlines the list in the transparent stroke, which only
             // high contrast paints. A CSS outline follows the box's corners
             // from outside, so its own corners are wider by its width.
@@ -1431,6 +1452,7 @@ impl List {
             .when(active && self.keyboard, |this| {
                 this.child(self.metrics.ring(window, theme))
             })
+            .map(|row| self.scroll.track_row(row))
             .a11y_disabled(disabled);
         let row = pointer.track(row).into_any_element();
         if active {

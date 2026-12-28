@@ -801,6 +801,7 @@ impl Render for DropdownPage {
             example!("Appearance", dropdown::appearances(window, cx)),
             example!("Size", dropdown::sizes(window, cx)),
             example!("Disabled", dropdown::disabled(window, cx)),
+            example!("Long list", dropdown::long(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, groups).into_any_element()
     }

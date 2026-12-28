@@ -644,6 +644,14 @@ impl RenderOnce for CommandPalette {
             // End on a whole row. Room for less than one row is used as it is.
             let rows_height = row_height * results.rows.len();
             let overflows = rows_height > list_height;
+            let arrows = crate::popup_scroll::PopupScroll::uniform(
+                &state.scroll.0.borrow().base_handle,
+                list_height,
+                row_height,
+                Pixels::ZERO,
+                overflows,
+            );
+            let list_height = arrows.viewport();
             let height = if overflows && list_height >= row_height {
                 row_height * (list_height / row_height).floor()
             } else {
@@ -738,9 +746,8 @@ impl RenderOnce for CommandPalette {
                     })
                     .styles(crate::paint::scrollbar_styles(cx))
             });
-            div()
-                .relative()
-                .child(rows)
+            arrows
+                .surround(div().relative(), rows)
                 .children(scrollbar)
                 .into_any_element()
         };

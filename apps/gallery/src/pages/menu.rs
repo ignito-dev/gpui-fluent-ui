@@ -680,6 +680,7 @@ impl Render for MenuPage {
             example!("Submenu", menu::submenu(window, cx)),
             example!("In place", menu::in_place(window, cx)),
             example!("Row gap", menu::row_gap(window, cx)),
+            example!("Long menu", menu::long(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, groups)
     }

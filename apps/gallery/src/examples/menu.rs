@@ -227,3 +227,67 @@ pub fn small(window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
         .child(Text::new(said.read(cx).clone()).secondary())
 }
+
+/// In a low window, rest the pointer on an arrow to scroll by command.
+pub fn long(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let said = window.use_keyed_state("menu-example/long-said", cx, |_, _| SharedString::default());
+    let recent = [
+        "Quarterly report",
+        "Launch schedule",
+        "Design review",
+        "Team directory",
+        "Meeting notes",
+        "Travel expenses",
+        "Hiring plan",
+        "Research summary",
+        "Project budget",
+        "Product roadmap",
+        "Release checklist",
+        "Office locations",
+        "Training guide",
+        "Feedback survey",
+        "Customer interviews",
+        "Brand guidelines",
+        "Annual report",
+        "Conference agenda",
+        "Equipment list",
+        "Workshop notes",
+    ];
+    let files = recent.into_iter().enumerate().map(|(i, name)| {
+        let said = said.clone();
+        MenuItem::new(("recent", i), name)
+            .icon(IconName::Document)
+            .on_click(move |_, _, cx| {
+                said.update(cx, |said, cx| {
+                    *said = format!("Opened {name}").into();
+                    cx.notify();
+                });
+            })
+    });
+    row(Space::S)
+        .flex_wrap()
+        .child(
+            Menu::new("menu-example/long")
+                .trigger(Button::new("menu-example/long-trigger").label("Open recent"))
+                .list(
+                    MenuList::new()
+                        .entry(
+                            MenuItem::new("menu-example/places", "Open from")
+                                .icon(IconName::Open)
+                                .submenu(
+                                    MenuList::new()
+                                        .entry(item("menu-example/device", "This device", &said))
+                                        .entry(item("menu-example/shared", "Shared folder", &said)),
+                                ),
+                        )
+                        .divider()
+                        .entries(files)
+                        .divider()
+                        .entry(
+                            item("menu-example/clear", "Clear recent files", &said)
+                                .icon(IconName::Delete),
+                        ),
+                ),
+        )
+        .child(Text::new(said.read(cx).clone()).secondary())
+}

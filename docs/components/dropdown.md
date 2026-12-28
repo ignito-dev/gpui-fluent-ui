@@ -84,6 +84,9 @@ The open list hangs below the trigger and is as wide. The readers
 `is_open()`, `set_open(bool, cx)` and `active()`, and is `Focusable`, so the
 view can focus the trigger.
 
+When the list overflows, arrows appear above and below it. Hover to
+scroll by row. Click or tap to move a page with one row of overlap.
+
 ## Keyboard and accessibility
 
 The trigger is `Role::ComboBox`, named by `accessibility_label`, with the

@@ -1966,3 +1966,45 @@ fn with_no_room_below_the_bar_its_menus_open_upwards(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui_kit::test]
+fn dragging_from_a_title_across_a_scroll_arrow_does_not_pick(cx: &mut TestAppContext) {
+    let picked = Rc::new(Cell::new(false));
+    let (handle, _) = mount_bar(cx, {
+        let picked = picked.clone();
+        move |bar| {
+            bar.menu(
+                MenuBarMenu::new("tools", "Tools and additional commands").entries(
+                    (0..30usize).map(|i| {
+                        let picked = picked.clone();
+                        MenuItem::new(("tool", i), format!("Tool {i}"))
+                            .on_click(move |_, _, _| picked.set(true))
+                    }),
+                ),
+            )
+        }
+    });
+    on(cx, handle, |w, cx| {
+        // The popup covers the left part of its title in a low window.
+        let name = bounds_of(w, "tools");
+        let title = point(name.right() - px(3.), name.center().y);
+        w.pointer_down(title, MouseButton::Left, cx);
+        w.pointer_move(point(px(400.), px(240.)), Some(MouseButton::Left), cx);
+        w.pointer_up(point(px(400.), px(240.)), MouseButton::Left, cx);
+        w.render_frame(cx);
+        assert!(w.try_find(menu_part::SURFACE).is_none());
+        w.click("tools", cx);
+        w.render_frame(cx);
+        w.render_frame(cx);
+        let down = bounds_of(w, "popup-scroll-down").center();
+        let first = bounds_of(w, ("tool", 0usize));
+        assert!(!bounds_of(w, menu_part::SURFACE).contains(&title));
+        w.pointer_down(title, MouseButton::Left, cx);
+        w.pointer_move(down, Some(MouseButton::Left), cx);
+        w.pointer_move(first.center(), Some(MouseButton::Left), cx);
+        w.pointer_up(first.center(), MouseButton::Left, cx);
+        w.render_frame(cx);
+        assert_eq!(bounds_of(w, ("tool", 0usize)), first);
+        assert!(!picked.get());
+    });
+}

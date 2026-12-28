@@ -1958,3 +1958,115 @@ fn empty_dropdown_exposes_empty_value_before_first_choice_and_after_clearing(
     });
     assert_eq!(read_value(cx), (Some(String::new()), Some(String::new())));
 }
+
+#[gpui_kit::test]
+fn popup_arrows_leave_focus_selection_and_the_accessible_list_alone(cx: &mut TestAppContext) {
+    let mounted = mount_dropdown(cx, &["banana"], |list| list);
+    let handle = mounted.window;
+    on(cx, handle, |w, cx| {
+        press(w, "tab", cx);
+        press(w, "down", cx);
+        assert!(w.try_find("popup-scroll-up").is_none());
+        assert!(w.try_find("popup-scroll-down").is_none());
+    });
+    let options = |cx: &mut TestAppContext| {
+        let nodes = announced(cx, handle);
+        assert_eq!(announced_node(&nodes, "listbox-scroll")["size_of_set"], 6);
+        assert!(!nodes.iter().any(|(id, _)| id.contains("popup-scroll")));
+        nodes
+            .into_iter()
+            .filter(|(_, node)| node["role"] == "ListBoxOption")
+            .map(|(_, node)| node["label"].clone())
+            .collect::<Vec<_>>()
+    };
+    let before = options(cx);
+    assert_eq!(before.len(), 6);
+    cx.simulate_window_resize(handle, gpui_kit::size(px(640.), px(180.)));
+    cx.run_until_parked();
+    on(cx, handle, |w, cx| {
+        w.render_frame(cx);
+        w.render_frame(cx);
+        let view = common::list_viewport(w, part::LISTBOX);
+        let first = bounds_of(w, "apple");
+        w.click("popup-scroll-down", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            first.top() - bounds_of(w, "apple").top(),
+            view.size.height - first.size.height
+        );
+        assert!(trigger_focused(&mounted, w, cx));
+        assert_eq!(selected(&mounted), ["banana"]);
+        assert_eq!(active(&mounted, cx).as_deref(), Some("banana"));
+        press(w, "end", cx);
+        assert_option_ring_is_whole(w, part::LISTBOX, "leek", "End", cx);
+        assert_list_at_end(w, part::LISTBOX, "leek", "End", cx);
+        w.click("popup-scroll-up", cx);
+        press(w, "home", cx);
+        assert_option_ring_is_whole(w, part::LISTBOX, "apple", "Home", cx);
+    });
+    assert_eq!(options(cx), before);
+    common::settle_frames(cx, handle);
+    cx.simulate_window_resize(handle, SMALL_WINDOW);
+    cx.run_until_parked();
+    on(cx, handle, |w, cx| {
+        w.render_frame(cx);
+        w.render_frame(cx);
+        assert!(w.try_find("popup-scroll-down").is_none());
+        assert!(w.try_find("popup-scroll-up").is_none());
+        assert_list_at_start(w, part::LISTBOX, "apple", "fits", cx);
+    });
+}
+
+#[gpui_kit::test]
+fn hover_timer_is_gone_after_leaving_closing_or_reaching_the_end(cx: &mut TestAppContext) {
+    // Dropdown uses the same arrows without Menu's separate thumb timer.
+    let mounted = mount_dropdown(cx, &[], |list| {
+        list.options((0..20).map(|i| ListboxOption::new(format!("item-{i}"), format!("Fruit {i}"))))
+    });
+    let handle = mounted.window;
+    cx.update(|cx| cx.set_reduce_motion(true));
+    on(cx, handle, |w, cx| {
+        press(w, "tab", cx);
+        press(w, "down", cx);
+    });
+    for stop in ["leave", "end", "close"] {
+        let id = if stop == "close" {
+            "popup-scroll-up"
+        } else {
+            "popup-scroll-down"
+        };
+        let first = on(cx, handle, |w, cx| {
+            w.hover(id, cx);
+            bounds_of(w, "apple")
+        });
+        cx.executor().advance_clock(Duration::from_millis(310));
+        cx.run_until_parked();
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_ne!(bounds_of(w, "apple"), first, "{stop}");
+            match stop {
+                "leave" => w.pointer_move(gpui_kit::point(px(0.), px(0.)), None, cx),
+                "close" => press(w, "escape", cx),
+                _ => {}
+            }
+        });
+        cx.executor().advance_clock(Duration::from_secs(4));
+        cx.run_until_parked();
+        assert!(
+            !cx.executor()
+                .dispatcher()
+                .as_test()
+                .unwrap()
+                .advance_clock_to_next_timer(),
+            "{stop}"
+        );
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            match stop {
+                "leave" => assert_list_at_start(w, part::LISTBOX, "banana", "one step", cx),
+                "close" => assert!(!is_open(&mounted, cx)),
+                _ => assert_list_at_end(w, part::LISTBOX, "item-19", "end", cx),
+            }
+        });
+    }
+}

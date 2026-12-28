@@ -179,3 +179,52 @@ pub fn disabled(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .disabled(true)
         .accessibility_label("Priority")
 }
+
+/// In a low window, click an arrow to page through the offices.
+pub fn long(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let state = window.use_keyed_state("dropdown-example/office-state", cx, DropdownState::new);
+    let chosen = window.use_keyed_state("dropdown-example/office", cx, |_, _| {
+        Vec::<SharedString>::new()
+    });
+    let offices = [
+        "Amsterdam",
+        "Athens",
+        "Auckland",
+        "Barcelona",
+        "Berlin",
+        "Boston",
+        "Buenos Aires",
+        "Cairo",
+        "Chicago",
+        "Copenhagen",
+        "Dublin",
+        "Helsinki",
+        "Lisbon",
+        "London",
+        "Madrid",
+        "Melbourne",
+        "Montreal",
+        "Nairobi",
+        "Osaka",
+        "Oslo",
+        "Paris",
+        "Pune",
+        "Rome",
+        "Seoul",
+        "Singapore",
+        "Tokyo",
+    ];
+    Dropdown::new("dropdown-example/long", &state)
+        .options(offices.map(|city| ListboxOption::new(city, city)))
+        .selected_values(chosen.read(cx).clone())
+        .placeholder("Choose an office")
+        .accessibility_label("Office location")
+        .on_change(move |values, _, cx| {
+            chosen.update(cx, |chosen, cx| {
+                *chosen = values.to_vec();
+                cx.notify();
+            })
+        })
+        .w(FIELD_WIDTH)
+        .max_w_full()
+}

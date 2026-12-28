@@ -242,11 +242,17 @@ impl Spec {
         if self.shown == Shown::Closed {
             return None;
         }
-        let rows = self.rows().clamp(1, 8) as f32;
+        let count = self.rows();
+        let rows = count.clamp(1, 8) as f32;
+        let arrows = if count > 8 {
+            Space::L.pixels() * 2.
+        } else {
+            Pixels::ZERO
+        };
         let row = Space::Xxxl.pixels();
         let gap = Space::Xxs.pixels();
         let list = Space::Xs.pixels() * 2. + row * rows + gap * (rows - 1.);
-        Some(row + gap + list + Space::L.pixels())
+        Some(row + gap + list + arrows + Space::L.pixels())
     }
 }
 

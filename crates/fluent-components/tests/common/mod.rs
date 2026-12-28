@@ -778,6 +778,20 @@ pub fn check_controlled_toggle(
     assert_single_status(&announced_statuses(cx, handle), None);
 }
 
+/// The area left for rows when a popup has scroll arrows.
+pub fn list_viewport(window: &Window, listbox: &'static str) -> Bounds<Pixels> {
+    let mut bounds = bounds_of(window, listbox);
+    if let Some(up) = window
+        .try_find("popup-scroll-up")
+        .filter(|up| bounds.contains(&up.bounds().center()))
+    {
+        let bottom = window.find("popup-scroll-down").bounds().top();
+        bounds.origin.y = up.bounds().bottom();
+        bounds.size.height = bottom - bounds.top();
+    }
+    bounds
+}
+
 /// Checks that the option `value` of the open list `listbox` has its keyboard
 /// ring, and that the list, which clips what it scrolls, cuts none of it.
 #[track_caller]
@@ -792,7 +806,7 @@ pub fn assert_option_ring_is_whole(
         let theme = cx.fluent();
         (theme.stroke.thick, theme.colors.stroke_focus_2)
     };
-    let list = bounds_of(window, listbox);
+    let list = list_viewport(window, listbox);
     let ring = bounds_of(window, value.to_owned()).dilate(width);
     assert!(
         painted_boxes(window)
@@ -817,7 +831,7 @@ pub fn assert_list_at_start(
     cx: &App,
 ) {
     assert_eq!(
-        bounds_of(window, first).top() - bounds_of(window, listbox).top(),
+        bounds_of(window, first).top() - list_viewport(window, listbox).top(),
         cx.fluent().spacing.horizontal.xs,
         "{context}: the padding above the first entry"
     );
@@ -834,7 +848,7 @@ pub fn assert_list_at_end(
     cx: &App,
 ) {
     assert_eq!(
-        bounds_of(window, listbox).bottom() - bounds_of(window, last).bottom(),
+        list_viewport(window, listbox).bottom() - bounds_of(window, last).bottom(),
         cx.fluent().spacing.horizontal.xs,
         "{context}: the padding below the last entry"
     );

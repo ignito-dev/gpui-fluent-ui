@@ -134,6 +134,7 @@ pub struct FontPickerState {
     sizes: Rc<Vec<Size<Pixels>>>,
     /// From the top of one row to the top of the next in the last frame.
     pitch: Option<Pixels>,
+    rows_in_view: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -175,6 +176,7 @@ impl FontPickerState {
             pending: None,
             sizes: Rc::new(Vec::new()),
             pitch: None,
+            rows_in_view: ROWS_IN_VIEW,
             _subscriptions: vec![events],
         }
     }
@@ -274,8 +276,8 @@ impl FontPickerState {
             .and_then(|active| visible.iter().position(|f| f == active))
         {
             let top = at
-                .saturating_sub((ROWS_IN_VIEW - 1) / 2)
-                .min(visible.len().saturating_sub(ROWS_IN_VIEW));
+                .saturating_sub((self.rows_in_view - 1) / 2)
+                .min(visible.len().saturating_sub(self.rows_in_view));
             // VirtualList treats every non-Center strategy as Nearest, so
             // approaching `top` from past the end always aligns `top`'s upper
             // edge flush with the viewport top without the trailing-gap shift
@@ -613,7 +615,8 @@ impl RenderOnce for FontPicker {
         // Neither write notifies a field that already holds them.
         let state = self.state.clone();
         let input = state.read(cx).input.clone();
-        let (write, visible, sizes) = state.update(cx, |state, _| {
+        let room = window.viewport_size().height - theme.spacing.vertical.s * 2.;
+        let (write, visible, sizes, arrows) = state.update(cx, |state, _| {
             state.families = self.families.clone();
             state.selected = self.selected.clone();
             if disabled {
@@ -635,11 +638,22 @@ impl RenderOnce for FontPicker {
                 .pitch
                 .replace(pitch)
                 .is_some_and(|before| before != pitch);
-            if state.navigation.open && has_changed {
+            let arrows = crate::popup_scroll::PopupScroll::uniform(
+                &state.scroll,
+                room,
+                pitch,
+                list_metrics.padding,
+                visible.len() > ROWS_IN_VIEW || list_metrics.height(visible.len()) > room,
+            );
+            let rows = ((arrows.viewport() - list_metrics.padding * 2. + list_metrics.gap) / pitch)
+                .floor()
+                .clamp(1., ROWS_IN_VIEW as f32) as usize;
+            let resized = std::mem::replace(&mut state.rows_in_view, rows) != rows;
+            if state.navigation.open && (has_changed || resized) {
                 state.align_active(&visible);
             }
             let sizes = state.sizes(visible.len(), list_metrics.row);
-            (write, visible, sizes)
+            (write, visible, sizes, arrows)
         });
         input.update(cx, |input, cx| {
             if write && input.value() != field_text {
@@ -924,6 +938,7 @@ impl RenderOnce for FontPicker {
                 Body::Rows {
                     families: Rc::new(visible),
                     sizes,
+                    arrows,
                     scroll,
                     preview: self.preview_in_list,
                     host: window.use_keyed_state(self.id.clone(), cx, |_, _| RowHost),
@@ -1091,6 +1106,7 @@ enum Body {
     Rows {
         families: Rc<Vec<SharedString>>,
         sizes: Rc<Vec<Size<Pixels>>>,
+        arrows: crate::popup_scroll::PopupScroll,
         scroll: VirtualListScrollHandle,
         /// Whether each name is drawn in its own face.
         preview: bool,
@@ -1184,8 +1200,6 @@ impl Surface {
         let c = &theme.colors;
         let radius = theme.radius.medium;
         let metrics = self.metrics;
-        // As tall as the window allows, as Dropdown's list is.
-        let room = window.viewport_size().height - theme.spacing.vertical.s * 2.;
         let trigger_hitbox = self.rows.trigger_hitbox.clone();
         let is_open = self.rows.is_open.clone();
         let dismiss = self.rows.on_dismiss.clone();
@@ -1193,6 +1207,7 @@ impl Surface {
             Body::Rows {
                 families,
                 sizes,
+                arrows,
                 scroll,
                 preview,
                 host,
@@ -1257,7 +1272,7 @@ impl Surface {
                 })
                 .gap(metrics.gap)
                 .p(ring_room);
-                div()
+                let viewport = div()
                     .id("listbox-rows")
                     .test_support()
                     .role(Role::ListBox)
@@ -1265,10 +1280,10 @@ impl Surface {
                     // The rows out of view are not built, so only the list
                     // knows how many there are.
                     .aria_size_of_set(count)
-                    .h(metrics.height(count).min(room))
+                    .h(metrics.height(count).min(arrows.viewport()))
                     .p(outer_pad)
-                    .child(list)
-                    .into_any_element()
+                    .child(list);
+                arrows.surround(div(), viewport).into_any_element()
             }
             // The empty popup contains a polite status instead of a listbox.
             Body::Message { message, loading } => {

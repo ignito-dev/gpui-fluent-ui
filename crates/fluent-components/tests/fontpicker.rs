@@ -454,7 +454,11 @@ fn the_list_shows_at_most_eight_rows_and_builds_only_those_in_view(cx: &mut Test
     open_with_pointer(cx, &mounted);
     on(cx, mounted.window, |window, _| {
         assert_eq!(ROWS_IN_VIEW, 8);
-        let list = window.find(part::LISTBOX).bounds();
+        let list = common::list_viewport(window, part::LISTBOX);
+        assert_eq!(
+            window.find(part::LISTBOX).bounds().size.height,
+            list.size.height + px(32.)
+        );
         assert_eq!(list.size.height, px(4. + 8. * 32. + 7. * 2. + 4.));
         let built = built_rows(window);
         assert!(built.contains(&"Family 00".to_string()), "{built:?}");
@@ -480,7 +484,7 @@ fn the_list_opens_scrolled_to_the_chosen_family(cx: &mut TestAppContext) {
         // The scroll lands in the frame after the one that asked for it.
         window.render_frame(cx);
         assert_eq!(active(&mounted, cx).as_deref(), Some("Family 30"));
-        let list = window.find(part::LISTBOX).bounds();
+        let list = common::list_viewport(window, part::LISTBOX);
         let row = window.find("Family 30").bounds();
         assert!(
             row.top() >= list.top() + px(4.) && row.bottom() <= list.bottom() - px(4.),
@@ -1712,7 +1716,7 @@ fn changing_density_keeps_virtual_rows_aligned_and_selection_visible(cx: &mut Te
             fluent_components::change_control_size(tier, cx);
             window.render_frame(cx);
             window.render_frame(cx);
-            let list = window.find(part::LISTBOX).bounds();
+            let list = common::list_viewport(window, part::LISTBOX);
             let row = window.find("Family 30").bounds();
             let height = tier.control_height();
             assert_eq!(list.size.height, height * 8. + px(gap * 7. + 8.));
@@ -1751,4 +1755,29 @@ fn a_disabled_fields_long_hint_ends_in_an_ellipsis(cx: &mut TestAppContext) {
         });
     }
     cx.update(|cx| LayoutDirection::Ltr.set_global(cx));
+}
+
+#[gpui_kit::test]
+fn a_low_virtual_list_reveals_the_chosen_family_between_the_arrows(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, many_families(), Some("Family 30"), |picker| picker);
+    cx.simulate_window_resize(mounted.window, size(px(480.), px(172.)));
+    cx.run_until_parked();
+    open_with_pointer(cx, &mounted);
+    on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        let view = common::list_viewport(w, part::LISTBOX);
+        let row = w.find("Family 30").bounds();
+        assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
+        let before = built_rows(w);
+        assert!(before.len() < 10);
+        w.click("popup-scroll-up", cx);
+        w.render_frame(cx);
+        assert_ne!(built_rows(w), before);
+        assert!(field_focused(&mounted, w, cx));
+        assert_eq!(active(&mounted, cx).as_deref(), Some("Family 30"));
+        press(w, "down", cx);
+        w.render_frame(cx);
+        let row = w.find("Family 31").bounds();
+        assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
+    });
 }

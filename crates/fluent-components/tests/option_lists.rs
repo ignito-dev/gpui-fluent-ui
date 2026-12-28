@@ -663,11 +663,11 @@ fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
     for control in ALL {
         let (window, _) = control.open(cx, Content::plain(60), None);
         on(cx, window, |window, _| {
-            let list = bounds_of(window, part::LISTBOX);
+            let list = common::list_viewport(window, part::LISTBOX);
             let height = if control == FontPicker {
                 px(8. + 24. * 8.)
             } else {
-                SMALL_WINDOW.height - px(16.)
+                SMALL_WINDOW.height - px(16.) - px(32.)
             };
             assert_eq!(list.size.height, height, "{control:?}");
             let whole = (0..60)
@@ -677,7 +677,7 @@ fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
                     list.top() <= row.top() && row.bottom() <= list.bottom()
                 })
                 .count();
-            let expected = if control == FontPicker { 8 } else { 19 };
+            let expected = if control == FontPicker { 8 } else { 17 };
             assert_eq!(whole, expected, "{control:?}");
         });
     }

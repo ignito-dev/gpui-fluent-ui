@@ -1523,6 +1523,7 @@ struct PendingActivation {
 
 #[derive(Default)]
 struct MenuScroll {
+    tops: crate::popup_scroll::RowTops,
     handle: ScrollHandle,
     /// Includes the last keyboard reveal. A change between frames comes
     /// from the wheel or scrollbar, which can leave focus out of sight.
@@ -1532,29 +1533,26 @@ struct MenuScroll {
 
 /// A group can be taller than the viewport, and a split row holds two
 /// keyboard stops. Reveal the item itself, measured inside the scroller.
-/// The `first` item a key reaches brings the start of the list with it, and
+/// The first item a key reaches brings the start of the list with it, and
 /// so a header before it, where both fit. The pointer does not: a list that
 /// moved would put another row under it.
-fn reveal_item(scroll: &ScrollHandle, row: Bounds<Pixels>, first: bool, window: &Window) {
+fn reveal_item(scroll: &ScrollHandle, row: Bounds<Pixels>, show_header: bool) -> Pixels {
     let viewport = scroll.bounds();
     let offset = scroll.offset();
-    let delta = if first
-        && window.last_input_was_keyboard()
-        && row.bottom() - offset.y <= viewport.bottom()
-    {
+    let delta = if show_header && row.bottom() - offset.y <= viewport.bottom() {
         -offset.y
     } else if row.top() < viewport.top() || row.size.height > viewport.size.height {
         viewport.top() - row.top()
     } else if row.bottom() > viewport.bottom() {
         viewport.bottom() - row.bottom()
     } else {
-        return;
+        return Pixels::ZERO;
     };
     let y = (offset.y + delta).clamp(-scroll.max_offset().y, Pixels::ZERO);
     if y != offset.y {
         scroll.set_offset(point(offset.x, y));
-        window.request_animation_frame();
     }
+    y - offset.y
 }
 
 impl MenuState {
@@ -1946,6 +1944,12 @@ impl Host {
             let pending = enter.then_some(level + 1);
             if enter && let Some(scroll) = state.scrolls.get_mut(level) {
                 scroll.manual = false;
+                // An access key can open a submenu from outside the viewport.
+                // Move its anchor before the positioner reads the last frame.
+                if let Some(row) = state.items.borrow_mut().get_mut(item) {
+                    row.origin.y += reveal_item(&scroll.handle, *row, false);
+                    scroll.offset = scroll.handle.offset().y;
+                }
             }
             if state.path.get(level) == Some(item)
                 && state.path.len() == level + 1
@@ -4856,7 +4860,19 @@ fn surface(
     let inset = look.gap + stroke;
     // Keep row content and hit targets clear of the entire track, even
     // while the thumb is hidden. A level that fits needs no gutter.
-    let overflows = scroll.max_offset().y > Pixels::ZERO;
+    let frame = crate::root::window_content_insets(window);
+    let room = window.pixel_snap(
+        window.viewport_size().height - frame.top - frame.bottom - (WINDOW_MARGIN + inset) * 2.,
+    );
+    let overflows = crate::popup_scroll::overflows(&scroll, room);
+    let row = look.item_height.max(look.text.1 + look.inset_y * 2.);
+    let arrows = crate::popup_scroll::PopupScroll::measured(
+        &scroll,
+        &host.state.read(cx).scrolls[level].tops,
+        room,
+        row,
+        Pixels::ZERO,
+    );
     let (min_width, max_width) = match look.max_width {
         None => SURFACE_WIDTH,
         Some(width) => {
@@ -4872,17 +4888,17 @@ fn surface(
     let (slots, list) = column(host, list, level, &look, window, cx);
     let level_focus = host.state.read(cx).levels[level].focus.clone();
 
-    let frame = crate::root::window_content_insets(window);
-    let room =
-        window.viewport_size().height - frame.top - frame.bottom - (WINDOW_MARGIN + inset) * 2.;
     // GPUI clips both axes of a scroller. Let dividers still run through
     // the padding and border wherever there is no scrollbar.
     let viewport = div()
         .id("menu-scroll")
+        .test_support()
+        // Keep the menu's padding between the rows and the separators.
+        .when(arrows.shown(), |this| this.my(look.gap))
         .mx(-inset)
         .px(inset)
         .when(overflows, |this| this.pe(inset + Scrollbar::width(), cx))
-        .max_h(room.max(Pixels::ZERO))
+        .max_h(arrows.viewport())
         .overflow_y_scroll()
         .track_scroll(&scroll)
         .child(list);
@@ -4906,6 +4922,7 @@ fn surface(
         .min_w(min_width)
         .max_w(max_width)
         .p(look.gap)
+        .when(arrows.shown(), |this| this.py(Pixels::ZERO))
         .border(stroke)
         .border_color(border_on(look.surface, look.surface_stroke))
         .rounded(look.radius)
@@ -4956,15 +4973,11 @@ fn surface(
             }
         })
         .child(record_surface(host, level, stroke, cx))
-        .child(viewport)
+        .map(|body| arrows.surround(body, viewport))
         .when(overflows, |this| this.child(scrollbar))
         .on_prepaint({
             let state = host.state.clone();
-            move |_, window, cx| {
-                // The viewport has now measured the rows for this frame.
-                if overflows != (scroll.max_offset().y > Pixels::ZERO) {
-                    window.request_animation_frame();
-                }
+            move |_, _, cx| {
                 state.update(cx, |state, _| {
                     state.scrolls[level].offset = scroll.offset().y
                 });
@@ -5529,7 +5542,7 @@ fn draw_item_row(
     }
     let host = host.expect("a Menu row has a host");
     let in_place = host.inline && level == 0;
-    let (level_focus, active, first, scroll, manual, items) = {
+    let (level_focus, active, first, scroll, manual, items, tops) = {
         let state = host.state.read(cx);
         let lvl = state.levels.get(level);
         let level_focus = lvl.map(|lvl| lvl.focus.clone());
@@ -5544,6 +5557,9 @@ fn draw_item_row(
             scroll.map(|scroll| scroll.handle.clone()),
             manual,
             state.items.clone(),
+            scroll
+                .filter(|s| shape != Shape::SplitTrigger && s.handle.max_offset().y > Pixels::ZERO)
+                .map(|s| s.tops.clone()),
         )
     };
     let level_focused = level_focus
@@ -5673,12 +5689,18 @@ fn draw_item_row(
             let items = items.clone();
             let id = id.clone();
             move |bounds, window, _| {
+                if let Some(tops) = tops {
+                    tops.record(bounds.top());
+                }
                 let moved = items.borrow_mut().insert(id, bounds) != Some(bounds);
                 if moved && expanded {
                     window.request_animation_frame();
                 }
-                if let Some(scroll) = reveal {
-                    reveal_item(&scroll, bounds, first, window);
+                if let Some(scroll) = reveal
+                    && reveal_item(&scroll, bounds, first && window.last_input_was_keyboard())
+                        != Pixels::ZERO
+                {
+                    window.request_animation_frame();
                 }
             }
         })

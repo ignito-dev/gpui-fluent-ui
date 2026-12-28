@@ -1501,14 +1501,16 @@ impl RenderOnce for TagPicker {
                     .enumerate()
                     .find(|(_, option)| Some(option.value()) == active.as_ref())
                     .map(|(index, option)| (index, option, option.spoken_name()));
-                let descriptor = option.as_ref().map(|(index, option, name)| OptionDescriptor {
-                    key: option.value(),
-                    name,
-                    position: index + 1,
-                    count: shown_options.len(),
-                    selected: self.selected.contains(option.value()),
-                    disabled: option.is_disabled(),
-                });
+                let descriptor = option
+                    .as_ref()
+                    .map(|(index, option, name)| OptionDescriptor {
+                        key: option.value(),
+                        name,
+                        position: index + 1,
+                        count: shown_options.len(),
+                        selected: self.selected.contains(option.value()),
+                        disabled: option.is_disabled(),
+                    });
                 state.navigation.resolve_announcement(
                     TextOverrides::current(cx),
                     eligible,
@@ -1794,8 +1796,9 @@ impl List {
         let count = options.len();
         let active = self.active.as_ref();
         let active = active.and_then(|active| options.iter().position(|o| o.value == *active));
-        self.scroll
-            .follow_pitch(self.metrics.pitch(theme), active, count);
+        let arrows = self
+            .scroll
+            .layout(self.metrics, active, count, window, theme);
         let mut position = 0;
         let mut groups = 0;
         let mut entries = Vec::with_capacity(self.entries.len());
@@ -1863,9 +1866,6 @@ impl List {
         }
 
         let radius = theme.radius.medium;
-        // As tall as the window allows; Fluent sizes its list to the room
-        // there is, and so does the positioner's clamp.
-        let room = window.viewport_size().height - theme.spacing.vertical.s * 2.;
         div()
             .id(part::LISTBOX)
             .test_support()
@@ -1894,21 +1894,22 @@ impl List {
                     move |window, cx| dismiss(window, cx)
                 },
             ))
-            .child(
-                self.scroll.scroller(
+            .map(|body| {
+                let list = self.scroll.scroller(
                     div()
                         .id("listbox-scroll")
                         .test_support()
                         .role(Role::ListBox)
                         .when_some(self.label, |this, label| this.aria_label(label))
-                        .max_h(room)
+                        .max_h(arrows.viewport())
                         .flex()
                         .flex_col()
                         .gap(self.metrics.gap)
                         .p(theme.spacing.horizontal.xs)
                         .children(entries),
-                ),
-            )
+                );
+                arrows.surround(body, list)
+            })
             // Fluent outlines the list in the transparent stroke, which only
             // high contrast paints. A CSS outline follows the box's corners
             // from outside, so its own corners are wider by its width.
@@ -2066,6 +2067,7 @@ impl List {
             .when(active && self.keyboard, |this| {
                 this.child(self.metrics.ring(window, theme))
             })
+            .map(|row| self.scroll.track_row(row))
             .a11y_disabled(disabled);
         let row = pointer.track(row).into_any_element();
         if active {

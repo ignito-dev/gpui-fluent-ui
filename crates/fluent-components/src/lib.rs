@@ -82,6 +82,8 @@ pub mod localization;
 mod paint;
 mod places;
 mod pointer;
+#[cfg(feature = "menu")]
+mod popup_scroll;
 mod raster;
 pub mod root;
 pub mod row;

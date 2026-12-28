@@ -438,6 +438,258 @@ mod scrolling {
     use gpui_kit::base::LayoutDirection;
     use gpui_kit::{InputEvent as _, ScrollDelta, ScrollEvent};
 
+    const UP: &str = "popup-scroll-up";
+    const DOWN: &str = "popup-scroll-down";
+
+    fn wait(cx: &mut TestAppContext, ms: u64) {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.run_until_parked();
+    }
+
+    fn no_repeat(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+        // The thumb gets its own idle timeout after a scroll.
+        wait(cx, 2000);
+        common::settle_frames(cx, handle);
+    }
+
+    #[gpui_kit::test]
+    fn arrows_step_over_separators_after_a_delay_and_stop_on_leave_and_close(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, log) = mount_menu(
+            cx,
+            |_| {
+                MenuList::new()
+                    .entry(MenuItem::new("one", "One"))
+                    .divider()
+                    .entry(MenuItem::new("two", "Two"))
+                    .entry(MenuItem::new("three", "Three"))
+                    .entries(commands("rest"))
+            },
+            unchanged,
+        );
+        let top = on(cx, handle, |w, cx| {
+            open(w, cx);
+            w.hover(DOWN, cx);
+            assert_eq!(bounds_of(w, UP).size.height, px(16.));
+            assert_eq!(bounds_of(w, DOWN).size.height, px(16.));
+            bounds_of(w, "one").top()
+        });
+        for (ms, id) in [(299, "one"), (1, "two"), (99, "two"), (1, "three")] {
+            wait(cx, ms);
+            on(cx, handle, |w, cx| {
+                w.render_frame(cx);
+                assert_eq!(bounds_of(w, id).top(), top, "{id}");
+                if ms == 299 || ms == 99 {
+                    w.pointer_move(w.mouse_position() + point(px(1.), px(0.)), None, cx);
+                }
+                assert_menu_active(w, "one");
+            });
+        }
+        on(cx, handle, |w, cx| {
+            w.pointer_move(point(px(0.), px(0.)), None, cx)
+        });
+        no_repeat(cx, handle);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(bounds_of(w, "three").top(), top);
+            w.hover(UP, cx);
+        });
+        wait(cx, 300);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(bounds_of(w, "two").top(), top);
+            w.press("escape", cx);
+            assert!(!is_open(w));
+        });
+        no_repeat(cx, handle);
+        assert_eq!(taken(&log), ["open true", "open false"]);
+    }
+
+    #[gpui_kit::test]
+    fn arrow_press_and_touch_page_once_in_both_directions_without_choosing(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::{TouchEvent, TouchId, TouchPhase};
+        for dir in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            cx.update(|cx| dir.set_global(cx));
+            let (handle, log) = mount_menu(cx, long, unchanged);
+            let (first, page) = on(cx, handle, |w, cx| {
+                open_by_keyboard(w, cx);
+                let first = bounds_of(w, "more");
+                let page = bounds_of(w, "menu-scroll").size.height - first.size.height;
+                assert!(bounds_of(w, "menu-scroll").top() > bounds_of(w, UP).bottom());
+                assert!(bounds_of(w, "menu-scroll").bottom() < bounds_of(w, DOWN).top());
+                w.click(UP, cx);
+                assert_eq!(bounds_of(w, "more"), first);
+                w.click(DOWN, cx);
+                (first, page)
+            });
+            wait(cx, 700);
+            on(cx, handle, |w, cx| {
+                w.render_frame(cx);
+                assert_eq!(bounds_of(w, "more").top(), first.top() - page);
+                let position = bounds_of(w, UP).center();
+                for phase in [TouchPhase::Started, TouchPhase::Ended] {
+                    w.dispatch_event(
+                        TouchEvent {
+                            id: TouchId(1),
+                            phase,
+                            position,
+                            ..Default::default()
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                }
+                w.render_frame(cx);
+                assert_eq!(bounds_of(w, "more"), first);
+                assert_menu_active(w, "more");
+                key(w, "end", "last", cx);
+                let last = bounds_of(w, "last");
+                assert_eq!(last.bottom(), bounds_of(w, "menu-scroll").bottom());
+                w.click(DOWN, cx);
+                assert_eq!(bounds_of(w, "last"), last);
+                w.click(UP, cx);
+                w.render_frame(cx);
+                assert_eq!(bounds_of(w, "last").bottom(), last.bottom() + page);
+                key(w, "home", "more", cx);
+                assert_eq!(
+                    bounds_of(w, "more").top(),
+                    bounds_of(w, "menu-scroll").top()
+                );
+            });
+            assert_eq!(taken(&log), ["open true"]);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn arrow_repeat_stops_at_the_end_and_yields_to_keys_and_the_wheel(cx: &mut TestAppContext) {
+        let (handle, _) = mount_menu(cx, long, unchanged);
+        on(cx, handle, |w, cx| {
+            open(w, cx);
+            w.hover(DOWN, cx);
+        });
+        wait(cx, 3000);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(
+                bounds_of(w, "last").bottom(),
+                bounds_of(w, "menu-scroll").bottom()
+            );
+        });
+        no_repeat(cx, handle);
+        let top = on(cx, handle, |w, cx| {
+            w.hover(UP, cx);
+            key(w, "end", "last", cx);
+            bounds_of(w, "last").top()
+        });
+        wait(cx, 500);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(bounds_of(w, "last").top(), top);
+            w.hover(DOWN, cx);
+            w.hover(UP, cx);
+            wheel(w, 10., cx);
+        });
+        wait(cx, 500);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(bounds_of(w, "last").top(), top + px(10.));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn arrows_only_scroll_their_own_level_and_parent_motion_closes_a_child(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, _) = mount_menu(cx, long, unchanged);
+        let (first, child, parent_arrow) = on(cx, handle, |w, cx| {
+            open_by_keyboard(w, cx);
+            let parent_arrow = bounds_of(w, DOWN).center();
+            key(w, "right", "first-child", cx);
+            let first = bounds_of(w, "more");
+            let child = bounds_of(w, "first-child");
+            w.within(part::SUBMENU_SURFACE).hover(DOWN, cx);
+            (first, child, parent_arrow)
+        });
+        wait(cx, 300);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(bounds_of(w, "more"), first);
+            assert!(bounds_of(w, "first-child").top() < child.top());
+            w.pointer_move(parent_arrow, None, cx);
+            assert!(submenu_is_open(w));
+        });
+        wait(cx, 299);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert!(submenu_is_open(w));
+            assert_eq!(bounds_of(w, "more"), first);
+        });
+        wait(cx, 1);
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            assert!(!submenu_is_open(w));
+            assert!(bounds_of(w, "more").top() < first.top());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn resizing_at_double_text_reserves_equal_strips_only_while_a_row_fits(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, _) = mount_menu(cx, plain, unchanged);
+        cx.update(|cx| fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
+        let row = on(cx, handle, |w, cx| {
+            open_by_keyboard(w, cx);
+            assert!(w.try_find(UP).is_none() && w.try_find(DOWN).is_none());
+            bounds_of(w, "cut").size.height
+        });
+        let names = |cx: &mut TestAppContext| {
+            announced(cx, handle)
+                .into_iter()
+                .map(|(id, node)| (id, node["role"].clone(), node["label"].clone()))
+                .collect::<Vec<_>>()
+        };
+        let before = names(cx);
+        for (height, strip) in [
+            (px(250.), px(16.)),
+            (row + px(42.), px(8.)),
+            (row + px(26.), px(0.)),
+            (SMALL_WINDOW.height, px(0.)),
+        ] {
+            cx.simulate_window_resize(handle, gpui_kit::size(SMALL_WINDOW.width, height));
+            cx.run_until_parked();
+            on(cx, handle, |w, cx| {
+                for _ in 0..3 {
+                    w.render_frame(cx);
+                }
+                for id in [UP, DOWN] {
+                    if strip == px(0.) {
+                        assert!(w.try_find(id).is_none(), "{height:?}");
+                    } else {
+                        assert_eq!(bounds_of(w, id).size.height, strip, "{height:?}");
+                    }
+                }
+                let view = bounds_of(w, "menu-scroll");
+                assert!(view.size.height >= row);
+                assert!(bounds_of(w, "cut").bottom() <= view.bottom());
+                if strip == px(8.) {
+                    assert_eq!(view.size.height, row);
+                    for id in ["copy", "paste"] {
+                        w.click(DOWN, cx);
+                        w.render_frame(cx);
+                        assert_eq!(bounds_of(w, id).top(), view.top());
+                    }
+                    key(w, "home", "cut", cx);
+                }
+            });
+            assert_eq!(names(cx), before);
+            common::settle_frames(cx, handle);
+        }
+    }
+
     fn commands(prefix: &'static str) -> impl Iterator<Item = MenuItem> {
         (0..24usize).map(move |i| MenuItem::new((prefix, i), format!("Command {i}")))
     }
@@ -464,9 +716,19 @@ mod scrolling {
             popup.top() >= px(8.) && popup.bottom() <= SMALL_WINDOW.height - px(8.),
             "{popup:?}"
         );
+        // A submenu is a descendant of the root viewport.
+        let view = window
+            .find_all("menu-scroll")
+            .into_iter()
+            .find(|list| {
+                list.path()
+                    .ends_with(&[surface.into(), "menu-scroll".into()])
+            })
+            .unwrap()
+            .bounds();
         assert!(
-            row.top() > popup.top() && row.bottom() < popup.bottom(),
-            "{id} {row:?} in {popup:?}"
+            row.top() >= view.top() && row.bottom() <= view.bottom(),
+            "{id} {row:?} in {view:?}"
         );
     }
 
@@ -585,7 +847,7 @@ mod scrolling {
             open_by_keyboard(window, cx);
             // Far enough down that the header is cut and the first item is not.
             let mut before = bounds_of(window, "first");
-            let top = bounds_of(window, part::SURFACE).top();
+            let top = bounds_of(window, "menu-scroll").top();
             while bounds_of(window, "heading").top() > top {
                 window.press("down", cx);
                 window.render_frame(cx);
@@ -598,6 +860,38 @@ mod scrolling {
             window.render_frame(cx);
             assert_menu_active(window, "first");
             assert_eq!(bounds_of(window, "first"), before);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn arrows_leave_access_key_targets_visible_before_opening_a_child(cx: &mut TestAppContext) {
+        let (handle, _) = mount_menu(
+            cx,
+            |_| {
+                MenuList::new()
+                    .entry(MenuItem::new("add", "Add").access_key('a'))
+                    .entries(commands("before"))
+                    .entry(MenuItem::new("append", "Append").access_key('a'))
+                    .entry(
+                        MenuItem::new("more", "More")
+                            .access_key('m')
+                            .submenu(MenuList::new().entry(MenuItem::new("child", "Child"))),
+                    )
+            },
+            unchanged,
+        );
+        on(cx, handle, |w, cx| {
+            open_by_keyboard(w, cx);
+            for id in ["append", "add"] {
+                key(w, "a", id, cx);
+                visible(w, part::SURFACE, id);
+            }
+            key(w, "m", "child", cx);
+            visible(w, part::SURFACE, "more");
+            let opener = bounds_of(w, "more");
+            assert!(opener.bottom() < bounds_of(w, DOWN).top());
+            let child = bounds_of(w, part::SUBMENU_SURFACE);
+            assert!(child.top() <= opener.bottom() && child.bottom() >= opener.top());
         });
     }
 
@@ -837,7 +1131,7 @@ mod scrolling {
                 ScrollDelta::Pixels(point(px(0.), px(-10.))),
                 cx,
             );
-            assert!(bounds_of(window, "more").top() < bounds_of(window, part::SURFACE).top());
+            assert!(bounds_of(window, "more").top() < bounds_of(window, UP).bottom());
             window.hover("more", cx);
         });
         stay(cx);

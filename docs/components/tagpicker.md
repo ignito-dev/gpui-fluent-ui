@@ -150,6 +150,9 @@ text field's `InputState`; `is_open()` and `set_open(bool, cx)`; `active()`,
 the value of the option the keyboard is on; and `query()`, what has been
 typed. It is `Focusable`, and emits no events: the selection is not in it.
 
+When the list overflows, arrows appear above and below it. Hover to
+scroll by row. Click or tap to move a page with one row of overlap.
+
 ## Keyboard and accessibility
 
 The editable field exposes `Role::EditableComboBox` with its

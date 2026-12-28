@@ -56,6 +56,9 @@ to the right. Group headings and result rows
 lay out right to left with shortcuts on the left, and the scrollbar is on the
 left.
 
+When the list overflows, arrows appear above and below it. Hover to
+scroll by row. Click or tap to move a page with one row of overlap.
+
 ## Usage
 
 Create one state per window, subscribe to its events, and keep the palette
