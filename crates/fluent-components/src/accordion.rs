@@ -85,10 +85,9 @@ const BUTTON_HEIGHT_SMALL: Pixels = px(32.);
 /// A Fluent 2 accordion: headers that each open and close the content below
 /// them.
 ///
-/// The roles, the expanded state and the heading level assistive technology
-/// reads belong to [`gpui_kit::base`]'s accordion; this type owns which items
-/// are open, the headers' layout and type, the chevron, and the keyboard
-/// focus ring.
+/// [`gpui_kit::base`]'s accordion sets the roles and expanded state. This type
+/// sets the heading level and owns which items are open, the headers' layout
+/// and type, the chevron, and the keyboard focus ring.
 ///
 /// Which items are open is the caller's: [`open_items`](Self::open_items)
 /// says, and [`on_open_items_change`](Self::on_open_items_change) is told
@@ -219,7 +218,7 @@ impl Accordion {
         self
     }
 
-    /// Sets the level of the headers' headings, from 1. 3 unless set.
+    /// Sets the heading level of each header, counting from 1. Defaults to 3.
     pub fn heading_level(mut self, level: usize) -> Self {
         self.heading_level = level;
         self

@@ -81,8 +81,9 @@ let overlay = CommandPalette::new("commands", &palette);
 ```
 
 Keep the returned subscription alive alongside the state. Each result
-update selects the first option, also when it is disabled. A query set by the app is silent,
-so programmatic query and result updates can be applied together. While the
+update selects the first option, also when it is disabled. Group headings
+are level 3. A query set by the app is silent, so the app can update the
+query and results together. While the
 palette is open, focused, foreground, and outside IME composition, its polite
 `Role::Status` live region announces keyboard opening, arrow and page
 navigation, and query-driven result updates with the active command's label,

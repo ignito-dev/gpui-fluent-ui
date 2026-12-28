@@ -106,8 +106,8 @@ Pass a stable handle to `AccordionItem::track_focus(&handle)` for each
 header you want to target. Calling `handle.focus(window, cx)` moves focus
 to that enabled header without changing which panels are open.
 
-The roles, the expanded state and the heading level come from Base's
-accordion. The accordion is `Role::Group`. Each header is `Role::Heading`
+Base's accordion sets the roles and expanded state. The accordion is a
+`Role::Group`. Each header is a `Role::Heading` (level 3 by default)
 holding a `Role::Button`, named by the label, that says whether its item is
 expanded; an open item's content is `Role::Region`. A disabled header's
 button is disabled.
