@@ -1415,9 +1415,16 @@ mod tests {
                 dialog.close(w, cx);
             })
             .unwrap();
+            // GPUI's test loop can draw the last frame after it drains
+            // release observers. Let it collect the dropped paint guard.
+            cx.update(|_| {});
             cx.run_until_parked();
-            cx.update_window(win, |_, w, _| {
-                assert!(!crate::chrome::is_window_chrome(position, w), "on release");
+            cx.update_window(win, |_, w, cx| {
+                assert_eq!(crate::dialog::chrome_priority(w, cx), None);
+                assert!(
+                    !crate::chrome::is_window_chrome(position, w),
+                    "on release, rooted {rooted}, cached {cached}"
+                );
                 w.remove_window();
             })
             .unwrap();
