@@ -1395,3 +1395,457 @@ fn a_dropdown_with_min_width_shrinks_with_long_label_in_a_narrow_row(cx: &mut Te
         assert!(side.right() <= row_sib.right() + px(0.5));
     });
 }
+
+// -- Live-region popup announcements ------------------------------------------
+
+#[gpui_kit::test]
+fn live_status_announces_keyboard_navigation_typeahead_and_states(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status};
+
+    let mounted = mount_dropdown(cx, &[], |dropdown| dropdown);
+    let initial_bounds = on(cx, mounted.window, |window, _| {
+        window.find(part::TRIGGER).bounds()
+    });
+
+    // Closed first frame: stable status node is present and silent.
+    let status_id = assert_single_status(&announced_statuses(cx, mounted.window), None);
+
+    // While the window is not active, keyboard opening stays silent.
+    on(cx, mounted.window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+        assert!(is_open(&mounted, cx));
+    });
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, mounted.window), None),
+        status_id
+    );
+    on(cx, mounted.window, |window, cx| press(window, "escape", cx));
+
+    // Activate the window for foreground checks.
+    common::activate(cx, mounted.window);
+
+    // Pointer-only opening and hovering options stay silent.
+    on(cx, mounted.window, |window, cx| {
+        window.click(part::BUTTON, cx);
+        window.render_frame(cx);
+        assert!(is_open(&mounted, cx));
+        let hover_target = window.find("banana").bounds().center();
+        window.pointer_move(hover_target, None, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, mounted.window), None),
+        status_id
+    );
+
+    // Close with Escape, then open via keyboard Down: announces initial option.
+    on(cx, mounted.window, |window, cx| {
+        press(window, "escape", cx);
+        press(window, "down", cx);
+        assert!(is_open(&mounted, cx));
+        assert!(trigger_focused(&mounted, window, cx));
+        assert_eq!(window.find(part::TRIGGER).bounds(), initial_bounds);
+    });
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, mounted.window),
+            Some("Apple, 1 of 6")
+        ),
+        status_id
+    );
+
+    // Down/Up/Home/End walk enabled, disabled and grouped options (group heading excluded).
+    for (stroke, expected) in [
+        ("down", "Banana, 2 of 6"),
+        ("down", "Blueberry, 3 of 6"),
+        ("down", "Cherry, disabled, 4 of 6"),
+        ("enter", "Cherry, disabled, 4 of 6"),
+        ("down", "Carrot, 5 of 6"),
+        ("end", "Leek, 6 of 6"),
+        ("down", "Leek, 6 of 6"),
+        ("home", "Apple, 1 of 6"),
+        ("up", "Apple, 1 of 6"),
+    ] {
+        on(cx, mounted.window, |window, cx| press(window, stroke, cx));
+        assert_eq!(
+            assert_single_status(&announced_statuses(cx, mounted.window), Some(expected)),
+            status_id
+        );
+    }
+
+    // Unchanged repaint keeps the exact same status payload and id.
+    on(cx, mounted.window, |window, cx| window.render_frame(cx));
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, mounted.window),
+            Some("Apple, 1 of 6")
+        ),
+        status_id
+    );
+
+    // Type-ahead while open announces each matched option.
+    on(cx, mounted.window, |window, cx| press(window, "b", cx));
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, mounted.window),
+            Some("Banana, 2 of 6")
+        ),
+        status_id
+    );
+    on(cx, mounted.window, |window, cx| press(window, "b", cx));
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, mounted.window),
+            Some("Blueberry, 3 of 6")
+        ),
+        status_id
+    );
+
+    // Escape closes silently.
+    on(cx, mounted.window, |window, cx| press(window, "escape", cx));
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, mounted.window), None),
+        status_id
+    );
+
+    // Type-ahead from closed opens and announces the matched option.
+    cx.executor().advance_clock(Duration::from_millis(600));
+    on(cx, mounted.window, |window, cx| {
+        press(window, "c", cx);
+        press(window, "a", cx);
+    });
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, mounted.window),
+            Some("Carrot, 5 of 6")
+        ),
+        status_id
+    );
+
+    // Choosing in single-select closes silently; trigger value carries the choice once.
+    on(cx, mounted.window, |window, cx| press(window, "enter", cx));
+    assert_eq!(selected(&mounted), ["carrot"]);
+    assert!(!on(cx, mounted.window, |_, cx| is_open(&mounted, cx)));
+    assert_eq!(
+        on(cx, mounted.window, |window, _| {
+            window.find(ID).value().map(str::to_owned)
+        }),
+        Some("Carrot".to_owned())
+    );
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, mounted.window), None),
+        status_id
+    );
+
+    // Reopening via keyboard Space on a selected option includes selected state.
+    on(cx, mounted.window, |window, cx| press(window, "space", cx));
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, mounted.window),
+            Some("Carrot, selected, 5 of 6")
+        ),
+        status_id
+    );
+
+    // Lost focus closes and clears silently.
+    on(cx, mounted.window, |window, cx| {
+        window.blur(cx);
+        window.render_frame(cx);
+    });
+    cx.run_until_parked();
+    on(cx, mounted.window, |window, cx| window.render_frame(cx));
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, mounted.window), None),
+        status_id
+    );
+
+    // Disabled dropdown stays silent.
+    let disabled = mount_dropdown(cx, &["apple"], |d| d.disabled(true));
+    common::activate(cx, disabled.window);
+    assert_single_status(&announced_statuses(cx, disabled.window), None);
+}
+
+#[gpui_kit::test]
+fn live_status_announces_multiselect_toggle_and_respects_pointer_and_modal(
+    cx: &mut TestAppContext,
+) {
+    use common::{announced_statuses, assert_single_status, statuses_in_last_frame};
+    use fluent_components::{Dialog, DialogHandle};
+
+    let state: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let chosen = Rc::new(RefCell::new(vec![SharedString::from("apple")]));
+    let dialog = DialogHandle::new(false);
+    let window = mount(cx, SMALL_WINDOW, {
+        let (state, chosen, dialog) = (state.clone(), chosen.clone(), dialog.clone());
+        move |window, cx| {
+            let entity = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let write = chosen.clone();
+            vec![
+                Dropdown::new(ID, &entity)
+                    .options(options())
+                    .group(
+                        ListboxGroup::new("Vegetables")
+                            .option(ListboxOption::new("carrot", "Carrot"))
+                            .option(ListboxOption::new("leek", "Leek")),
+                    )
+                    .multiselect(true)
+                    .selected_values(chosen.borrow().clone())
+                    .accessibility_label("Fruit")
+                    .on_change(move |values, _, _| *write.borrow_mut() = values.to_vec())
+                    .into_any_element(),
+                Dialog::new("dialog-0", &dialog)
+                    .title("Check")
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let entity = state.borrow().clone().expect("dropdown state");
+    common::activate(cx, window);
+
+    let status_id = assert_single_status(&announced_statuses(cx, window), None);
+
+    // Keyboard open lands on the first selected option.
+    on(cx, window, |window, cx| {
+        press(window, "tab", cx);
+        press(window, "down", cx);
+    });
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, window),
+            Some("Apple, selected, 1 of 6")
+        ),
+        status_id
+    );
+
+    // Space toggles off and announces the new unselected state while staying open.
+    on(cx, window, |window, cx| press(window, "space", cx));
+    assert!(chosen.borrow().is_empty());
+    assert!(on(cx, window, |_, cx| entity.read(cx).is_open()));
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, window), Some("Apple, 1 of 6")),
+        status_id
+    );
+
+    // Enter toggles back on and announces the new selected state.
+    on(cx, window, |window, cx| press(window, "enter", cx));
+    assert_eq!(*chosen.borrow(), [SharedString::from("apple")]);
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, window),
+            Some("Apple, selected, 1 of 6")
+        ),
+        status_id
+    );
+
+    // Moving to Banana and toggling with Space announces its new state.
+    on(cx, window, |window, cx| press(window, "down", cx));
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, window), Some("Banana, 2 of 6")),
+        status_id
+    );
+    on(cx, window, |window, cx| press(window, "space", cx));
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, window),
+            Some("Banana, selected, 2 of 6")
+        ),
+        status_id
+    );
+
+    // External selection change without keyboard toggle does not echo.
+    chosen.borrow_mut().retain(|v| v != "banana");
+    on(cx, window, |window, cx| window.render_frame(cx));
+    assert_eq!(
+        assert_single_status(
+            &announced_statuses(cx, window),
+            Some("Banana, selected, 2 of 6")
+        ),
+        status_id
+    );
+
+    // Pointer click on an option row toggles selection silently.
+    on(cx, window, |window, cx| {
+        window.click("banana", cx);
+        window.render_frame(cx);
+    });
+    assert!(chosen.borrow().iter().any(|v| v == "banana"));
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, window), None),
+        status_id
+    );
+
+    // Subsequent keyboard navigation resumes announcements.
+    on(cx, window, |window, cx| press(window, "down", cx));
+    assert_eq!(
+        assert_single_status(&announced_statuses(cx, window), Some("Blueberry, 3 of 6")),
+        status_id
+    );
+
+    // Opening a modal dialog in the same frame as navigation silences on the first frame.
+    on(cx, window, |window, cx| {
+        let stroke = gpui_kit::Keystroke::parse("down").unwrap();
+        let _ = window.dispatch_keystroke(stroke, cx);
+        dialog.open(window, cx);
+        window.draw(cx).clear(cx);
+        let first_active: Vec<_> = statuses_in_last_frame(window)
+            .into_iter()
+            .filter_map(|(id, _, aria)| aria["label"].as_str().map(|t| (id, t.to_string())))
+            .collect();
+        window.draw(cx).clear(cx);
+        let second_active: Vec<_> = statuses_in_last_frame(window)
+            .into_iter()
+            .filter_map(|(id, _, aria)| aria["label"].as_str().map(|t| (id, t.to_string())))
+            .collect();
+        assert!(
+            first_active.is_empty() && second_active.is_empty(),
+            "first={first_active:?}, second={second_active:?}"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn live_status_isolates_two_dropdowns_and_survives_cached_draws(cx: &mut TestAppContext) {
+    use common::{announced_statuses, assert_single_status, statuses_in_last_frame};
+    use gpui_kit::{Context, Render, StyleRefinement};
+
+    let first: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let second: Rc<RefCell<Option<Entity<DropdownState>>>> = Rc::default();
+    let window = mount(cx, SMALL_WINDOW, {
+        let (first, second) = (first.clone(), second.clone());
+        move |window, cx| {
+            let a = first
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            let b = second
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| DropdownState::new(window, cx)))
+                .clone();
+            vec![
+                Dropdown::new("first", &a)
+                    .options([
+                        ListboxOption::new("a1", "Alpha"),
+                        ListboxOption::new("a2", "Beta"),
+                    ])
+                    .accessibility_label("First")
+                    .into_any_element(),
+                Dropdown::new("second", &b)
+                    .options([
+                        ListboxOption::new("b1", "Gamma"),
+                        ListboxOption::new("b2", "Delta"),
+                    ])
+                    .accessibility_label("Second")
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let first = first.borrow().clone().unwrap();
+    let second = second.borrow().clone().unwrap();
+    common::activate(cx, window);
+
+    let statuses = announced_statuses(cx, window);
+    assert_eq!(statuses.len(), 2);
+    assert_ne!(statuses[0].0, statuses[1].0);
+    assert!(
+        statuses
+            .iter()
+            .all(|(_, _, aria)| aria.get("label").is_none())
+    );
+
+    on(cx, window, |window, cx| {
+        first.read(cx).focus_handle(cx).focus(window, cx);
+        window.render_frame(cx);
+        press(window, "down", cx);
+        press(window, "down", cx);
+    });
+    let active_texts: Vec<_> = announced_statuses(cx, window)
+        .into_iter()
+        .filter_map(|(_, _, aria)| aria["label"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(active_texts, ["Beta, 2 of 2"]);
+
+    // Focusing the second dropdown clears the first; opening the second announces only its option.
+    on(cx, window, |window, cx| {
+        second.read(cx).focus_handle(cx).focus(window, cx);
+        window.render_frame(cx);
+    });
+    cx.run_until_parked();
+    on(cx, window, |window, cx| {
+        window.render_frame(cx);
+        press(window, "down", cx);
+    });
+    let active_texts: Vec<_> = announced_statuses(cx, window)
+        .into_iter()
+        .filter_map(|(_, _, aria)| aria["label"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(active_texts, ["Gamma, 1 of 2"]);
+
+    // Cached host keeps the status node across unchanged draws.
+    struct Hosted {
+        state: Entity<DropdownState>,
+        _sub: gpui_kit::Subscription,
+    }
+    impl Hosted {
+        fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+            let state = cx.new(|cx| DropdownState::new(window, cx));
+            let _sub = cx.observe(&state, |_, _, cx| cx.notify());
+            Self { state, _sub }
+        }
+    }
+    impl Render for Hosted {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+            Dropdown::new("cached-dd", &self.state)
+                .options([
+                    ListboxOption::new("one", "One"),
+                    ListboxOption::new("two", "Two"),
+                ])
+                .accessibility_label("Cached")
+        }
+    }
+    let hosted: Rc<RefCell<Option<Entity<Hosted>>>> = Rc::default();
+    let cached_window = mount(cx, SMALL_WINDOW, {
+        let hosted = hosted.clone();
+        move |window, cx| {
+            let entity = hosted
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| Hosted::new(window, cx)))
+                .clone();
+            vec![
+                entity
+                    .cached(StyleRefinement::default().w(px(300.)).h(px(40.)))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let hosted = hosted.borrow().clone().unwrap();
+    common::activate(cx, cached_window);
+    let _ = announced_statuses(cx, cached_window);
+    on(cx, cached_window, |window, cx| {
+        hosted
+            .read(cx)
+            .state
+            .read(cx)
+            .focus_handle(cx)
+            .focus(window, cx);
+        window.render_frame(cx);
+        press(window, "down", cx);
+    });
+    let cached_id =
+        assert_single_status(&announced_statuses(cx, cached_window), Some("One, 1 of 2"));
+    for _ in 0..3 {
+        let statuses = on(cx, cached_window, |window, cx| {
+            window.draw(cx).clear(cx);
+            statuses_in_last_frame(window)
+        });
+        assert_eq!(
+            assert_single_status(&statuses, Some("One, 1 of 2")),
+            cached_id
+        );
+    }
+}

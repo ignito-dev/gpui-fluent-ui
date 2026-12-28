@@ -32,7 +32,7 @@ use gpui_kit::{
 pub(crate) use crate::field_look::FieldLook;
 use crate::icon::{IconSlot, dismiss_icon};
 use crate::input::InputAppearance;
-use crate::live_status::in_foreground_at_layer;
+use crate::live_status::{PoliteStatusSpec, in_foreground_at_layer, polite_status_anchor};
 use crate::menu::HitboxSlot;
 use crate::paint::border_on;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
@@ -255,6 +255,69 @@ pub(crate) fn option_status_id(entity_id: EntityId) -> ElementId {
 /// Whether the current render layer in `window` sits in the foreground.
 pub(crate) fn in_foreground(window: &Window, cx: &App) -> bool {
     in_foreground_at_layer(crate::layer::current(), window, cx)
+}
+
+/// Builds the polite live-region anchor for a `Dropdown` or `Select` option
+/// list, doing no work when no accessibility client is active.
+pub(crate) fn option_status(
+    state: &Entity<DropdownState>,
+    options: &[ListboxOption],
+    selected: &[SharedString],
+    disabled: bool,
+    window: &Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    if !window.is_a11y_active() {
+        return None;
+    }
+    let (focus, active, has_trigger) = {
+        let state = state.read(cx);
+        (
+            state.focus.clone(),
+            state.navigation.active.clone(),
+            state.navigation.trigger.is_some(),
+        )
+    };
+    let eligible =
+        !disabled && focus.is_focused(window) && has_trigger && in_foreground(window, cx);
+    let active_descriptor = active.as_ref().and_then(|active_key| {
+        options
+            .iter()
+            .enumerate()
+            .find(|(_, option)| option.value() == active_key)
+            .map(|(index, option)| OptionDescriptor {
+                key: option.value(),
+                name: option.text().as_ref(),
+                position: index + 1,
+                count: options.len(),
+                selected: selected.contains(option.value()),
+                disabled: option.is_disabled(),
+            })
+    });
+    let status_message = state.update(cx, |state, cx| {
+        state.navigation.resolve_announcement(
+            TextOverrides::current(cx),
+            eligible,
+            active_descriptor,
+        )
+    });
+    let weak_state = state.downgrade();
+    Some(polite_status_anchor(
+        PoliteStatusSpec {
+            key: state.entity_id(),
+            element_id: option_status_id(state.entity_id()),
+            owner_layer: crate::layer::current(),
+            focus: Some(focus),
+            is_open: Rc::new({
+                let weak = weak_state.clone();
+                move |cx| weak.upgrade().is_some_and(|s| s.read(cx).navigation.open)
+            }),
+            keep_node: Rc::new(move |_| weak_state.upgrade().is_some()),
+            message: status_message,
+        },
+        window,
+        cx,
+    ))
 }
 
 /// Formats one highlighted option for a polite live region:
@@ -1767,41 +1830,53 @@ impl RenderOnce for Dropdown {
 
         let weak_state = state.downgrade();
         // Chooses an option: replaces or toggles it in the selection, and
-        // closes a single-select list on the trigger.
-        let pick: PickHandler = Rc::new({
+        // closes a single-select list on the trigger. Keyboard toggles in a
+        // multiselect list announce the option's new state; pointer clicks
+        // stay silent.
+        let pick = {
             let state = weak_state.clone();
             let selected = selected.clone();
             let options = options.clone();
             let on_change = on_change.clone();
             let on_select = on_select.clone();
             let focus = focus.clone();
-            move |value, window, cx| {
-                let Some(option) = options.iter().find(|option| option.value == *value) else {
-                    return;
-                };
-                if option.disabled {
-                    return;
-                }
-                let Ok(()) = state.update(cx, |state, cx| {
-                    state.navigation.active = Some(value.clone());
+            Rc::new(
+                move |value: &SharedString,
+                      by_keyboard: bool,
+                      window: &mut Window,
+                      cx: &mut App| {
+                    let Some(option) = options.iter().find(|option| option.value == *value) else {
+                        return;
+                    };
+                    if option.disabled {
+                        return;
+                    }
+                    let Ok(()) = state.update(cx, |state, cx| {
+                        state.navigation.active = Some(value.clone());
+                        if !multiselect {
+                            state.navigation.close();
+                        } else if by_keyboard {
+                            state.navigation.keyboard = true;
+                            state.navigation.bump_announcement();
+                        } else {
+                            state.navigation.mute_announcement();
+                        }
+                        cx.notify();
+                    }) else {
+                        return;
+                    };
+                    if let Some(on_change) = on_change.as_ref() {
+                        on_change(&next_selection(&selected, value, multiselect), window, cx);
+                    }
                     if !multiselect {
-                        state.navigation.close();
+                        if let Some(on_select) = on_select.as_ref() {
+                            on_select(value, window, cx);
+                        }
+                        focus.focus(window, cx);
                     }
-                    cx.notify();
-                }) else {
-                    return;
-                };
-                if let Some(on_change) = on_change.as_ref() {
-                    on_change(&next_selection(&selected, value, multiselect), window, cx);
-                }
-                if !multiselect {
-                    if let Some(on_select) = on_select.as_ref() {
-                        on_select(value, window, cx);
-                    }
-                    focus.focus(window, cx);
-                }
-            }
-        });
+                },
+            )
+        };
 
         let pointer = Hover::of(self.id.clone(), window);
         let (sides, bottom) = look.overlays(disabled, focused, pointer.is_on(), &group);
@@ -1887,6 +1962,7 @@ impl RenderOnce for Dropdown {
 
         let clear = show_clear.then(|| {
             let on_change = on_change.clone();
+            let state = weak_state.clone();
             let focus = focus.clone();
             div()
                 .id(part::CLEAR_BUTTON)
@@ -1909,12 +1985,18 @@ impl RenderOnce for Dropdown {
                 )
                 .on_click(move |_: &ClickEvent, window, cx| {
                     cx.stop_propagation();
+                    let _ = state.update(cx, |state, cx| {
+                        state.navigation.mute_announcement();
+                        cx.notify();
+                    });
                     if let Some(on_change) = on_change.as_ref() {
                         on_change(&[], window, cx);
                     }
                     focus.focus(window, cx);
                 })
         });
+
+        let status = option_status(&state, &options, &self.selected, disabled, window, cx);
 
         let (trigger_hitbox, painted_opening) = {
             let nav = &state.read(cx).navigation;
@@ -1942,7 +2024,10 @@ impl RenderOnce for Dropdown {
                     })
                 }
             }),
-            on_pick: pick.clone(),
+            on_pick: Rc::new({
+                let pick = pick.clone();
+                move |value, window, cx| pick(value, false, window, cx)
+            }),
             on_dismiss: Rc::new({
                 let weak = weak_state.clone();
                 move |_, cx| {
@@ -1994,7 +2079,7 @@ impl RenderOnce for Dropdown {
                     };
                     let active = state.read(cx).navigation.active.clone();
                     match active {
-                        Some(value) => pick(&value, window, cx),
+                        Some(value) => pick(&value, true, window, cx),
                         None => state.update(cx, |state, cx| {
                             state.navigation.close();
                             cx.notify();
@@ -2025,6 +2110,7 @@ impl RenderOnce for Dropdown {
             .children(sides)
             .child(bottom)
             .child(measure(&self.state, DropdownState::navigation))
+            .children(status)
             .children(list);
 
         let keys_options = Rc::new(options);

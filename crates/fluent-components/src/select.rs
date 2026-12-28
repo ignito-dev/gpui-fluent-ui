@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use crate::dropdown::{
     FirstOption, Item, LIST_CONTEXT, LastOption, List, ListboxGroup, ListboxOption, Navigation,
-    PickHandler, flat, measure, typed_text,
+    PickHandler, flat, measure, option_status, typed_text,
 };
 use crate::input::InputAppearance;
 use crate::pointer::{GroupPressStyle as _, Hover};
@@ -607,6 +607,10 @@ impl RenderOnce for Select {
         let group: SharedString = format!("fluent-select-{}", self.state.entity_id()).into();
         let pointer = Hover::of(self.id.clone(), window);
         let [sides, bottom] = look.strokes(focused, pointer.is_on(), &group, theme);
+        let underline = focused.then(|| {
+            focus_underline(theme, ink.unwrap_or(theme.colors.compound_brand_stroke))
+                .into_any_element()
+        });
 
         // The texts of every option, laid over each other with no height:
         // the select is as wide as its widest option unless it is given a
@@ -684,6 +688,8 @@ impl RenderOnce for Select {
             .when(disabled, |this| this.cursor_not_allowed())
             .child(text_box)
             .child(icon);
+
+        let status = option_status(&state, &options, &selected, disabled, window, cx);
 
         let (trigger_hitbox, painted_opening) = {
             let nav = &state.read(cx).navigation;
@@ -789,13 +795,9 @@ impl RenderOnce for Select {
             .child(button)
             .child(sides)
             .child(bottom)
-            .when(focused, |this| {
-                this.child(focus_underline(
-                    theme,
-                    ink.unwrap_or(theme.colors.compound_brand_stroke),
-                ))
-            })
+            .children(underline)
             .child(measure(&self.state, navigation))
+            .children(status)
             .children(list);
 
         let keys_options = Rc::new(options);
