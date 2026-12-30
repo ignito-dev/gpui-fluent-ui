@@ -649,7 +649,7 @@ impl RenderOnce for FontPicker {
                 visible.len() > ROWS_IN_VIEW || height(visible.len()) > room,
             );
             let rows = (1..=ROWS_IN_VIEW)
-                .rfind(|&rows| height(rows) <= arrows.viewport())
+                .rfind(|&rows| height(rows) <= arrows.whole_rows_room())
                 .unwrap_or(1);
             let resized = std::mem::replace(&mut state.rows_in_view, rows) != rows;
             if state.navigation.open && (has_changed || resized) {
@@ -939,6 +939,7 @@ impl RenderOnce for FontPicker {
                 }
             } else {
                 Body::Rows {
+                    height: list_metrics.height(visible.len().min(state.read(cx).rows_in_view)),
                     families: Rc::new(visible),
                     sizes,
                     arrows,
@@ -1107,6 +1108,7 @@ impl RenderOnce for FontPicker {
 enum Body {
     /// The families the query leaves, in a virtual list.
     Rows {
+        height: Pixels,
         families: Rc<Vec<SharedString>>,
         sizes: Rc<Vec<Size<Pixels>>>,
         arrows: crate::popup_scroll::PopupScroll,
@@ -1208,6 +1210,7 @@ impl Surface {
         let dismiss = self.rows.on_dismiss.clone();
         let body = match self.body {
             Body::Rows {
+                height,
                 families,
                 sizes,
                 arrows,
@@ -1283,7 +1286,7 @@ impl Surface {
                     // The rows out of view are not built, so only the list
                     // knows how many there are.
                     .aria_size_of_set(count)
-                    .h(metrics.height(count).min(arrows.viewport()))
+                    .h(height.min(arrows.whole_rows_room()))
                     .p(outer_pad)
                     .child(list);
                 arrows.surround(div(), viewport).into_any_element()

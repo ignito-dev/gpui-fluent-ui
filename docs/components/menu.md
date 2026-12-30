@@ -138,11 +138,11 @@ the keyboard to bring rows into view. Scrolling a parent menu closes its
 submenu and cancels any pending hover delay. Moving rows under a stationary
 pointer leaves focus where it was.
 
-Long menus show an arrow above and below the commands. Rest the pointer
-on an arrow to scroll one command at a time. Click or tap to move a page
-with one row of overlap. A smaller, dimmed arrow marks the end. Both
-arrows shrink or disappear to leave room for a row in a very low window.
-They take no focus and add no items to the menu.
+A long menu shows a down arrow at the start, both arrows in the middle
+and an up arrow at the end. Rest the pointer on an arrow to scroll one
+command at a time. Click or tap to move a page with one row of overlap.
+In a very low window the arrows shrink or disappear to leave room for a
+row. They take no focus and add no items to the menu.
 
 ## Secondary text
 

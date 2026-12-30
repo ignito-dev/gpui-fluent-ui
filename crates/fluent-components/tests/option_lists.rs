@@ -524,10 +524,12 @@ fn the_keyboard_shows_every_row_of_a_compact_list(cx: &mut TestAppContext) {
         let (window, _) = control.open(cx, Content::plain(LAST + 1), None);
         on(cx, window, |window, cx| {
             let at_start = |window: &Window, cx: &App| {
+                common::assert_arrows(window, false, true);
                 let case = format!("{control:?} at the start");
                 assert_list_at_start(window, part::LISTBOX, id(0), &case, cx);
             };
             let at_end = |window: &Window, cx: &App| {
+                common::assert_arrows(window, true, false);
                 let case = format!("{control:?} at the end");
                 assert_list_at_end(window, part::LISTBOX, id(LAST), &case, cx);
             };
@@ -667,7 +669,7 @@ fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
             let height = if control == FontPicker {
                 px(8. + 24. * 8.)
             } else {
-                SMALL_WINDOW.height - px(16.) - px(32.)
+                SMALL_WINDOW.height - px(16.) - px(16.)
             };
             assert_eq!(list.size.height, height, "{control:?}");
             let whole = (0..60)
@@ -677,7 +679,7 @@ fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
                     list.top() <= row.top() && row.bottom() <= list.bottom()
                 })
                 .count();
-            let expected = if control == FontPicker { 8 } else { 17 };
+            let expected = if control == FontPicker { 8 } else { 18 };
             assert_eq!(whole, expected, "{control:?}");
         });
     }
@@ -710,7 +712,8 @@ fn snapped_font_rows_stay_aligned_through_repeated_steps(cx: &mut TestAppContext
             w.set_scale_factor(scale);
             w.render_frame(cx);
             w.render_frame(cx);
-            let top = bounds_of(w, id(0)).top();
+            common::assert_arrows(w, false, true);
+            let top = bounds_of(w, id(0)).top() - common::list_viewport(w, part::LISTBOX).top();
             w.hover("popup-scroll-down", cx);
             top
         });
@@ -724,7 +727,8 @@ fn snapped_font_rows_stay_aligned_through_repeated_steps(cx: &mut TestAppContext
             cx.run_until_parked();
             on(cx, handle, |w, cx| {
                 w.render_frame(cx);
-                let y = bounds_of(w, id(at)).top();
+                common::assert_arrows(w, true, true);
+                let y = bounds_of(w, id(at)).top() - common::list_viewport(w, part::LISTBOX).top();
                 assert!(
                     (y - top).abs() < px(0.01),
                     "step {at} at {scale}x, {y:?} vs {top:?}"
@@ -781,5 +785,55 @@ fn snapped_font_rows_fit_exactly_eight_families(cx: &mut TestAppContext) {
             assert_eq!(w.scale_factor(), 1.);
             assert_eq!(w.try_find("popup-scroll-down").is_some(), overflow);
         });
+    }
+}
+
+#[gpui_kit::test]
+fn slight_overflow_keeps_the_list_full_and_each_edge_stable(cx: &mut TestAppContext) {
+    let (handle, _) = Dropdown.open(cx, Content::plain(8), None);
+    let content = on(cx, handle, |w, _| bounds_of(w, part::LISTBOX).size.height);
+    for excess in [1., 8., 16., 24., 32.] {
+        let room = content - px(excess);
+        cx.simulate_window_resize(handle, gpui_kit::size(SMALL_WINDOW.width, room + px(16.)));
+        cx.run_until_parked();
+        for (dy, up, down) in [
+            (0., false, true),
+            (-1., true, true),
+            (-100., true, false),
+            (1., true, true),
+            (100., false, true),
+        ] {
+            on(cx, handle, |w, cx| {
+                if dy != 0. {
+                    w.scroll(
+                        part::LISTBOX,
+                        ScrollDelta::Pixels(point(px(0.), px(dy))),
+                        cx,
+                    );
+                }
+                for _ in 0..3 {
+                    w.render_frame(cx);
+                }
+                common::assert_arrows(w, up, down);
+                let view = common::list_viewport(w, part::LISTBOX);
+                let strips = if up && down { px(32.) } else { px(16.) };
+                assert_eq!(view.size.height + strips, room, "{excess} px, wheel {dy}");
+                if !up {
+                    assert_list_at_start(w, part::LISTBOX, id(0), "at start", cx);
+                }
+                if !down {
+                    assert_list_at_end(w, part::LISTBOX, id(7), "at end", cx);
+                }
+            });
+            common::settle_frames(cx, handle);
+        }
+        on(cx, handle, |w, cx| {
+            for (key, at) in [("end", 7), ("up", 6), ("home", 0), ("down", 1)] {
+                press(w, key, cx);
+                assert_ring(w, at, key, cx);
+                common::assert_arrows(w, at >= 6, at < 6);
+            }
+        });
+        common::settle_frames(cx, handle);
     }
 }

@@ -454,10 +454,11 @@ fn the_list_shows_at_most_eight_rows_and_builds_only_those_in_view(cx: &mut Test
     open_with_pointer(cx, &mounted);
     on(cx, mounted.window, |window, _| {
         assert_eq!(ROWS_IN_VIEW, 8);
+        common::assert_arrows(window, false, true);
         let list = common::list_viewport(window, part::LISTBOX);
         assert_eq!(
             window.find(part::LISTBOX).bounds().size.height,
-            list.size.height + px(32.)
+            list.size.height + px(16.)
         );
         assert_eq!(list.size.height, px(4. + 8. * 32. + 7. * 2. + 4.));
         let built = built_rows(window);
@@ -1813,5 +1814,24 @@ fn snapped_font_gaps_keep_the_selection_centred_and_steps_aligned(cx: &mut TestA
         let view = common::list_viewport(w, part::LISTBOX);
         let row = w.find("Family 11").bounds();
         assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
+    });
+}
+
+#[gpui_kit::test]
+fn paging_eight_families_keeps_one_whole_row_of_overlap(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, many_families(), None, |p| p);
+    open_with_pointer(cx, &mounted);
+    on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        for (arrow, first, last, up) in [
+            ("popup-scroll-down", "Family 07", "Family 14", true),
+            ("popup-scroll-up", "Family 00", "Family 07", false),
+        ] {
+            w.click(arrow, cx);
+            w.render_frame(cx);
+            common::assert_arrows(w, up, true);
+            common::assert_list_at_start(w, part::LISTBOX, first, "page", cx);
+            common::assert_list_at_end(w, part::LISTBOX, last, "page", cx);
+        }
     });
 }

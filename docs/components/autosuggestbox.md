@@ -61,8 +61,9 @@ discard responses for superseded queries. The application controls fetching,
 debouncing, matching and ranking. Use the suggestion key for identity even
 if its label happens to equal the typed text.
 
-When the list overflows, arrows appear above and below it. Hover to
-scroll by row. Click or tap to move a page with one row of overlap.
+An arrow appears at each edge where more rows are out of view. Hover
+over an arrow to scroll by row. Click or tap to move a page with one
+row of overlap.
 
 ## Keyboard and accessibility
 

@@ -6,8 +6,9 @@ use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{ElementExt as _, TestSupportExt as _};
 use gpui_kit::{
-    App, InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Task, Window, div, point,
+    App, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, ParentElement, Pixels, RenderOnce, ScrollEvent, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, point,
     prelude::FluentBuilder as _, px, svg,
 };
 
@@ -100,8 +101,23 @@ impl PopupScroll {
         self.strip > Pixels::ZERO
     }
 
-    pub fn viewport(&self) -> Pixels {
+    // Virtual lists size to whole rows. Keep their page size stable as the
+    // popup grows or shrinks by one strip, so a pending scroll_to_item
+    // remains valid and a change of direction never recentres the list.
+    pub fn whole_rows_room(&self) -> Pixels {
         (self.room - self.strip * 2.).max(Pixels::ZERO)
+    }
+
+    // Measured lists fill the available space, including the space returned
+    // by a disappearing strip. The handle clamps to the new end in prepaint.
+    pub fn viewport(&self) -> Pixels {
+        let mut height = self.room;
+        for down in [false, true] {
+            if self.can_scroll(down) {
+                height -= self.strip;
+            }
+        }
+        height.max(Pixels::ZERO)
     }
 
     pub fn surround<P: ParentElement>(self, parent: P, list: impl IntoElement) -> P {
@@ -109,7 +125,7 @@ impl PopupScroll {
         let measured = overflows(&self.handle, self.room);
         let ends = [self.can_scroll(false), self.can_scroll(true)];
         let arrow = |down| {
-            shown.then(|| Arrow {
+            (shown && self.can_scroll(down)).then(|| Arrow {
                 scroll: self.clone(),
                 down,
             })
@@ -180,7 +196,19 @@ impl PopupScroll {
         // With only one row in view, move to the next command. A pixel
         // page can otherwise leave only a heading or two partial rows.
         let next = if page && height >= self.pitch * 2. {
-            at + direction * (height - self.pitch)
+            if self.tops.is_none() {
+                let rows = (height / self.pitch).round();
+                at + direction * self.pitch * (rows - 1.)
+            } else if down {
+                at + height - self.pitch
+            } else if at <= self.room - self.strip - self.pitch {
+                // The first page gets the top strip back.
+                Pixels::ZERO
+            } else {
+                // Leaving the end brings back the bottom strip. Overlap
+                // the previous page by a row in the smaller viewport.
+                at - self.whole_rows_room() + self.pitch
+            }
         } else if let Some(tops) = &self.tops {
             let rows = tops.0.borrow();
             let stop = |top: &Pixels| window.pixel_snap(*top - self.inset);
@@ -214,6 +242,39 @@ pub(crate) fn overflows(handle: &ScrollHandle, room: Pixels) -> bool {
 
 type Repeat = Rc<RefCell<Option<Task<()>>>>;
 
+/// A strip that moved away from the pointer can no longer receive its
+/// events. Stop the repeat on the next real input anywhere in the window.
+fn stop_on_input(timer: Repeat) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let exited = timer.clone();
+            window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| {
+                exited.take();
+            });
+            let pointer = window.mouse_position();
+            if bounds.contains(&pointer) {
+                return;
+            }
+            let moved = timer.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, _, _, _| {
+                if event.position != pointer {
+                    moved.take();
+                }
+            });
+            let pressed = timer.clone();
+            window.on_mouse_event(move |_: &MouseDownEvent, _, _, _| {
+                pressed.take();
+            });
+            window.on_mouse_event(move |_: &ScrollEvent, _, _, _| {
+                timer.take();
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
 #[derive(IntoElement)]
 struct Arrow {
     scroll: PopupScroll,
@@ -236,40 +297,26 @@ impl RenderOnce for Arrow {
                 (state.clone(), state)
             })
         });
-        let live = scroll.can_scroll(down);
-        if !live || window.last_input_was_keyboard() || window.last_input_was_touch() {
+        if window.last_input_was_keyboard() || window.last_input_was_touch() {
             timer.take();
         }
         let hover = Hover::of(id, window);
         let theme = cx.fluent();
         let c = &theme.colors;
-        let (ink, background, line, size) = if !live {
-            (
-                c.neutral_foreground_disabled,
-                c.neutral_background_1,
-                c.neutral_foreground_disabled,
-                px(11.),
-            )
-        } else if hover.is_on() {
-            (
-                c.neutral_foreground_2_hover,
-                c.neutral_background_1_hover,
-                c.neutral_stroke_2,
-                px(14.),
-            )
+        let (ink, background) = if hover.is_on() {
+            (c.neutral_foreground_2_hover, c.neutral_background_1_hover)
         } else {
-            (
-                c.neutral_foreground_2,
-                c.neutral_background_1,
-                c.neutral_stroke_2,
-                px(14.),
-            )
+            (c.neutral_foreground_2, c.neutral_background_1)
         };
         let stroke = theme
             .stroke
             .thin
             .min((scroll.strip - px(1.)).max(Pixels::ZERO));
         let pointer = window.mouse_position();
+        // A virtual popup grows by a strip when scrolling away from an
+        // edge. Keep repeating under a stationary pointer even if the
+        // arrow moves. Once outside, there won't be another hover exit.
+        let repeating_virtual = scroll.tops.is_none() && timer.borrow().is_some();
         let strip = div()
             .id(id)
             .test_support()
@@ -287,11 +334,11 @@ impl RenderOnce for Arrow {
                     strip.border_b(stroke)
                 }
             })
-            .border_color(line)
+            .border_color(c.neutral_stroke_2)
             .child(
                 svg()
                     .path(icon.path())
-                    .size(size.min(scroll.strip - stroke))
+                    .size(px(14.).min(scroll.strip - stroke))
                     .text_color(ink),
             )
             .on_scroll({
@@ -304,41 +351,39 @@ impl RenderOnce for Arrow {
                     cx.stop_propagation();
                 }
             })
-            .when(live, |strip| {
-                strip
-                    .on_hover({
-                        let timer = timer.clone();
-                        move |on, _, _| {
-                            if !on {
-                                timer.take();
-                            }
-                        }
-                    })
-                    // A layout change or key press under a resting pointer
-                    // must never start scrolling.
-                    .on_mouse_move({
-                        let scroll = scroll.clone();
-                        let timer = timer.clone();
-                        move |event, window, cx| {
-                            if event.position == pointer
-                                || event.pressed_button.is_some()
-                                || cx.has_active_drag()
-                            {
-                                return;
-                            }
-
-                            // Small movements within a strip must not restart the delay.
-                            timer
-                                .borrow_mut()
-                                .get_or_insert_with(|| scroll.repeat(down, window, cx));
-                        }
-                    })
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            .on_hover({
+                let timer = timer.clone();
+                move |on, window, _| {
+                    if !on && (!repeating_virtual || window.mouse_position() != pointer) {
                         timer.take();
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        scroll.step(down, true, window);
-                    })
+                    }
+                }
+            })
+            .children(repeating_virtual.then(|| stop_on_input(timer.clone())))
+            // A layout change or key press under a resting pointer
+            // must never start scrolling.
+            .on_mouse_move({
+                let scroll = scroll.clone();
+                let timer = timer.clone();
+                move |event, window, cx| {
+                    if event.position == pointer
+                        || event.pressed_button.is_some()
+                        || cx.has_active_drag()
+                    {
+                        return;
+                    }
+
+                    // Small movements within a strip must not restart the delay.
+                    timer
+                        .borrow_mut()
+                        .get_or_insert_with(|| scroll.repeat(down, window, cx));
+                }
+            })
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                timer.take();
+                window.prevent_default();
+                cx.stop_propagation();
+                scroll.step(down, true, window);
             });
         hover.track(strip)
     }

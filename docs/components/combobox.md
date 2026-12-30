@@ -154,8 +154,9 @@ impl Render for Pets {
 The example is on the gallery's Combobox page. It has no reference case:
 it is two components that have theirs.
 
-When the list overflows, arrows appear above and below it. Hover to
-scroll by row. Click or tap to move a page with one row of overlap.
+An arrow appears at each edge where more rows are out of view. Hover
+over an arrow to scroll by row. Click or tap to move a page with one
+row of overlap.
 
 ## Keyboard and accessibility
 

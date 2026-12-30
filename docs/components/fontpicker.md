@@ -134,8 +134,9 @@ Style and size are not the picker's: compose a `Dropdown` of styles and a
 does. GPUI knows family names only, so whether a family has a bold or an
 italic face is the application's to find out.
 
-When the list overflows, arrows appear above and below it. Hover to
-scroll by row. Click or tap to move a page with one row of overlap.
+An arrow appears at each edge where more rows are out of view. Hover
+over an arrow to scroll by row. Click or tap to move a page with one
+row of overlap.
 
 ## Keyboard and accessibility
 

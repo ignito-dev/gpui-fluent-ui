@@ -373,6 +373,7 @@ fn a_list_opens_on_an_option_in_the_middle_with_its_ring_whole(cx: &mut TestAppC
         press(window, "tab", cx);
         press(window, "down", cx);
         assert_option_ring_is_whole(window, part::LISTBOX, "s20", "opened", cx);
+        common::assert_arrows(window, true, true);
         let placed = bounds_of(window, "s20");
         window.render_frame(cx);
         assert_eq!(
@@ -401,6 +402,7 @@ fn a_list_that_fits_does_not_scroll(cx: &mut TestAppContext) {
         press(window, "tab", cx);
         for key in ["down", "home", "end", "up"] {
             press(window, key, cx);
+            common::assert_arrows(window, false, false);
             assert_list_at_start(window, part::LISTBOX, "red", key, cx);
             assert_list_at_end(window, part::LISTBOX, "violet", key, cx);
         }

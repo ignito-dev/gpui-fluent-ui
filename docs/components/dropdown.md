@@ -84,8 +84,9 @@ The open list hangs below the trigger and is as wide. The readers
 `is_open()`, `set_open(bool, cx)` and `active()`, and is `Focusable`, so the
 view can focus the trigger.
 
-When the list overflows, arrows appear above and below it. Hover to
-scroll by row. Click or tap to move a page with one row of overlap.
+An arrow appears at each edge where more rows are out of view. Hover
+over an arrow to scroll by row. Click or tap to move a page with one
+row of overlap.
 
 ## Keyboard and accessibility
 

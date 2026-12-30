@@ -785,11 +785,26 @@ pub fn list_viewport(window: &Window, listbox: &'static str) -> Bounds<Pixels> {
         .try_find("popup-scroll-up")
         .filter(|up| bounds.contains(&up.bounds().center()))
     {
-        let bottom = window.find("popup-scroll-down").bounds().top();
+        bounds.size.height = bounds.bottom() - up.bounds().bottom();
         bounds.origin.y = up.bounds().bottom();
-        bounds.size.height = bottom - bounds.top();
+    }
+    if let Some(down) = window
+        .try_find("popup-scroll-down")
+        .filter(|down| bounds.contains(&down.bounds().center()))
+    {
+        bounds.size.height = down.bounds().top() - bounds.top();
     }
     bounds
+}
+
+#[track_caller]
+pub fn assert_arrows(window: &Window, up: bool, down: bool) {
+    assert_eq!(window.try_find("popup-scroll-up").is_some(), up, "up arrow");
+    assert_eq!(
+        window.try_find("popup-scroll-down").is_some(),
+        down,
+        "down arrow"
+    );
 }
 
 /// Checks that the option `value` of the open list `listbox` has its keyboard
@@ -862,7 +877,7 @@ pub fn check_grouped_arrows(
     viewport: &'static str,
     hover: bool,
 ) {
-    let view = on(cx, handle, |w, cx| {
+    on(cx, handle, |w, cx| {
         w.render_frame(cx);
         w.render_frame(cx);
         let view = list_viewport(w, viewport);
@@ -872,7 +887,6 @@ pub fn check_grouped_arrows(
             "{first:?} in {view:?}"
         );
         assert!(view.size.height < first.size.height * 2.);
-        view
     });
     for (arrow, ids) in [
         ("popup-scroll-down", ["b", "c", "d"]),
@@ -895,12 +909,17 @@ pub fn check_grouped_arrows(
             }
             on(cx, handle, |w, cx| {
                 w.render_frame(cx);
+                let view = list_viewport(w, viewport);
                 let row = bounds_of(w, id);
                 assert!(
                     row.top() >= view.top() && row.bottom() <= view.bottom(),
                     "{arrow} to {id}, hover {hover}, {row:?} in {view:?}"
                 );
-                assert_eq!(row.top() - view.top(), view.bottom() - row.bottom());
+                if id != "d" {
+                    assert_eq!(row.top() - view.top(), view.bottom() - row.bottom());
+                } else {
+                    assert_arrows(w, true, false);
+                }
             });
         }
     }

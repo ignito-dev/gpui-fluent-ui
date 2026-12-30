@@ -693,8 +693,10 @@ pub(crate) struct ListScroll {
     active: LayoutSlot,
     /// The box of its group's label, when it is the group's first option.
     label: LayoutSlot,
-    /// Row pitch and viewport height in the previous layout.
+    /// Row pitch and available room before inserting arrows.
     last_layout: Rc<Cell<Option<(Pixels, Pixels)>>>,
+    /// Retry a reveal if it made another strip appear and clipped the row.
+    last_reveal: Rc<Cell<Option<(Pixels, Pixels)>>>,
     tops: crate::popup_scroll::RowTops,
 }
 
@@ -726,11 +728,17 @@ impl ListScroll {
             metrics.height(theme),
             window.pixel_snap(theme.spacing.horizontal.xs),
         );
-        let layout = (metrics.pitch(theme), arrows.viewport());
-        if self
+        let layout = (metrics.pitch(theme), room);
+        let resized = self
             .last_layout
             .replace(Some(layout))
-            .is_some_and(|before| before != layout)
+            .is_some_and(|before| before != layout);
+        let clipped = self.last_reveal.take().is_some_and(|(height, offset)| {
+            self.handle.offset().y == offset && arrows.viewport() < height
+        });
+        // A wheel, arrow or thumb move can also change the viewport height.
+        // In that case the active option is allowed to scroll out of sight.
+        if (resized || clipped)
             && self.pending.get().is_none()
             && let Some(at) = active
         {
@@ -885,6 +893,11 @@ impl Element for ListScrollPart {
             let ring = crate::focus::snapped_stroke(window, theme.stroke.thick);
             let padding = window.pixel_snap(theme.spacing.horizontal.xs);
             self.scroll.reveal(bounds, row, label, ring, padding, to);
+            self.child.prepaint(window, cx);
+            self.scroll
+                .last_reveal
+                .set(Some((bounds.size.height, self.scroll.handle.offset().y)));
+            return;
         }
         self.child.prepaint(window, cx);
     }

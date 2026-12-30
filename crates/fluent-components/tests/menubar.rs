@@ -1996,6 +1996,7 @@ fn dragging_from_a_title_across_a_scroll_arrow_does_not_pick(cx: &mut TestAppCon
         w.click("tools", cx);
         w.render_frame(cx);
         w.render_frame(cx);
+        common::assert_arrows(w, false, true);
         let down = bounds_of(w, "popup-scroll-down").center();
         let first = bounds_of(w, ("tool", 0usize));
         assert!(!bounds_of(w, menu_part::SURFACE).contains(&title));

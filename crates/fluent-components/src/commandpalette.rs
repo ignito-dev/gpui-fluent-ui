@@ -651,7 +651,7 @@ impl RenderOnce for CommandPalette {
                 Pixels::ZERO,
                 overflows,
             );
-            let list_height = arrows.viewport();
+            let list_height = arrows.whole_rows_room();
             let height = if overflows && list_height >= row_height {
                 row_height * (list_height / row_height).floor()
             } else {

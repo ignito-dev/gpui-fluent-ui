@@ -96,8 +96,9 @@ every appearance keeps a stroke's room on all four sides, so an underline
 select is as tall as the others; a filled select draws no stroke, in high
 contrast too; and the focus underline keeps its colour while pressed.
 
-When the list overflows, arrows appear above and below it. Hover to
-scroll by row. Click or tap to move a page with one row of overlap.
+An arrow appears at each edge where more rows are out of view. Hover
+over an arrow to scroll by row. Click or tap to move a page with one
+row of overlap.
 
 ## Keyboard and accessibility
 

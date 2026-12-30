@@ -90,6 +90,7 @@ fn stage(
             state.open(window, cx);
         });
         window.render_frame(cx);
+        window.render_frame(cx);
         (palette, subscription)
     });
     Stage {
@@ -383,13 +384,15 @@ fn large_results_use_viewport_width_height_and_virtual_rows(cx: &mut TestAppCont
     on(cx, stage.window, |window, cx| {
         let surface = bounds_of(window, "palette");
         assert_eq!(surface.size.width, px(468.));
-        // 60% of the window is 240px, of which whole rows fill 237.
-        assert_eq!(surface.size.height, px(237.));
+        // Five whole rows and just the bottom arrow.
+        assert_eq!(surface.size.height, px(221.));
         assert_eq!(surface.left(), px(16.));
         assert!(window.try_find("row-0").is_some());
         assert!(window.try_find("row-100").is_none());
         key(window, "pagedown", cx);
         assert_eq!(window.find("row-5").selected(), Some(true));
+        common::assert_arrows(window, true, true);
+        assert_eq!(bounds_of(window, "palette").size.height, px(237.));
         key(window, "pageup", cx);
         assert_eq!(window.find("row-0").selected(), Some(true));
         key(window, "up", cx);
@@ -1170,7 +1173,7 @@ fn rows_box(window: &Window, cx: &App) -> Bounds<Pixels> {
     if window.try_find("popup-scroll-up").is_some() {
         return common::list_viewport(window, part::RESULTS);
     }
-    let mut rows = bounds_of(window, part::RESULTS);
+    let mut rows = common::list_viewport(window, part::RESULTS);
     rows.origin.y += gap;
     rows.size.height -= gap;
     rows
@@ -1311,6 +1314,7 @@ fn the_keyboard_moves_by_whole_rows(cx: &mut TestAppContext) {
             window.render_frame(cx);
             let area = rows_box(window, cx);
             let page = (area.size.height / bounds_of(window, "row-0").size.height).round() as usize;
+            let page_height = area.size.height;
             assert!(page > 1);
             let step = |window: &mut Window, stroke: &str, expected: usize, cx: &mut App| {
                 key(window, stroke, cx);
@@ -1319,11 +1323,12 @@ fn the_keyboard_moves_by_whole_rows(cx: &mut TestAppContext) {
                 let row = window.find(id.clone());
                 assert_eq!(row.selected(), Some(true), "{context}");
                 let row = row.bounds();
+                let area = rows_box(window, cx);
                 assert!(
                     row.top() > area.top() - px(0.1) && row.bottom() < area.bottom() + px(0.1),
                     "{context}: {row:?} outside {area:?}"
                 );
-                assert_eq!(area, rows_box(window, cx), "{context}");
+                assert_eq!(area.size.height, page_height, "{context}");
                 assert_whole_rows(window, cx, 60, &context);
             };
             step(window, "pagedown", page, cx);
@@ -1428,11 +1433,13 @@ fn popup_arrows_page_virtual_results_without_moving_query_focus(cx: &mut TestApp
     on(cx, stage.window, |window, cx| {
         let editor = window.focused(cx).expect("the query has focus");
         let view = rows_box(window, cx);
+        common::assert_arrows(window, false, true);
         let last = bounds_of(window, "row-4");
         assert_eq!(last.bottom(), view.bottom());
         window.click("popup-scroll-down", cx);
         window.render_frame(cx);
-        assert_eq!(bounds_of(window, "row-4").top(), view.top());
+        common::assert_arrows(window, true, true);
+        assert_eq!(bounds_of(window, "row-4").top(), rows_box(window, cx).top());
         assert!(editor.is_focused(window));
         key(window, "down", cx);
         assert_eq!(window.find("row-1").selected(), Some(true));
@@ -1506,6 +1513,8 @@ fn paging_counts_headings_and_reaches_disabled_rows_in_rtl(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn snapped_palette_steps_stay_on_whole_rows(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestEventExt as _;
+
     let stage = stage(cx, SMALL_WINDOW, [files(60)]);
     on(cx, stage.window, |w, cx| {
         fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(1.12), cx);
@@ -1522,5 +1531,15 @@ fn snapped_palette_steps_stay_on_whole_rows(cx: &mut TestAppContext) {
         // Twenty rows, including the heading above the first file.
         assert!(near(bounds_of(w, "row-19").top(), rows_box(w, cx).top()));
         assert_whole_rows(w, cx, 60, "twenty hover steps");
+        // The bottom strip moved away when the top one appeared.
+        // A real pointer move away from both strips still stops repeat.
+        w.pointer_move(gpui_kit::point(px(0.), px(0.)), None, cx);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    on(cx, stage.window, |w, cx| {
+        w.render_frame(cx);
+        assert!(near(bounds_of(w, "row-19").top(), rows_box(w, cx).top()));
     });
 }

@@ -3,7 +3,8 @@
 ## 0.3.6-alpha (unreleased)
 
 - **Visible change.** Long menus, popup lists and command palette results now
-  show scroll arrows. Hover to scroll one row at a time. Click or tap to page.
+  show arrows only in directions you can scroll. Hover to scroll one row
+  at a time. Click or tap to page.
 
 - Hiding a modal after its first frame no longer causes a panic when
   `TitleBar` is nested up to four layers deep in GPUI `deferred` elements.

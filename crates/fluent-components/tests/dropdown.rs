@@ -1981,17 +1981,19 @@ fn popup_arrows_leave_focus_selection_and_the_accessible_list_alone(cx: &mut Tes
     };
     let before = options(cx);
     assert_eq!(before.len(), 6);
-    cx.simulate_window_resize(handle, gpui_kit::size(px(640.), px(180.)));
+    cx.simulate_window_resize(handle, gpui_kit::size(px(640.), px(160.)));
     cx.run_until_parked();
     on(cx, handle, |w, cx| {
         w.render_frame(cx);
         w.render_frame(cx);
         let view = common::list_viewport(w, part::LISTBOX);
+        common::assert_arrows(w, false, true);
         let first = bounds_of(w, "apple");
         w.click("popup-scroll-down", cx);
         w.render_frame(cx);
         assert_eq!(
-            first.top() - bounds_of(w, "apple").top(),
+            first.top() - view.top() + common::list_viewport(w, part::LISTBOX).top()
+                - bounds_of(w, "apple").top(),
             view.size.height - first.size.height
         );
         assert!(trigger_focused(&mounted, w, cx));
@@ -2029,9 +2031,16 @@ fn hover_timer_stops_on_leave_or_at_the_end(cx: &mut TestAppContext) {
         press(w, "tab", cx);
         press(w, "down", cx);
     });
-    for stop in ["leave", "end"] {
+    for stop in ["leave", "end", "start"] {
         let first = on(cx, handle, |w, cx| {
-            w.hover("popup-scroll-down", cx);
+            w.hover(
+                if stop == "start" {
+                    "popup-scroll-up"
+                } else {
+                    "popup-scroll-down"
+                },
+                cx,
+            );
             bounds_of(w, "apple")
         });
         cx.executor().advance_clock(Duration::from_millis(310));
@@ -2057,7 +2066,14 @@ fn hover_timer_stops_on_leave_or_at_the_end(cx: &mut TestAppContext) {
             w.render_frame(cx);
             match stop {
                 "leave" => assert_list_at_start(w, part::LISTBOX, "banana", "one step", cx),
-                _ => assert_list_at_end(w, part::LISTBOX, "item-19", "end", cx),
+                "end" => {
+                    common::assert_arrows(w, true, false);
+                    assert_list_at_end(w, part::LISTBOX, "item-19", "end", cx);
+                }
+                _ => {
+                    common::assert_arrows(w, false, true);
+                    assert_list_at_start(w, part::LISTBOX, "apple", "start", cx);
+                }
             }
         });
     }

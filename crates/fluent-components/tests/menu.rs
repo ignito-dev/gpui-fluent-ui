@@ -499,18 +499,23 @@ mod scrolling {
             },
             unchanged,
         );
-        let top = on(cx, handle, |w, cx| {
+        on(cx, handle, |w, cx| {
             open(w, cx);
             w.hover(DOWN, cx);
-            assert_eq!(bounds_of(w, UP).size.height, px(16.));
+            common::assert_arrows(w, false, true);
             assert_eq!(bounds_of(w, DOWN).size.height, px(16.));
-            bounds_of(w, "one").top()
+            assert_eq!(bounds_of(w, "one").top(), bounds_of(w, "menu-scroll").top());
         });
         for (ms, id) in [(299, "one"), (1, "two"), (99, "two"), (1, "three")] {
             wait(cx, ms);
             on(cx, handle, |w, cx| {
                 w.render_frame(cx);
-                assert_eq!(bounds_of(w, id).top(), top, "{id}");
+                common::assert_arrows(w, id != "one", true);
+                assert_eq!(
+                    bounds_of(w, id).top(),
+                    bounds_of(w, "menu-scroll").top(),
+                    "{id}"
+                );
                 if ms == 299 || ms == 99 {
                     w.pointer_move(w.mouse_position() + point(px(1.), px(0.)), None, cx);
                 }
@@ -523,13 +528,16 @@ mod scrolling {
         no_repeat(cx, handle);
         on(cx, handle, |w, cx| {
             w.render_frame(cx);
-            assert_eq!(bounds_of(w, "three").top(), top);
+            assert_eq!(
+                bounds_of(w, "three").top(),
+                bounds_of(w, "menu-scroll").top()
+            );
             w.hover(UP, cx);
         });
         wait(cx, 300);
         on(cx, handle, |w, cx| {
             w.render_frame(cx);
-            assert_eq!(bounds_of(w, "two").top(), top);
+            assert_eq!(bounds_of(w, "two").top(), bounds_of(w, "menu-scroll").top());
             w.press("escape", cx);
             assert!(!is_open(w));
         });
@@ -549,17 +557,20 @@ mod scrolling {
                 open_by_keyboard(w, cx);
                 let first = bounds_of(w, "more");
                 let page = bounds_of(w, "menu-scroll").size.height - first.size.height;
-                assert!(bounds_of(w, "menu-scroll").top() > bounds_of(w, UP).bottom());
+                common::assert_arrows(w, false, true);
                 assert!(bounds_of(w, "menu-scroll").bottom() < bounds_of(w, DOWN).top());
-                w.click(UP, cx);
-                assert_eq!(bounds_of(w, "more"), first);
+                assert_eq!(bounds_of(w, "menu-scroll").top(), first.top());
                 w.click(DOWN, cx);
                 (first, page)
             });
             wait(cx, 700);
             on(cx, handle, |w, cx| {
                 w.render_frame(cx);
-                assert_eq!(bounds_of(w, "more").top(), first.top() - page);
+                common::assert_arrows(w, true, true);
+                assert_eq!(
+                    bounds_of(w, "more").top(),
+                    bounds_of(w, "menu-scroll").top() - page
+                );
                 let position = bounds_of(w, UP).center();
                 for phase in [TouchPhase::Started, TouchPhase::Ended] {
                     w.dispatch_event(
@@ -579,11 +590,14 @@ mod scrolling {
                 key(w, "end", "last", cx);
                 let last = bounds_of(w, "last");
                 assert_eq!(last.bottom(), bounds_of(w, "menu-scroll").bottom());
-                w.click(DOWN, cx);
-                assert_eq!(bounds_of(w, "last"), last);
+                common::assert_arrows(w, true, false);
                 w.click(UP, cx);
                 w.render_frame(cx);
-                assert_eq!(bounds_of(w, "last").bottom(), last.bottom() + page);
+                common::assert_arrows(w, true, true);
+                assert_eq!(
+                    bounds_of(w, "last").bottom(),
+                    last.bottom() + page - px(16.)
+                );
                 key(w, "home", "more", cx);
                 assert_eq!(
                     bounds_of(w, "more").top(),
@@ -619,7 +633,8 @@ mod scrolling {
         on(cx, handle, |w, cx| {
             w.render_frame(cx);
             assert_eq!(bounds_of(w, "last").top(), top);
-            w.hover(DOWN, cx);
+            common::assert_arrows(w, true, false);
+            w.pointer_move(point(px(0.), px(0.)), None, cx);
             w.hover(UP, cx);
             wheel(w, 10., cx);
         });
@@ -667,9 +682,7 @@ mod scrolling {
     }
 
     #[gpui_kit::test]
-    fn resizing_at_double_text_reserves_equal_strips_only_while_a_row_fits(
-        cx: &mut TestAppContext,
-    ) {
+    fn resizing_at_double_text_keeps_one_row_when_both_arrows_are_needed(cx: &mut TestAppContext) {
         let (handle, _) = mount_menu(cx, plain, unchanged);
         cx.update(|cx| fluent_theme::FluentTheme::update(|theme| theme.set_text_scale(2.), cx));
         let row = on(cx, handle, |w, cx| {
@@ -696,21 +709,21 @@ mod scrolling {
                 for _ in 0..3 {
                     w.render_frame(cx);
                 }
-                for id in [UP, DOWN] {
-                    if strip == px(0.) {
-                        assert!(w.try_find(id).is_none(), "{height:?}");
-                    } else {
-                        assert_eq!(bounds_of(w, id).size.height, strip, "{height:?}");
-                    }
+                common::assert_arrows(w, false, strip > px(0.));
+                if strip > px(0.) {
+                    assert_eq!(bounds_of(w, DOWN).size.height, strip, "{height:?}");
                 }
                 let view = bounds_of(w, "menu-scroll");
                 assert!(view.size.height >= row);
                 assert!(bounds_of(w, "cut").bottom() <= view.bottom());
                 if strip == px(8.) {
-                    assert_eq!(view.size.height, row);
+                    assert_eq!(view.size.height, row + strip);
                     for id in ["copy", "paste"] {
                         w.click(DOWN, cx);
                         w.render_frame(cx);
+                        common::assert_arrows(w, true, true);
+                        let view = bounds_of(w, "menu-scroll");
+                        assert_eq!(view.size.height, row);
                         assert_eq!(bounds_of(w, id).top(), view.top());
                     }
                     key(w, "home", "cut", cx);
@@ -920,7 +933,8 @@ mod scrolling {
             key(w, "m", "child", cx);
             visible(w, part::SURFACE, "more");
             let opener = bounds_of(w, "more");
-            assert!(opener.bottom() < bounds_of(w, DOWN).top());
+            common::assert_arrows(w, true, false);
+            assert!(opener.bottom() < bounds_of(w, part::SURFACE).bottom());
             let child = bounds_of(w, part::SUBMENU_SURFACE);
             assert!(child.top() <= opener.bottom() && child.bottom() >= opener.top());
         });
@@ -1125,7 +1139,8 @@ mod scrolling {
             open(window, cx);
             window.hover("more", cx);
             assert_menu_active(window, "more");
-            wheel(window, -34., cx);
+            // The first 16 pixels make room for the new top arrow.
+            wheel(window, -50., cx);
         });
         on(cx, window, |window, cx| {
             window.render_frame(cx);
