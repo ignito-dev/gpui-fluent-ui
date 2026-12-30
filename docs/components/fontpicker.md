@@ -40,7 +40,8 @@ and the scrollbar (VirtualList's).
 | list surface | open | `colorNeutralBackground1`, `shadow16`, `borderRadiusMedium` | 4 |
 | list outline | open | `strokeWidthThin` in `colorTransparentStroke`, seen only in high contrast | 1 |
 | list padding | open | `spacingHorizontalXS` | 4 |
-| rows in view | open | at most 8, then the list scrolls | 214px at Small, 200px at Small in a compact application, 278px otherwise |
+| rows in view | open | up to 8 whole rows between the arrows | 214px at Small, 200px at Small in a compact application, 278px otherwise |
+| scroll arrows | scrolling | two 16px strips in addition to the rows, reduced in short windows | 310px total at Medium |
 | row height | small | caption1 line height + 2 × `spacingVerticalXS` | 16 + 2 × 4 = 24 |
 | row height | medium, large | body1 line height + 2 × `spacingVerticalSNudge` | 20 + 2 × 6 = 32 |
 | gap between rows | | `spacingVerticalXXS`; none at Small in a [compact application](README.md#compact-controls) | 2; 0 |
@@ -136,7 +137,9 @@ italic face is the application's to find out.
 
 An arrow appears at each edge where more rows are out of view. Hover
 over an arrow to scroll by row. Click or tap to move a page with one
-row of overlap.
+row of overlap. The popup stays the same height while scrolling. At
+either end, the list uses the hidden arrow’s space to show part of
+the next row at the opposite edge.
 
 ## Keyboard and accessibility
 
@@ -202,7 +205,7 @@ width.
 
 - **A combobox, not a dropdown.** A system has hundreds of families; typing
   part of a name is faster than reading through them.
-- **At most eight rows in view.** Fluent's listbox grows to the window,
+- **Up to eight whole rows.** Fluent's listbox grows to the window,
   which for a few hundred families is a wall of names. Eight rows keep the
   list inside a small window and are what Page Up and Page Down move by.
 - **Virtualised.** Only the rows in view are built, so a family is resolved

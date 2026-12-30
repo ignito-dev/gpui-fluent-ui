@@ -6,15 +6,17 @@ use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{ElementExt as _, TestSupportExt as _};
 use gpui_kit::{
-    App, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, ParentElement, Pixels, RenderOnce, ScrollEvent, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, point,
+    App, InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Task, Window, div, point,
     prelude::FluentBuilder as _, px, svg,
 };
 
 use crate::pointer::Hover;
 
 const HEIGHT: Pixels = px(16.);
+// GPUI rounds the scroll limit to hundredths of a logical pixel, while
+// VirtualList adds snapped pitches and clamps against the unrounded sum.
+const ROUNDING: Pixels = px(0.01);
 const DELAY: Duration = Duration::from_millis(300);
 const REPEAT: Duration = Duration::from_millis(100);
 
@@ -50,6 +52,8 @@ impl RowTops {
 pub(crate) struct PopupScroll {
     handle: ScrollHandle,
     tops: Option<RowTops>,
+    /// Top of the last whole page of a virtual list, before reclaiming a strip.
+    last_page: Pixels,
     pitch: Pixels,
     room: Pixels,
     strip: Pixels,
@@ -90,6 +94,7 @@ impl PopupScroll {
         Self {
             handle: handle.clone(),
             tops: None,
+            last_page: Pixels::ZERO,
             pitch,
             room,
             strip,
@@ -101,15 +106,22 @@ impl PopupScroll {
         self.strip > Pixels::ZERO
     }
 
-    // Virtual lists size to whole rows. Keep their page size stable as the
-    // popup grows or shrinks by one strip, so a pending scroll_to_item
-    // remains valid and a change of direction never recentres the list.
+    /// Space for whole rows when both arrows are present.
     pub fn whole_rows_room(&self) -> Pixels {
         (self.room - self.strip * 2.).max(Pixels::ZERO)
     }
 
-    // Measured lists fill the available space, including the space returned
-    // by a disappearing strip. The handle clamps to the new end in prepaint.
+    /// Size a virtual popup once, including both strips. At either end the
+    /// viewport gets the unused strip, keeping the other arrow stationary.
+    pub fn fit_rows(mut self, height: Pixels, count: usize, rows: usize) -> Self {
+        // VirtualList sums its pitches one at a time. For hundreds of
+        // fractional rows, dividing that sum back can lose a whole row.
+        self.last_page = self.pitch * count.saturating_sub(rows);
+        self.room = self.room.min(height + self.strip * 2.);
+        self
+    }
+
+    /// The handle clamps to the new end in prepaint.
     pub fn viewport(&self) -> Pixels {
         let mut height = self.room;
         for down in [false, true] {
@@ -173,11 +185,16 @@ impl PopupScroll {
 
     fn can_scroll(&self, down: bool) -> bool {
         let at = -self.handle.offset().y;
-        if down {
-            at < self.handle.max_offset().y
-        } else {
-            at > Pixels::ZERO
+        let max = self.handle.max_offset().y;
+        if self.tops.is_none() {
+            // A ninth compact family can fit before either strip is
+            // mounted. Use the known overflow even on the first layout.
+            if at <= ROUNDING {
+                return down && self.shown();
+            }
+            return !down || at + ROUNDING < max.min(self.last_page);
         }
+        if down { at < max } else { at > Pixels::ZERO }
     }
 
     fn move_to(&self, at: Pixels, window: &mut Window) {
@@ -191,15 +208,26 @@ impl PopupScroll {
 
     fn step(&self, down: bool, page: bool, window: &mut Window) {
         let at = -self.handle.offset().y;
+        let Some(tops) = &self.tops else {
+            // Count only whole rows between both strips. Leaving the end
+            // restores the bottom strip, so start from the last whole page.
+            let rows = (self.whole_rows_room() / self.pitch).round();
+            let step = if page { (rows - 1.).max(1.) } else { 1. };
+            let origin = if !down && !self.can_scroll(true) {
+                self.last_page
+            } else {
+                at
+            };
+            let direction = if down { 1. } else { -1. };
+            let next = window.pixel_snap(origin + direction * self.pitch * step);
+            self.move_to(next, window);
+            return;
+        };
         let height = self.handle.bounds().size.height;
-        let direction = if down { 1. } else { -1. };
         // With only one row in view, move to the next command. A pixel
         // page can otherwise leave only a heading or two partial rows.
         let next = if page && height >= self.pitch * 2. {
-            if self.tops.is_none() {
-                let rows = (height / self.pitch).round();
-                at + direction * self.pitch * (rows - 1.)
-            } else if down {
+            if down {
                 at + height - self.pitch
             } else if at <= self.room - self.strip - self.pitch {
                 // The first page gets the top strip back.
@@ -209,7 +237,7 @@ impl PopupScroll {
                 // the previous page by a row in the smaller viewport.
                 at - self.whole_rows_room() + self.pitch
             }
-        } else if let Some(tops) = &self.tops {
+        } else {
             let rows = tops.0.borrow();
             let stop = |top: &Pixels| window.pixel_snap(*top - self.inset);
             // Keyboard reveal can leave the focus ring in the list padding.
@@ -228,8 +256,6 @@ impl PopupScroll {
                 i.checked_sub(1)
                     .map_or(Pixels::ZERO, |i| stop(&rows.tops[i]))
             }
-        } else {
-            at + direction * self.pitch
         };
         self.move_to(next, window);
     }
@@ -240,40 +266,16 @@ pub(crate) fn overflows(handle: &ScrollHandle, room: Pixels) -> bool {
         && handle.bounds().size.height + handle.max_offset().y > room
 }
 
-type Repeat = Rc<RefCell<Option<Task<()>>>>;
-
-/// A strip that moved away from the pointer can no longer receive its
-/// events. Stop the repeat on the next real input anywhere in the window.
-fn stop_on_input(timer: Repeat) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let exited = timer.clone();
-            window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| {
-                exited.take();
-            });
-            let pointer = window.mouse_position();
-            if bounds.contains(&pointer) {
-                return;
-            }
-            let moved = timer.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, _, _, _| {
-                if event.position != pointer {
-                    moved.take();
-                }
-            });
-            let pressed = timer.clone();
-            window.on_mouse_event(move |_: &MouseDownEvent, _, _, _| {
-                pressed.take();
-            });
-            window.on_mouse_event(move |_: &ScrollEvent, _, _, _| {
-                timer.take();
-            });
-        },
-    )
-    .absolute()
-    .size_full()
+/// Reveal a virtual row against the whole-row capacity. A deferred reveal
+/// against the larger edge viewport would clip the row when a strip returns.
+pub(crate) fn reveal_row(handle: &ScrollHandle, pitch: Pixels, rows: usize, row: usize) {
+    let offset = handle.offset();
+    let first = (row + 1).saturating_sub(rows);
+    let at = (-offset.y).clamp(pitch * first, pitch * row);
+    handle.set_offset(point(offset.x, -at));
 }
+
+type Repeat = Rc<RefCell<Option<Task<()>>>>;
 
 #[derive(IntoElement)]
 struct Arrow {
@@ -313,10 +315,6 @@ impl RenderOnce for Arrow {
             .thin
             .min((scroll.strip - px(1.)).max(Pixels::ZERO));
         let pointer = window.mouse_position();
-        // A virtual popup grows by a strip when scrolling away from an
-        // edge. Keep repeating under a stationary pointer even if the
-        // arrow moves. Once outside, there won't be another hover exit.
-        let repeating_virtual = scroll.tops.is_none() && timer.borrow().is_some();
         let strip = div()
             .id(id)
             .test_support()
@@ -353,13 +351,12 @@ impl RenderOnce for Arrow {
             })
             .on_hover({
                 let timer = timer.clone();
-                move |on, window, _| {
-                    if !on && (!repeating_virtual || window.mouse_position() != pointer) {
+                move |on, _, _| {
+                    if !on {
                         timer.take();
                     }
                 }
             })
-            .children(repeating_virtual.then(|| stop_on_input(timer.clone())))
             // A layout change or key press under a resting pointer
             // must never start scrolling.
             .on_mouse_move({

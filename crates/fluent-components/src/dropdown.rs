@@ -707,6 +707,7 @@ impl ListScroll {
     /// Goes back to the start, dropping any move still owed.
     pub fn reset(&self) {
         self.pending.set(None);
+        self.last_reveal.set(None);
         self.handle.set_offset(Point::default());
     }
 

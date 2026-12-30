@@ -1,6 +1,6 @@
 //! A window command palette with app-supplied results.
 
-use std::{ops::Range, rc::Rc};
+use std::{cell::Cell, ops::Range, rc::Rc};
 
 use fluent_assets::IconName;
 use fluent_theme::ActiveFluentTheme as _;
@@ -11,9 +11,9 @@ use gpui_kit::base::{
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable as _, HighlightStyle, InteractiveElement as _, IntoElement, Keystroke, Modifiers,
-    ParentElement as _, Pixels, RenderOnce, Role, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    anchored, div, point, prelude::FluentBuilder as _, px, uniform_list,
+    ParentElement as _, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, UniformListScrollHandle, Window, anchored, div, point,
+    prelude::FluentBuilder as _, px, uniform_list,
 };
 
 use crate::access_key::{AccessKeyReach, AccessKeySurface};
@@ -181,6 +181,8 @@ pub struct CommandPaletteState {
     active: usize,
     scroll: UniformListScrollHandle,
     row_height: Pixels,
+    rows_in_view: Cell<usize>,
+    reveal_active: Cell<bool>,
     open: bool,
     window_deactivated: bool,
     /// Armed on keyboard opening, keyboard navigation, and query-driven result
@@ -262,6 +264,8 @@ impl CommandPaletteState {
             active: 0,
             scroll: UniformListScrollHandle::new(),
             row_height: FluentSize::Medium.control_height(),
+            rows_in_view: Cell::new(1),
+            reveal_active: Cell::new(false),
             open: false,
             window_deactivated: false,
             announcement_armed: false,
@@ -388,10 +392,7 @@ impl CommandPaletteState {
             .borrow()
             .base_handle
             .set_offset(point(px(0.), px(0.)));
-        self.scroll.scroll_to_item(
-            self.results.items.first().copied().unwrap_or(0),
-            ScrollStrategy::Nearest,
-        );
+        self.reveal_active.set(true);
         cx.notify();
     }
 
@@ -401,11 +402,7 @@ impl CommandPaletteState {
             return;
         };
         let last = items.len() - 1;
-        // The list is a whole number of rows tall, or less than one row, so
-        // rounding only absorbs the error of the division.
-        let page = (self.scroll.0.borrow().base_handle.bounds().size.height / self.row_height)
-            .round()
-            .max(1.) as usize;
+        let page = self.rows_in_view.get();
         self.active = match key {
             "up" => self.active.checked_sub(1).unwrap_or(last),
             "down" => (self.active + 1) % items.len(),
@@ -418,8 +415,7 @@ impl CommandPaletteState {
         };
         self.announcement_armed = true;
         self.awaiting_query_results = false;
-        self.scroll
-            .scroll_to_item(items[self.active], ScrollStrategy::Nearest);
+        self.reveal_active.set(true);
         cx.notify();
     }
 
@@ -517,7 +513,7 @@ impl RenderOnce for CommandPalette {
                     && offset.y + old_height * (row + 1) > px(0.)
                     && offset.y + old_height * row < scroll.bounds().size.height
                 {
-                    state.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                    state.reveal_active.set(true);
                 }
             });
         }
@@ -641,7 +637,7 @@ impl RenderOnce for CommandPalette {
                 )
                 .into_any_element()
         } else {
-            // End on a whole row. Room for less than one row is used as it is.
+            // Fit whole rows between both arrows, even at the ends.
             let rows_height = row_height * results.rows.len();
             let overflows = rows_height > list_height;
             let arrows = crate::popup_scroll::PopupScroll::uniform(
@@ -651,12 +647,20 @@ impl RenderOnce for CommandPalette {
                 Pixels::ZERO,
                 overflows,
             );
-            let list_height = arrows.whole_rows_room();
-            let height = if overflows && list_height >= row_height {
-                row_height * (list_height / row_height).floor()
-            } else {
-                rows_height.min(list_height)
-            };
+            let rows = ((arrows.whole_rows_room() / row_height).floor() as usize)
+                .clamp(1, results.rows.len());
+            let arrows = arrows.fit_rows(row_height * rows, results.rows.len(), rows);
+            state.rows_in_view.set(rows);
+            if state.reveal_active.take()
+                && let Some(row) = active
+            {
+                crate::popup_scroll::reveal_row(
+                    &state.scroll.0.borrow().base_handle,
+                    row_height,
+                    rows,
+                    row,
+                );
+            }
             let weak = self.state.downgrade();
             let rows = uniform_list("rows", results.rows.len(), move |range, window, cx| {
                 let theme = cx.fluent();
@@ -730,7 +734,7 @@ impl RenderOnce for CommandPalette {
                     .collect()
             })
             .w_full()
-            .h(height)
+            .h(arrows.viewport())
             // Keep the rows clear of the scrollbar's whole track.
             .when(overflows, |rows| rows.pe(Scrollbar::width(), cx))
             .track_scroll(&state.scroll);

@@ -924,3 +924,54 @@ pub fn check_grouped_arrows(
         }
     }
 }
+
+/// Click the same screen position twice, even if the first click moved the arrow.
+pub fn double_click_arrow(w: &mut Window, arrow: &'static str, cx: &mut App) {
+    use gpui_kit::{MouseButton, test::TestEventExt as _};
+
+    let start = bounds_of(w, arrow);
+    let at = start.center();
+    w.pointer_move(at, None, cx);
+    for _ in 0..2 {
+        w.pointer_down(at, MouseButton::Left, cx);
+        w.pointer_up(at, MouseButton::Left, cx);
+        w.render_frame(cx);
+        assert_eq!(bounds_of(w, arrow), start);
+    }
+}
+
+/// Keep the pointer over the same edge through the first two repeat ticks.
+/// A small movement within the strip must not start another 300 ms delay.
+pub fn check_edge_hover(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    arrow: &'static str,
+    first_rows: [&'static str; 2],
+    top: impl Fn(&Window, &App) -> Pixels,
+) {
+    use gpui_kit::test::TestEventExt as _;
+
+    let start = on(cx, handle, |w, cx| {
+        w.render_frame(cx);
+        w.hover(arrow, cx);
+        bounds_of(w, arrow)
+    });
+    for (delay, row) in [300, 100].into_iter().zip(first_rows) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(delay));
+        cx.run_until_parked();
+        on(cx, handle, |w, cx| {
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert_arrows(w, true, true);
+            assert_eq!(bounds_of(w, arrow), start);
+            assert!(painted_boxes(w).iter().any(|paint| paint.bounds == start
+                && paint.has_background(cx.fluent().colors.neutral_background_1_hover)));
+            assert_eq!(bounds_of(w, row).top(), top(w, cx), "{arrow} to {row}");
+            w.pointer_move(start.center() + point(px(1.), px(0.)), None, cx);
+        });
+    }
+    on(cx, handle, |w, cx| {
+        w.pointer_move(Point::default(), None, cx)
+    });
+}

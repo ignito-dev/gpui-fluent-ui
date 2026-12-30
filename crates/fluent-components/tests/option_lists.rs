@@ -658,7 +658,7 @@ fn check_boxes_stay_apart_in_rows_that_touch(cx: &mut TestAppContext) {
 }
 
 /// More whole rows fit in the height a list may have. A font picker always
-/// shows eight, in less height.
+/// shows eight whole rows, plus part of a ninth at the ends.
 #[gpui_kit::test]
 fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
     set_density(cx, Some(FluentSize::Small));
@@ -667,7 +667,7 @@ fn a_long_compact_list_shows_more_rows(cx: &mut TestAppContext) {
         on(cx, window, |window, _| {
             let list = common::list_viewport(window, part::LISTBOX);
             let height = if control == FontPicker {
-                px(8. + 24. * 8.)
+                px(8. + 24. * 8. + 16.)
             } else {
                 SMALL_WINDOW.height - px(16.) - px(16.)
             };

@@ -18,7 +18,7 @@ measurements below. Large uses the same measurements as medium.
 
 | Part | Fluent tokens and dimensions |
 | --- | --- |
-| Placement | Centred in the title bar's content area, `spacingVerticalS` (8px) below its top. Width up to 600px, with `spacingHorizontalL` (16px) clear on either side. Height up to 60% of the window, clipped to the available room. Results that do not all fit end on a whole row, so the palette can be up to one row shorter. |
+| Placement | Centred in the title bar's content area, `spacingVerticalS` (8px) below its top. Width up to 600px, with `spacingHorizontalL` (16px) clear on either side. Height up to 60% of the window, clipped to the available room. The space between the two scroll arrows fits a whole number of rows, so the palette can be up to one row shorter. |
 | Surface | `colorNeutralBackground1`, `shadow16`, `borderRadiusXLarge` (8px), `spacingHorizontalXS` (4px) padding, and a `strokeWidthThin` (1px) `colorNeutralStroke2` outline visible in light, dark, and high contrast themes. |
 | Query | Medium underline Input (32px) spanning the full inner surface width with a leading `Search` icon (20px, or 16px in a small palette of a [compact application](icon.md#in-a-compact-application), `colorNeutralForeground3`), aligned with the `strokeWidthThin` (1px) `colorNeutralStroke2` divider below it and followed by a `spacingVerticalXS` (4px) gap before results. |
 | Option | Menu row (32px), `spacingHorizontalSNudge` (6px) padding, `borderRadiusMedium` (4px), 20px icon, Body 1 (14/20px). Menu supplies the resting, hover, pressed and disabled colours. The keyboard selection uses the hover background. On a disabled option it is a `strokeWidthThick` (2px) `colorStrokeFocus2` ring inside the row, which keeps its resting background. |
@@ -58,7 +58,9 @@ left.
 
 An arrow appears at each edge where more rows are out of view. Hover
 over an arrow to scroll by row. Click or tap to move a page with one
-row of overlap.
+row of overlap. The popup stays the same height while scrolling. At
+either end, the list uses the hidden arrow’s space to show part of
+the next row at the opposite edge.
 
 ## Usage
 

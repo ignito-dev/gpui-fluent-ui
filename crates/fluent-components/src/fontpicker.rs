@@ -10,8 +10,8 @@
 //! Dropdown's field look and metrics for the frame, its strokes and its
 //! chevron. The rows are Dropdown's options, drawn by the option list's own
 //! code. What is written here is what a list of hundreds of fonts needs and
-//! a Combobox does not have: the list is virtualised and at most eight rows
-//! tall, each row is drawn in its family's face, the list says when nothing
+//! a Combobox does not have: the list is virtualised with up to eight whole
+//! rows, each row is drawn in its family's face, the list says when nothing
 //! matches or the families are still loading, and Page Up and Page Down move
 //! through it.
 
@@ -31,8 +31,8 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Element, ElementId, Entity, FocusHandle,
     Focusable, FontFeatures, GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _,
     IntoElement, KeyBinding, LayoutId, MouseButton, ParentElement as _, Pixels, RenderOnce, Role,
-    ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Subscription, Window, accesskit, div, point, prelude::FluentBuilder as _, px, size, svg,
+    SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription,
+    Window, accesskit, div, point, prelude::FluentBuilder as _, px, size, svg,
 };
 
 use crate::dropdown::{
@@ -252,12 +252,11 @@ impl FontPickerState {
         self.navigation.keyboard = true;
         let visible = self.visible();
         self.navigation.active = visible.first().cloned();
-        self.reveal(&visible, ScrollStrategy::Top);
+        self.scroll.set_offset(point(px(0.), px(0.)));
     }
 
     /// Opens the list on the chosen family, or on the first, aligned to a
-    /// whole row near the middle of the rows in view so neither edge clips a
-    /// row in half.
+    /// whole row near the middle of the rows in view.
     fn open_on_selected(&mut self, keyboard: bool) {
         let visible = self.visible();
         let options = options(&visible);
@@ -278,13 +277,9 @@ impl FontPickerState {
             let top = at
                 .saturating_sub((self.rows_in_view - 1) / 2)
                 .min(visible.len().saturating_sub(self.rows_in_view));
-            // VirtualList treats every non-Center strategy as Nearest, so
-            // approaching `top` from past the end always aligns `top`'s upper
-            // edge flush with the viewport top without the trailing-gap shift
-            // of aligning from the bottom.
-            self.scroll
-                .set_offset(point(px(0.), px(-(visible.len() as f32 * 1000.))));
-            self.scroll.scroll_to_item(top, ScrollStrategy::Top);
+            if let Some(pitch) = self.pitch {
+                self.scroll.set_offset(point(px(0.), -(pitch * top)));
+            }
         }
     }
 
@@ -299,14 +294,16 @@ impl FontPickerState {
         let options = options(&visible);
         let options: Vec<&ListboxOption> = options.iter().collect();
         self.navigation.step(&options, delta);
-        self.reveal(&visible, ScrollStrategy::Nearest);
+        self.reveal(&visible);
     }
 
     /// Scrolls the virtual list to the active row.
-    fn reveal(&self, visible: &[SharedString], strategy: ScrollStrategy) {
+    fn reveal(&self, visible: &[SharedString]) {
         let active = self.navigation.active.as_ref();
-        if let Some(at) = active.and_then(|active| visible.iter().position(|f| f == active)) {
-            self.scroll.scroll_to_item(at, strategy);
+        if let Some(pitch) = self.pitch
+            && let Some(at) = active.and_then(|active| visible.iter().position(|f| f == active))
+        {
+            crate::popup_scroll::reveal_row(&self.scroll, pitch, self.rows_in_view, at);
         }
     }
 
@@ -327,7 +324,7 @@ impl FontPickerState {
             .filter(|family| visible.contains(family))
             .or_else(|| visible.first())
             .cloned();
-        self.reveal(visible, ScrollStrategy::Nearest);
+        self.reveal(visible);
     }
 
     /// Does what was asked before this frame's families were known.
@@ -337,7 +334,7 @@ impl FontPickerState {
             Some(Pending::FirstMatch) if self.navigation.open => {
                 let visible = self.visible();
                 self.navigation.active = visible.first().cloned();
-                self.reveal(&visible, ScrollStrategy::Top);
+                self.scroll.set_offset(point(px(0.), px(0.)));
             }
             _ => {}
         }
@@ -599,7 +596,10 @@ impl RenderOnce for FontPicker {
         let mut selection_color = theme.colors.brand_background;
         selection_color.a = 0.4;
         let surface = theme.colors.neutral_background_1;
-        let option_metrics = crate::dropdown::OptionMetrics::new(size, cx);
+        let mut option_metrics = crate::dropdown::OptionMetrics::new(size, cx);
+        // Layout snaps each side of the option padding separately. At
+        // 1.25x, two 6px edges occupy 14 device pixels, not 15.
+        option_metrics.padding_y = window.pixel_snap(option_metrics.padding_y);
         // VirtualList snaps each row and gap independently before adding
         // them up. The viewport and arrow steps must use the same pitch.
         let list_metrics = ListMetrics {
@@ -636,10 +636,7 @@ impl RenderOnce for FontPicker {
             // the rows change height, or the gap between them does, that
             // offset can hide the active family.
             let pitch = list_metrics.row + list_metrics.gap;
-            let has_changed = state
-                .pitch
-                .replace(pitch)
-                .is_some_and(|before| before != pitch);
+            let has_changed = state.pitch.replace(pitch) != Some(pitch);
             let height = |rows| window.pixel_snap(list_metrics.height(rows));
             let arrows = crate::popup_scroll::PopupScroll::uniform(
                 &state.scroll,
@@ -651,6 +648,7 @@ impl RenderOnce for FontPicker {
             let rows = (1..=ROWS_IN_VIEW)
                 .rfind(|&rows| height(rows) <= arrows.whole_rows_room())
                 .unwrap_or(1);
+            let arrows = arrows.fit_rows(height(visible.len().min(rows)), visible.len(), rows);
             let resized = std::mem::replace(&mut state.rows_in_view, rows) != rows;
             if state.navigation.open && (has_changed || resized) {
                 state.align_active(&visible);
@@ -939,7 +937,6 @@ impl RenderOnce for FontPicker {
                 }
             } else {
                 Body::Rows {
-                    height: list_metrics.height(visible.len().min(state.read(cx).rows_in_view)),
                     families: Rc::new(visible),
                     sizes,
                     arrows,
@@ -1108,7 +1105,6 @@ impl RenderOnce for FontPicker {
 enum Body {
     /// The families the query leaves, in a virtual list.
     Rows {
-        height: Pixels,
         families: Rc<Vec<SharedString>>,
         sizes: Rc<Vec<Size<Pixels>>>,
         arrows: crate::popup_scroll::PopupScroll,
@@ -1210,7 +1206,6 @@ impl Surface {
         let dismiss = self.rows.on_dismiss.clone();
         let body = match self.body {
             Body::Rows {
-                height,
                 families,
                 sizes,
                 arrows,
@@ -1286,7 +1281,7 @@ impl Surface {
                     // The rows out of view are not built, so only the list
                     // knows how many there are.
                     .aria_size_of_set(count)
-                    .h(height.min(arrows.whole_rows_room()))
+                    .h(arrows.viewport())
                     .p(outer_pad)
                     .child(list);
                 arrows.surround(div(), viewport).into_any_element()

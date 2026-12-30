@@ -448,7 +448,7 @@ fn the_keyboards_row_draws_a_2px_ring(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_list_shows_at_most_eight_rows_and_builds_only_those_in_view(cx: &mut TestAppContext) {
+fn the_list_shows_eight_whole_rows_and_builds_only_those_in_view(cx: &mut TestAppContext) {
     let mounted = mount_picker(cx, many_families(), Some("Family 00"), |p| p);
 
     open_with_pointer(cx, &mounted);
@@ -460,7 +460,7 @@ fn the_list_shows_at_most_eight_rows_and_builds_only_those_in_view(cx: &mut Test
             window.find(part::LISTBOX).bounds().size.height,
             list.size.height + px(16.)
         );
-        assert_eq!(list.size.height, px(4. + 8. * 32. + 7. * 2. + 4.));
+        assert_eq!(list.size.height, px(4. + 8. * 32. + 7. * 2. + 4. + 16.));
         let built = built_rows(window);
         assert!(built.contains(&"Family 00".to_string()), "{built:?}");
         assert!(
@@ -1796,7 +1796,7 @@ fn snapped_font_gaps_keep_the_selection_centred_and_steps_aligned(cx: &mut TestA
         w.render_frame(cx);
         let view = common::list_viewport(w, part::LISTBOX);
         let top = view.top() + w.pixel_snap(px(4.));
-        let pitch = w.pixel_snap(px(34.)) + w.pixel_snap(px(2.));
+        let pitch = w.find("Family 07").bounds().size.height + w.pixel_snap(px(2.));
         assert!((w.find("Family 07").bounds().top() - top).abs() < px(0.01));
         assert!((w.find("Family 10").bounds().top() - top - pitch * 3.).abs() < px(0.01));
         assert!((w.find("Family 14").bounds().top() - top - pitch * 7.).abs() < px(0.01));
@@ -1831,7 +1831,158 @@ fn paging_eight_families_keeps_one_whole_row_of_overlap(cx: &mut TestAppContext)
             w.render_frame(cx);
             common::assert_arrows(w, up, true);
             common::assert_list_at_start(w, part::LISTBOX, first, "page", cx);
-            common::assert_list_at_end(w, part::LISTBOX, last, "page", cx);
+            let view = common::list_viewport(w, part::LISTBOX);
+            assert_eq!(
+                view.bottom() - w.find(last).bounds().bottom(),
+                px(if up { 4. } else { 20. })
+            );
         }
+    });
+}
+
+#[gpui_kit::test]
+fn stationary_font_arrow_pages_twice_without_selecting(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, many_families(), None, |p| p);
+    open_with_pointer(cx, &mounted);
+    on(cx, mounted.window, |w, cx| {
+        common::double_click_arrow(w, "popup-scroll-down", cx);
+        common::assert_list_at_start(w, part::LISTBOX, "Family 14", "second click", cx);
+        assert!(picks(&mounted).is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn stationary_font_arrow_pages_twice_above_the_trigger(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, many_families(), Some("Family 39"), |p| p.mt(px(350.)));
+    open_with_pointer(cx, &mounted);
+    on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.find(part::LISTBOX).bounds().bottom() <= w.find(ID).bounds().top());
+        common::assert_arrows(w, true, false);
+        common::double_click_arrow(w, "popup-scroll-up", cx);
+        common::assert_list_at_start(w, part::LISTBOX, "Family 18", "second click", cx);
+        assert!(picks(&mounted).is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn stationary_font_popup_does_not_flip_while_scrolling(cx: &mut TestAppContext) {
+    let mounted = mount_picker(cx, many_families(), None, |p| p.mt(px(350.)));
+    // 296 px after the 2px gap, between the former 294px and 310px heights.
+    cx.simulate_window_resize(mounted.window, size(px(640.), px(700.)));
+    cx.run_until_parked();
+    open_with_pointer(cx, &mounted);
+    on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        let popup = w.find(part::LISTBOX).bounds();
+        assert!(popup.bottom() <= w.find(ID).bounds().top());
+        for arrow in ["popup-scroll-down", "popup-scroll-up"] {
+            for _ in 0..5 {
+                w.click(arrow, cx);
+                w.render_frame(cx);
+                assert_eq!(w.find(part::LISTBOX).bounds(), popup);
+            }
+            let at_end = arrow == "popup-scroll-down";
+            common::assert_arrows(w, at_end, !at_end);
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn stationary_font_hover_repeats_from_both_edges(cx: &mut TestAppContext) {
+    for (selected, arrow, rows) in [
+        ("Family 00", "popup-scroll-down", ["Family 01", "Family 02"]),
+        ("Family 39", "popup-scroll-up", ["Family 31", "Family 30"]),
+    ] {
+        let mounted = mount_picker(cx, many_families(), Some(selected), |p| p);
+        open_with_pointer(cx, &mounted);
+        common::check_edge_hover(cx, mounted.window, arrow, rows, |w, _| {
+            common::list_viewport(w, part::LISTBOX).top() + px(4.)
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn virtual_font_pages_reach_both_edges_without_a_partial_step(cx: &mut TestAppContext) {
+    for scale in [1., 1.25, 1.5] {
+        for (count, pages) in [(9, 1), (36, 4)] {
+            let mut families = many_families();
+            families.truncate(count);
+            cx.update(|cx| cx.set_reduce_motion(true));
+            let mounted = mount_picker(
+                cx,
+                families,
+                None,
+                move |p| {
+                    if count == 9 { p.small() } else { p }
+                },
+            );
+            on(cx, mounted.window, |w, cx| {
+                w.set_scale_factor(scale);
+                w.render_frame(cx);
+            });
+            open_with_pointer(cx, &mounted);
+            on(cx, mounted.window, |w, cx| {
+                let popup = w.find(part::LISTBOX).bounds();
+                for down in [true, false] {
+                    let arrow = if down {
+                        "popup-scroll-down"
+                    } else {
+                        "popup-scroll-up"
+                    };
+                    for i in 1..=pages {
+                        w.click(arrow, cx);
+                        w.render_frame(cx);
+                        assert_eq!(
+                            w.find(part::LISTBOX).bounds(),
+                            popup,
+                            "{scale}x {count} {arrow} {i}"
+                        );
+                        common::assert_arrows(w, down || i < pages, !down || i < pages);
+                        let view = common::list_viewport(w, part::LISTBOX);
+                        if down && i == pages {
+                            let last = w.find(format!("Family {:02}", count - 1)).bounds();
+                            assert!((view.bottom() - last.bottom() - px(4.)).abs() < px(0.01));
+                        } else {
+                            let index = if down { i } else { pages - i } * 7;
+                            let first = w.find(format!("Family {index:02}")).bounds();
+                            assert!((first.top() - view.top() - px(4.)).abs() < px(0.01));
+                        }
+                    }
+                }
+                for key in ["pagedown", "pageup"] {
+                    press(w, key, cx);
+                    w.render_frame(cx);
+                    let view = common::list_viewport(w, part::LISTBOX);
+                    let row = w.find(active(&mounted, cx).unwrap()).bounds();
+                    assert!(row.top() >= view.top() && row.bottom() <= view.bottom());
+                }
+            });
+            common::settle_frames(cx, mounted.window);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_long_fractional_list_pages_back_from_the_last_whole_row(cx: &mut TestAppContext) {
+    let families = (0..400).map(|i| format!("Family {i}")).collect();
+    let mounted = mount_picker(cx, families, Some("Family 399"), |p| p);
+    on(cx, mounted.window, |w, cx| {
+        w.set_scale_factor(1.25);
+        w.render_frame(cx);
+    });
+    open_with_pointer(cx, &mounted);
+    on(cx, mounted.window, |w, cx| {
+        w.render_frame(cx);
+        common::assert_arrows(w, true, false);
+        w.click("popup-scroll-up", cx);
+        w.render_frame(cx);
+        common::assert_arrows(w, true, true);
+        let view = common::list_viewport(w, part::LISTBOX);
+        let first = w.find("Family 385").bounds();
+        assert_eq!(w.pixel_snap(first.top() - view.top()), px(4.));
+        w.click("popup-scroll-down", cx);
+        w.render_frame(cx);
+        common::assert_arrows(w, true, false);
     });
 }
