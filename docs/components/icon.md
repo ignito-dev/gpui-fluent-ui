@@ -127,7 +127,7 @@ files in every size (10 to 48), style (regular, filled, light, colour) and
 language or direction variant, from the `fluent-icons` crate:
 
 ```toml
-gpui-fluent-ui = { version = "=0.3.5-alpha", features = ["all-icons"] }
+gpui-fluent-ui = { version = "=0.3.6-alpha", features = ["all-icons"] }
 ```
 
 Each is a constant of `gpui_fluent_ui::assets::FluentIcon`, named after its

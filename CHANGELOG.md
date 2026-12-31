@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.6-alpha (unreleased)
+## 0.3.6-alpha (2026-12-31)
 
 - **Visible change.** Long menus, popup lists and command palette results now
   show arrows only in directions you can scroll. Hover to scroll one row
