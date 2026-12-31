@@ -565,7 +565,7 @@ light canvas. The appearance enum describes the original published palette.
 `FluentTheme::follow_system_appearance(cx)` shows the system's light or dark
 appearance and changes with it. Keep the subscription. It never replaces a
 high-contrast theme, and `FluentTheme::change` ends it, so a user's own choice
-stands. GPUI does not report the system's high contrast setting: offer high
+stands. An appearance your application forces on macOS hides the system's. GPUI does not report the system's high contrast setting: offer high
 contrast as a choice of its own.
 
 ### Text-only scaling

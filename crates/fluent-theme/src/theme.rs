@@ -13,6 +13,18 @@ use gpui_kit::{App, DefiniteLength, FontFeatures, FontWeight, Global, SharedStri
 
 use crate::FluentAppearance;
 
+/// The call to `follow_system_appearance` a theme follows. A new theme has
+/// none, and neither has a copy of one: a theme an application keeps and puts
+/// back later is its choice.
+#[derive(Debug, Default)]
+pub(crate) struct Follower(pub(crate) Option<u64>);
+
+impl Clone for Follower {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// The active Fluent 2 theme: one palette, one brand ramp, and the global
 /// scales every Fluent control measures itself against.
 ///
@@ -33,9 +45,8 @@ pub struct FluentTheme {
     pub appearance: FluentAppearance,
     pub(crate) contrast_palette: Option<crate::ContrastPalette>,
     pub(crate) text_scale: f32,
-    /// Which call to `follow_system_appearance` may still change the theme. A
-    /// new theme has none, which is how a choice ends following.
-    pub(crate) follower: Option<u64>,
+    /// Which call to `follow_system_appearance` may still change the theme.
+    pub(crate) follower: Follower,
     /// The brand ramp the brand roles in `colors` were derived from.
     pub brand: BrandRamp,
     /// Every Fluent colour role, for the active appearance and brand ramp.
@@ -181,7 +192,7 @@ impl FluentTheme {
             appearance,
             contrast_palette: None,
             text_scale: 1.,
-            follower: None,
+            follower: Follower::default(),
             brand: BrandRamp::web(),
             colors,
             shadows,
@@ -324,7 +335,8 @@ impl FluentTheme {
     /// projects the Base theme (see [`FluentTheme::sync_base`]) so Base's own
     /// surfaces — scrollbars, resize handles, input placeholders and carets —
     /// are Fluent too.
-    pub fn install(self, cx: &mut App) {
+    pub fn install(mut self, cx: &mut App) {
+        self.follower = Follower::default();
         cx.set_global(self);
         Self::resolve_and_sync(cx);
     }
@@ -345,7 +357,18 @@ impl FluentTheme {
         if !cx.has_global::<Self>() {
             cx.set_global(Self::default());
         }
-        build(cx.global_mut::<Self>());
+        let theme = cx.global_mut::<Self>();
+        let (follower, appearance) = (theme.follower.0, theme.appearance);
+        build(theme);
+        // Another theme or appearance is the application's choice.
+        if theme.follower.0 != follower || theme.appearance != appearance {
+            theme.follower = Follower::default();
+        }
+        Self::apply(cx);
+    }
+
+    /// Shows a change made to the global theme.
+    pub(crate) fn apply(cx: &mut App) {
         Self::resolve_and_sync(cx);
         cx.refresh_windows();
     }

@@ -2,34 +2,41 @@
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use gpui_kit::{App, Subscription, Window, WindowAppearance, base::Root};
+use gpui_kit::{App, Subscription, Window, WindowAppearance, WindowId, base::Root};
 
+use crate::theme::Follower;
 use crate::{FluentAppearance, FluentTheme};
 
-/// The subscriptions on the windows a follower watches.
-type Watched = Rc<RefCell<Vec<Subscription>>>;
+/// The subscription on each window a follower watches.
+type Watched = Rc<RefCell<HashMap<WindowId, Subscription>>>;
 
 impl FluentTheme {
     /// Shows the system's light or dark appearance, now and each time it
     /// changes while the application runs. Keep the subscription to go on
     /// following. Dropping it leaves the theme as it is.
     ///
-    /// One call covers every window opened under [`Root`], those already open
-    /// and those opened later, and the browser's `prefers-color-scheme`.
+    /// One call covers every window open at the time, every window opened
+    /// later under [`Root`], and in a browser its `prefers-color-scheme`. With
+    /// no window open nothing reports a change. An appearance the application
+    /// forces on macOS hides the system's.
     ///
     /// Following changes the appearance, the colours and the default shadows.
     /// It keeps the brand, the fonts, the text scale, the contrast palette and
     /// any other change to the theme, custom shadows among them. A colour role
-    /// written by hand belongs to one appearance and is replaced.
+    /// written by hand belongs to one appearance and is replaced. Shadows
+    /// equal to the current appearance's defaults count as defaults, also
+    /// where the application set them.
     ///
-    /// Choosing a theme ends it: [`change`](Self::change),
-    /// [`install`](Self::install), another call to this function, or writing
-    /// a whole new theme in [`update`](Self::update). A high-contrast theme is
-    /// never replaced. To leave one for the system's setting, call
+    /// Choosing a theme ends it for good: [`change`](Self::change),
+    /// [`install`](Self::install), another call to this function, or writing a
+    /// whole new theme or another appearance in [`update`](Self::update). A
+    /// copy of a theme does not follow. A high-contrast theme is never
+    /// replaced. To leave one for the system's setting, call
     /// `change(FluentAppearance::Light, cx)` first.
     ///
     /// A "Light / Dark / System" setting holds the subscription:
@@ -51,44 +58,83 @@ impl FluentTheme {
     /// ```
     #[must_use = "dropping the subscription stops following the system"]
     pub fn follow_system_appearance(cx: &mut App) -> Subscription {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let follower = NEXT.fetch_add(1, Ordering::Relaxed);
-        Self::update(|theme| theme.follower = Some(follower), cx);
-        show(follower, cx.window_appearance(), cx);
-
-        // The closure for new windows owns the subscriptions, so dropping
-        // what is returned drops them all.
-        let watched = Watched::default();
-        let open = Rc::downgrade(&watched);
-        let new_windows = cx.observe_new::<Root>(move |_, window, cx| {
-            if let Some(window) = window {
-                watch(follower, &watched, window, cx);
-            }
-        });
-        // A window being updated, such as the one whose button asked for
-        // this, cannot be reached until the update has ended.
-        cx.defer(move |cx| {
-            let Some(watched) = open.upgrade() else {
-                return;
-            };
-            for handle in cx.windows() {
-                // A window that has closed meanwhile has nothing to report.
-                handle
-                    .update(cx, |_, window, cx| watch(follower, &watched, window, cx))
-                    .ok();
-            }
-        });
-        new_windows
+        follow(cx).0
     }
 }
 
+fn follow(
+    cx: &mut App,
+) -> (
+    Subscription,
+    std::rc::Weak<RefCell<HashMap<WindowId, Subscription>>>,
+) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let follower = NEXT.fetch_add(1, Ordering::Relaxed);
+    if !cx.has_global::<FluentTheme>() {
+        cx.set_global(FluentTheme::default());
+    }
+    cx.global_mut::<FluentTheme>().follower = Follower(Some(follower));
+    show(follower, cx.window_appearance(), cx);
+
+    // The closure for new windows owns the subscriptions, so dropping what is
+    // returned drops them all.
+    let watched = Watched::default();
+    let weak = Rc::downgrade(&watched);
+    let closed = cx.on_window_closed({
+        let watched = weak.clone();
+        move |_, id| {
+            if let Some(watched) = watched.upgrade() {
+                watched.borrow_mut().remove(&id);
+            }
+        }
+    });
+    let ended = cx.observe_global::<FluentTheme>({
+        let watched = weak.clone();
+        move |cx| {
+            if !follows(follower, cx)
+                && let Some(watched) = watched.upgrade()
+            {
+                watched.borrow_mut().clear();
+            }
+        }
+    });
+    let new_windows = cx.observe_new::<Root>(move |_, window, cx| {
+        if let Some(window) = window {
+            watch(follower, &watched, window, cx);
+        }
+    });
+    // A window being updated, such as the one whose button asked for this,
+    // cannot be reached until the update has ended.
+    let open = weak.clone();
+    cx.defer(move |cx| {
+        let Some(watched) = open.upgrade() else {
+            return;
+        };
+        for handle in cx.windows() {
+            // A window that has closed meanwhile has nothing to report.
+            handle
+                .update(cx, |_, window, cx| watch(follower, &watched, window, cx))
+                .ok();
+        }
+    });
+    let subscription = Subscription::join(new_windows, Subscription::join(closed, ended));
+    (subscription, weak)
+}
+
+fn follows(follower: u64, cx: &App) -> bool {
+    FluentTheme::global(cx).follower.0 == Some(follower)
+}
+
 fn watch(follower: u64, watched: &Watched, window: &mut Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    if !follows(follower, cx) || watched.borrow().contains_key(&id) {
+        return;
+    }
     show(follower, window.appearance(), cx);
-    watched
-        .borrow_mut()
-        .push(window.observe_window_appearance(move |window, cx| {
-            show(follower, window.appearance(), cx);
-        }));
+    let subscription = window.observe_window_appearance(move |window, cx| {
+        show(follower, window.appearance(), cx);
+    });
+    watched.borrow_mut().insert(id, subscription);
 }
 
 /// Shows what the system reports, if `follower` is still the one the theme
@@ -99,23 +145,21 @@ fn show(follower: u64, system: WindowAppearance, cx: &mut App) {
         WindowAppearance::Dark | WindowAppearance::VibrantDark => FluentAppearance::Dark,
     };
     let theme = FluentTheme::global(cx);
-    if theme.follower != Some(follower)
+    if !follows(follower, cx)
         || theme.appearance.is_high_contrast()
         || theme.appearance == appearance
     {
         return;
     }
-    FluentTheme::update(
-        |theme| {
-            let next = FluentTheme::new(appearance).with_brand(theme.brand);
-            if theme.shadows == FluentTheme::new(theme.appearance).shadows {
-                theme.shadows = next.shadows;
-            }
-            theme.appearance = appearance;
-            theme.colors = next.colors;
-        },
-        cx,
-    );
+    // Not through `update`, to which a new appearance is a choice.
+    let theme = cx.global_mut::<FluentTheme>();
+    let next = FluentTheme::new(appearance).with_brand(theme.brand);
+    if theme.shadows == FluentTheme::new(theme.appearance).shadows {
+        theme.shadows = next.shadows;
+    }
+    theme.appearance = appearance;
+    theme.colors = next.colors;
+    FluentTheme::apply(cx);
 }
 
 #[cfg(test)]
@@ -149,7 +193,7 @@ mod tests {
     }
 
     fn follower(cx: &App) -> u64 {
-        cx.global::<FluentTheme>().follower.expect("following")
+        cx.global::<FluentTheme>().follower.0.expect("following")
     }
 
     fn appearance(cx: &mut TestAppContext) -> FluentAppearance {
@@ -287,5 +331,99 @@ mod tests {
         system(WindowAppearance::Dark, cx);
         open(cx);
         assert_eq!(appearance(cx), FluentAppearance::Dark, "after the drop");
+    }
+
+    // Each is tried with the first follower's subscription still held.
+    #[gpui_kit::test]
+    fn a_saved_theme_put_back_does_not_follow(cx: &mut TestAppContext) {
+        init(cx);
+        let restores: [fn(FluentTheme, &mut App); 2] = [
+            |saved, cx| saved.install(cx),
+            |saved, cx| FluentTheme::update(|theme| *theme = saved, cx),
+        ];
+        for restore in restores {
+            let _subscription = cx.update(FluentTheme::follow_system_appearance);
+            cx.update(|cx| {
+                let followed = follower(cx);
+                let saved = FluentTheme::global(cx).clone();
+                FluentTheme::change(FluentAppearance::Dark, cx);
+                restore(saved, cx);
+                show(followed, WindowAppearance::Dark, cx);
+            });
+            assert_eq!(appearance(cx), FluentAppearance::Light);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_theme_moved_out_and_back_does_not_follow(cx: &mut TestAppContext) {
+        init(cx);
+        let _subscription = cx.update(FluentTheme::follow_system_appearance);
+        cx.update(|cx| {
+            let followed = follower(cx);
+            let mut saved = None;
+            FluentTheme::update(
+                |theme| saved = Some(std::mem::replace(theme, FluentTheme::light())),
+                cx,
+            );
+            FluentTheme::update(|theme| *theme = saved.take().unwrap(), cx);
+            show(followed, WindowAppearance::Dark, cx);
+        });
+        assert_eq!(appearance(cx), FluentAppearance::Light);
+    }
+
+    #[gpui_kit::test]
+    fn another_appearance_written_in_an_update_ends_it(cx: &mut TestAppContext) {
+        init(cx);
+        let _subscription = cx.update(FluentTheme::follow_system_appearance);
+        cx.update(|cx| {
+            let followed = follower(cx);
+            FluentTheme::update(
+                |theme| {
+                    theme.appearance = FluentAppearance::Dark;
+                    theme.colors = FluentTheme::dark().colors;
+                },
+                cx,
+            );
+            show(followed, WindowAppearance::Light, cx);
+        });
+        assert_eq!(appearance(cx), FluentAppearance::Dark);
+    }
+
+    #[gpui_kit::test]
+    fn each_open_window_has_one_watch(cx: &mut TestAppContext) {
+        init(cx);
+        let survivor = open(cx);
+        let (subscription, watched) = cx.update(follow);
+        cx.run_until_parked();
+        let watches = || watched.upgrade().map(|watched| watched.borrow().len());
+        assert_eq!(watches(), Some(1));
+        for _ in 0..3 {
+            let window = open(cx);
+            assert_eq!(watches(), Some(2));
+            cx.update(|cx| window.update(cx, |_, window, _| window.remove_window()))
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(watches(), Some(1));
+        }
+        open(cx);
+        assert_eq!(watches(), Some(2));
+        assert!(cx.update(|cx| survivor.update(cx, |_, _, _| {})).is_ok());
+
+        cx.update(|cx| FluentTheme::change(FluentAppearance::Light, cx));
+        cx.run_until_parked();
+        assert_eq!(watches(), Some(0), "once ended");
+        open(cx);
+        assert_eq!(watches(), Some(0), "nor for a window opened then");
+        drop(subscription);
+        assert_eq!(watches(), None);
+    }
+
+    #[gpui_kit::test]
+    fn dropping_before_the_open_windows_are_reached_leaves_nothing(cx: &mut TestAppContext) {
+        init(cx);
+        open(cx);
+        let watched = cx.update(|cx| follow(cx).1);
+        cx.run_until_parked();
+        assert!(watched.upgrade().is_none());
     }
 }

@@ -51,8 +51,13 @@ with the text. Give larger text room to wrap and grow vertically.
 
 After initialisation, retain the subscription from
 `FluentTheme::follow_system_appearance(cx)`. The theme then shows the system's
-light or dark appearance, in every window and in the browser, and changes with
-it. The brand, fonts and other theme changes stay.
+light or dark appearance and changes with it. The brand, fonts and other theme
+changes stay.
+
+It watches every window open at the call, every window opened later under
+`Root`, and the browser's colour scheme. With no window open nothing reports a
+change. On macOS, an appearance your application forces on itself hides the
+system's.
 
 For a "Light / Dark / System" setting, keep the subscription in the state that
 holds the setting:
@@ -71,10 +76,12 @@ self.follow = match choice {
 };
 ```
 
-A later `change`, `install` or whole new theme ends following by itself. A
+A later `change`, `install`, whole new theme or other appearance written in
+`update` ends following by itself. A copy of a theme does not follow. A
 high-contrast theme is never replaced: call `change` for light or dark before
 following if the user is leaving it. Colour roles written by hand belong to one
-appearance and are replaced; other changes stay.
+appearance and are replaced; other changes stay. Shadows equal to the current
+appearance's defaults follow the system, also where you set them.
 
 ## Licence
 
