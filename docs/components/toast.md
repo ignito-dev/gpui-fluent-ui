@@ -11,10 +11,9 @@ for a decision, a `Dialog`.
 ## Usage
 
 The window keeps one `ToasterState`, which holds the toasts showing and
-those waiting for room, and renders it with a `Toaster` laid last over a
-positioned box. A toast is dispatched to the state; once a toaster is
-rendered in a window, `dispatch_toast` reaches it from anywhere that has the
-window.
+those waiting for room, and renders it with a `Toaster`. A toast is dispatched
+to the state; once a toaster is rendered in a window, `dispatch_toast` reaches
+it from anywhere that has the window.
 
 ```rust
 use gpui_fluent_ui::{
@@ -56,6 +55,17 @@ impl Render for Workspace {
     }
 }
 ```
+
+Make the `Toaster` the last child of the window's root view, so it is drawn
+over the page. It fills its parent without taking room from the other
+children, so it needs no box of its own, and no size or position. A column or
+a row works as the parent. In a small box the toasts are placed by that box's
+edges, not the window's. To show toasts over one region only, make the
+`Toaster` the last child of that region.
+
+Only the toasts take the pointer. The space around them, including the rest of
+the line a toast is on, stays with what is under it. What a toast covers is not
+hovered, clicked or scrolled while the toast can be seen.
 
 A view that holds the state can dispatch to it directly:
 `self.toasts.update(cx, |toasts, cx| toasts.dispatch(toast, cx))`. A toast

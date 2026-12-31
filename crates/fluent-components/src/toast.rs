@@ -1325,10 +1325,12 @@ pub fn dismiss_toast(id: &ToastId, window: &Window, cx: &mut App) {
     }
 }
 
-/// Draws a [`ToasterState`] over the positioned box it is put in.
+/// Draws a [`ToasterState`] over the element it is put in.
 ///
-/// Put it last in the box, so it is drawn over the rest. Only the toasts
-/// take the pointer; the rest of the box is left to what is under it.
+/// Make it the last child of the window's root view, so it is drawn over the
+/// page. It fills its parent without taking room, and needs no box of its own.
+/// Only the toasts that can be seen take the pointer: what one covers is not
+/// hovered, clicked or scrolled, and the rest of the parent is left alone.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Toaster {
@@ -1529,6 +1531,7 @@ impl Toaster {
         let height = placed.height.clone();
         let measured = height.get();
         let opening = open < 1.;
+        let seen = opacity > 0.;
 
         // Moves the focus to the toast `step` away, or back to what had it
         // before when none is left.
@@ -1545,7 +1548,7 @@ impl Toaster {
             }
         };
 
-        div()
+        let container = div()
             .id(part::container(&id))
             .test_support()
             .track_focus(&placed.focus)
@@ -1555,15 +1558,10 @@ impl Toaster {
             .when_some(description, |this, body| this.aria_description(body))
             .relative()
             .flex_none()
+            // Only a toast that can be seen takes the pointer: what is under it
+            // is not hovered, pressed or scrolled.
+            .when(seen, |this| this.occlude())
             .rounded(theme.radius.medium)
-            // Fluent's `marginTop: 16px` between toasts, which closes with
-            // the toast.
-            .mt(theme.spacing.vertical.l * open)
-            .opacity(opacity)
-            .when(opening, |this| {
-                this.overflow_hidden()
-                    .h(measured.unwrap_or_default() * open)
-            })
             .on_hover({
                 let state = state.clone();
                 let id = id.clone();
@@ -1613,6 +1611,26 @@ impl Toaster {
             )
             .when(focus_visible, |this| {
                 this.child(focus_outline(theme, window))
+            });
+
+        // The room the toast takes in its stack, which opens and closes.
+        div()
+            .flex_none()
+            // Fluent's `marginTop: 16px` between toasts, which closes with
+            // the toast.
+            .mt(theme.spacing.vertical.l * open)
+            .opacity(opacity)
+            .when(opening || !seen, |this| {
+                this.overflow_hidden()
+                    .h(measured.unwrap_or_default() * open)
             })
+            .child(
+                // A toast opens before it fades in, and closes after it has
+                // faded out. Clipping it to nothing keeps the pointer off it
+                // then, and leaves it to the keyboard and a screen reader.
+                div()
+                    .when(!seen, |this| this.h_0().overflow_hidden())
+                    .child(container),
+            )
     }
 }

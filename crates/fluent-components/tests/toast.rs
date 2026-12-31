@@ -14,14 +14,17 @@ use common::{
 };
 use fluent_components::toast::part;
 use fluent_components::{
-    Toast, ToastId, ToastIntent, ToastPlacement, ToastPoliteness, Toaster, ToasterState,
+    Button, Toast, ToastId, ToastIntent, ToastPlacement, ToastPoliteness, Toaster, ToasterState,
     dispatch_toast,
 };
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, Styled as _, TestAppContext, div, px,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
+    InputEvent as _, InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta,
+    ScrollEvent, ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    Window, div, point, px, size,
 };
 
 /// The region the toaster is drawn over.
@@ -896,4 +899,385 @@ fn long_footer_links_stay_inside_the_toast(cx: &mut TestAppContext) {
             });
         }
     }
+}
+
+/// What reached the surface under the toaster.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Reached {
+    hovered: bool,
+    pressed: bool,
+    clicked: bool,
+    scrolled: bool,
+    focused: bool,
+}
+
+const ALL_REACHED: Reached = Reached {
+    hovered: true,
+    pressed: true,
+    clicked: true,
+    scrolled: true,
+    focused: true,
+};
+
+/// The window of an application: a column with no `relative()` of a bar,
+/// content that fills the rest and, last, the toaster.
+struct Application {
+    toaster: Option<Entity<ToasterState>>,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    reached: Rc<RefCell<Reached>>,
+}
+
+impl Render for Application {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (hovered, pressed, clicked) = (
+            self.reached.clone(),
+            self.reached.clone(),
+            self.reached.clone(),
+        );
+        let content = div()
+            .id("content")
+            .test_support()
+            .track_focus(&self.focus)
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .on_mouse_move(move |_, _, _| hovered.borrow_mut().hovered = true)
+            .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                pressed.borrow_mut().pressed = true
+            })
+            .on_click(move |_, _, _| clicked.borrow_mut().clicked = true)
+            .child(div().h(px(5000.)));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().id("bar").test_support().flex_none().h(px(32.)))
+            .child(content)
+            .children(self.toaster.as_ref().map(Toaster::new))
+    }
+}
+
+const APPLICATION: (f32, f32) = (900., 620.);
+
+fn mount_application(
+    cx: &mut TestAppContext,
+    toaster: Option<Entity<ToasterState>>,
+) -> (AnyWindowHandle, ScrollHandle, Rc<RefCell<Reached>>) {
+    cx.update(fluent_components::init);
+    cx.update(|cx| cx.set_reduce_motion(false));
+    let scroll = ScrollHandle::new();
+    let reached = Rc::new(RefCell::new(Reached::default()));
+    let window: AnyWindowHandle = cx
+        .open_window(size(px(APPLICATION.0), px(APPLICATION.1)), {
+            let (scroll, reached) = (scroll.clone(), reached.clone());
+            move |window, cx| {
+                let view = cx.new(|cx| Application {
+                    toaster,
+                    focus: cx.focus_handle(),
+                    scroll,
+                    reached,
+                });
+                gpui_kit::base::Root::new(view, window, cx)
+            }
+        })
+        .into();
+    draw(cx, window);
+    (window, scroll, reached)
+}
+
+/// Moves the pointer to `position`, clicks and turns the wheel there.
+fn point_at(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let modifiers = Modifiers::default();
+    let events = [
+        MouseMoveEvent {
+            position,
+            modifiers,
+            pressed_button: None,
+        }
+        .to_platform_input(),
+        MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+        MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+        }
+        .to_platform_input(),
+        ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            modifiers,
+            ..Default::default()
+        }
+        .to_platform_input(),
+    ];
+    for event in events {
+        window.dispatch_event(event, cx);
+        window.render_frame(cx);
+    }
+}
+
+/// The box of the toast `id`, if it is drawn.
+fn toast_bounds(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &'static str,
+) -> Option<Bounds<Pixels>> {
+    on(cx, window, |window, _| {
+        window
+            .try_find(part::container(&ToastId::from(id)))
+            .map(|found| found.bounds())
+    })
+}
+
+/// What reaches the surface from `position`.
+fn reaches(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    scroll: &ScrollHandle,
+    reached: &RefCell<Reached>,
+    position: Point<Pixels>,
+) -> Reached {
+    *reached.borrow_mut() = Reached::default();
+    let before = scroll.offset().y;
+    let focused = on(cx, window, |window, cx| {
+        window.blur(cx);
+        point_at(position, window, cx);
+        window.find("content").focused() == Some(true)
+    });
+    Reached {
+        scrolled: scroll.offset().y != before,
+        focused,
+        ..*reached.borrow()
+    }
+}
+
+#[gpui_kit::test]
+fn only_a_toast_takes_the_pointer_at_every_placement(cx: &mut TestAppContext) {
+    for placement in ToastPlacement::ALL {
+        let toaster = cx.new(|cx| ToasterState::new(cx).with_placement(placement));
+        let (window, scroll, reached) = mount_application(cx, Some(toaster.clone()));
+        let y = px(
+            if matches!(
+                placement,
+                ToastPlacement::TopStart | ToastPlacement::Top | ToastPlacement::TopEnd
+            ) {
+                54.
+            } else {
+                APPLICATION.1 - 38.
+            },
+        );
+        // On the toast, and in its stack's strip beside it.
+        let (on_toast, beside): (f32, &[f32]) = match placement {
+            ToastPlacement::TopStart | ToastPlacement::BottomStart => (166., &[850.]),
+            ToastPlacement::Top | ToastPlacement::Bottom => (450., &[50., 850.]),
+            ToastPlacement::TopEnd | ToastPlacement::BottomEnd => (734., &[50.]),
+        };
+        let on_toast = point(px(on_toast), y);
+        let mut outside = vec![point(px(450.), px(310.))];
+        outside.extend(beside.iter().map(|x| point(px(*x), y)));
+        let id = ToastId::from("probed");
+
+        let check = |cx: &mut TestAppContext, phase: &str| {
+            for position in &outside {
+                assert_eq!(
+                    reaches(cx, window, &scroll, &reached, *position),
+                    ALL_REACHED,
+                    "{placement:?}, {phase}, outside every toast at {position:?}"
+                );
+            }
+            let covered =
+                toast_bounds(cx, window, "probed").is_some_and(|bounds| bounds.contains(&on_toast));
+            assert_eq!(
+                reaches(cx, window, &scroll, &reached, on_toast),
+                if covered {
+                    Reached::default()
+                } else {
+                    ALL_REACHED
+                },
+                "{placement:?}, {phase}, at the toast's place, covered: {covered}"
+            );
+            covered
+        };
+
+        check(cx, "before");
+        toaster.update(cx, |toaster, cx| {
+            toaster.dispatch(Toast::new("Saved").with_id("probed").persistent(), cx)
+        });
+        draw(cx, window);
+        pass(cx, window, ENTERED);
+        assert!(check(cx, "showing"), "{placement:?}: the point is on it");
+        toaster.update(cx, |toaster, cx| toaster.dismiss(&id, cx));
+        draw(cx, window);
+        pass(cx, window, Duration::from_millis(100));
+        check(cx, "leaving");
+        pass(cx, window, Duration::from_secs(1));
+        assert!(!check(cx, "gone"));
+    }
+}
+
+// A toast opens before it fades in, and closes after it has faded out. Its box
+// is there in both, and nobody can see it.
+#[gpui_kit::test]
+fn a_toast_takes_the_pointer_only_while_it_can_be_seen(cx: &mut TestAppContext) {
+    let dismissed = Rc::new(RefCell::new(0));
+    let toaster = cx.new(ToasterState::new);
+    let (window, scroll, reached) = mount_application(cx, Some(toaster.clone()));
+    let id = ToastId::from("probed");
+    let toast = Toast::new("Saved")
+        .with_id("probed")
+        .persistent()
+        .dismissible(true)
+        .body_child(|_, _| {
+            div()
+                .id("own")
+                .test_support()
+                .w(px(80.))
+                .h(px(24.))
+                .occlude()
+                .into_any_element()
+        })
+        .on_dismiss({
+            let dismissed = dismissed.clone();
+            move |_, _, _| *dismissed.borrow_mut() += 1
+        });
+    dispatch(cx, window, &toaster, toast);
+
+    let at_center = |cx: &mut TestAppContext, phase: &str| {
+        let bounds = toast_bounds(cx, window, "probed").expect(phase);
+        assert!(bounds.size.height > px(1.), "{phase}: {bounds:?}");
+        reaches(cx, window, &scroll, &reached, bounds.center())
+    };
+    pass(cx, window, Duration::from_millis(150));
+    let paused = |cx: &mut TestAppContext| toaster.read_with(cx, |toaster, _| toaster.is_paused());
+    assert_eq!(at_center(cx, "opening"), ALL_REACHED);
+    assert!(!paused(cx), "opening");
+
+    pass(cx, window, Duration::from_millis(50));
+    for (part, name) in [
+        (ElementId::from(part::DISMISS), "link"),
+        ("own".into(), "own"),
+    ] {
+        let center = on(cx, window, |window, _| window.find(part).bounds().center());
+        assert_eq!(
+            reaches(cx, window, &scroll, &reached, center),
+            ALL_REACHED,
+            "the {name}, open and before it fades in"
+        );
+        assert!(!paused(cx), "the {name}");
+    }
+    assert_eq!(*dismissed.borrow(), 0);
+
+    pass(cx, window, ENTERED);
+    assert_eq!(at_center(cx, "showing"), Reached::default());
+    assert!(paused(cx), "showing");
+
+    toaster.update(cx, |toaster, cx| toaster.dismiss(&id, cx));
+    draw(cx, window);
+    pass(cx, window, Duration::from_millis(100));
+    assert_eq!(at_center(cx, "fading out"), Reached::default());
+    pass(cx, window, Duration::from_millis(350));
+    assert_eq!(at_center(cx, "closing"), ALL_REACHED);
+}
+
+// The keyboard reaches a toast that is opening, so its keys have to work.
+#[gpui_kit::test]
+fn a_toast_that_is_opening_answers_the_keyboard(cx: &mut TestAppContext) {
+    let (window, toaster) = mount_toaster(cx, ToasterState::new);
+    let first = Toast::new("First").with_id("first").persistent();
+    dispatch(cx, window, &toaster, first);
+    pass(cx, window, ENTERED);
+    on(cx, window, |window, cx| window.press("tab", cx));
+    let second = Toast::new("Second").with_id("second").persistent();
+    dispatch(cx, window, &toaster, second);
+    pass(cx, window, Duration::from_millis(100));
+    on(cx, window, |window, cx| {
+        window.press("down", cx);
+        window.render_frame(cx);
+        let second = window.find(part::container(&ToastId::from("second")));
+        assert_eq!(second.focused(), Some(true));
+        window.press("escape", cx);
+    });
+    assert!(titles(cx, &toaster).is_empty());
+}
+
+#[gpui_kit::test]
+fn the_space_between_two_toasts_is_left_to_the_page(cx: &mut TestAppContext) {
+    let toaster = cx.new(ToasterState::new);
+    let (window, scroll, reached) = mount_application(cx, Some(toaster.clone()));
+    for id in ["first", "second"] {
+        let toast = Toast::new("Saved").with_id(id).persistent();
+        dispatch(cx, window, &toaster, toast);
+    }
+    pass(cx, window, ENTERED);
+    let first = toast_bounds(cx, window, "first").expect("the first toast");
+    let second = toast_bounds(cx, window, "second").expect("the second toast");
+    let (upper, lower) = if first.top() < second.top() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert!(upper.bottom() < lower.top());
+    let between = point(upper.center().x, (upper.bottom() + lower.top()) / 2.);
+
+    assert_eq!(reaches(cx, window, &scroll, &reached, between), ALL_REACHED);
+    for toast in [upper, lower] {
+        assert_eq!(
+            reaches(cx, window, &scroll, &reached, toast.center()),
+            Reached::default()
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_toaster_takes_no_room_from_its_siblings(cx: &mut TestAppContext) {
+    let boxes = |cx: &mut TestAppContext, toaster: Option<Entity<ToasterState>>| {
+        let (window, _, _) = mount_application(cx, toaster.clone());
+        if let Some(toaster) = toaster {
+            dispatch(cx, window, &toaster, Toast::new("Saved").persistent());
+            pass(cx, window, ENTERED);
+        }
+        on(cx, window, |window, _| {
+            (bounds_of(window, "bar"), bounds_of(window, "content"))
+        })
+    };
+    let without = boxes(cx, None);
+    let toaster = cx.new(ToasterState::new);
+    assert_eq!(boxes(cx, Some(toaster)), without);
+    assert_eq!(without.1.bottom(), px(APPLICATION.1));
+}
+
+#[gpui_kit::test]
+fn a_toast_leaves_the_keyboard_focus_where_it_was(cx: &mut TestAppContext) {
+    let pressed = Rc::new(RefCell::new(0));
+    let toaster = cx.new(ToasterState::new);
+    let window = mount(cx, SMALL_WINDOW, {
+        let (pressed, toaster) = (pressed.clone(), toaster.clone());
+        move |_, _| {
+            let pressed = pressed.clone();
+            vec![
+                Button::new("save")
+                    .label("Save")
+                    .on_click(move |_, _, _| *pressed.borrow_mut() += 1)
+                    .into_any_element(),
+                Toaster::new(&toaster).into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| window.press("tab", cx));
+    dispatch(cx, window, &toaster, Toast::new("Saved").persistent());
+    pass(cx, window, ENTERED);
+    on(cx, window, |window, cx| window.press("enter", cx));
+
+    assert_eq!(*pressed.borrow(), 1);
+    assert!(!toaster.read_with(cx, |toaster, _| toaster.is_paused()));
 }
