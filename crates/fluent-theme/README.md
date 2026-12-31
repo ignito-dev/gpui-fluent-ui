@@ -47,6 +47,35 @@ The supported range is 100–225%. Fluent spacing tokens and DPI stay fixed.
 The window root ties `rem` to `font_size.base_400`, so rem-based gaps grow
 with the text. Give larger text room to wrap and grow vertically.
 
+## Following the system's light or dark setting
+
+After initialisation, retain the subscription from
+`FluentTheme::follow_system_appearance(cx)`. The theme then shows the system's
+light or dark appearance, in every window and in the browser, and changes with
+it. The brand, fonts and other theme changes stay.
+
+For a "Light / Dark / System" setting, keep the subscription in the state that
+holds the setting:
+
+```rust
+self.follow = match choice {
+    Choice::Light => {
+        FluentTheme::change(FluentAppearance::Light, cx);
+        None
+    }
+    Choice::Dark => {
+        FluentTheme::change(FluentAppearance::Dark, cx);
+        None
+    }
+    Choice::System => Some(FluentTheme::follow_system_appearance(cx)),
+};
+```
+
+A later `change`, `install` or whole new theme ends following by itself. A
+high-contrast theme is never replaced: call `change` for light or dark before
+following if the user is leaving it. Colour roles written by hand belong to one
+appearance and are replaced; other changes stay.
+
 ## Licence
 
 Apache-2.0.

@@ -219,6 +219,7 @@ leaving it out: it gives focus back in the render that sees it closed.
 | The global theme | `Theme::global(cx)`, `Theme::global_mut(cx)` | `FluentTheme::global(cx)`, changed with `FluentTheme::update(build, cx)` |
 | Light and dark | `ThemeMode`: `Light`, `Dark` | `theme::FluentAppearance`: `Light`, `Dark`, `HighContrast` |
 | Switching | `Theme::change(mode, window, cx)`, where the window is an `Option` | `FluentTheme::change(appearance, cx)` |
+| Following the system | `Theme::sync_system_appearance(window, cx)`, called again from the application's appearance observer | `FluentTheme::follow_system_appearance(cx)`, once; keep the subscription |
 | Is it dark | `theme.is_dark()` | `appearance.is_dark()`, and `is_high_contrast()` |
 | The brand colour | | `FluentTheme::change_brand(ramp, cx)`, with a `tokens::BrandRamp` |
 | Flat (no elevation shadows) | | `FluentTheme::update(\|t\| t.shadows = tokens::ShadowTokens::none(), cx)` — clears token-based elevation shadows; reapply after `FluentTheme::change` |

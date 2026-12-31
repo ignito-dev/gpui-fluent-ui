@@ -33,6 +33,9 @@ pub struct FluentTheme {
     pub appearance: FluentAppearance,
     pub(crate) contrast_palette: Option<crate::ContrastPalette>,
     pub(crate) text_scale: f32,
+    /// Which call to `follow_system_appearance` may still change the theme. A
+    /// new theme has none, which is how a choice ends following.
+    pub(crate) follower: Option<u64>,
     /// The brand ramp the brand roles in `colors` were derived from.
     pub brand: BrandRamp,
     /// Every Fluent colour role, for the active appearance and brand ramp.
@@ -178,6 +181,7 @@ impl FluentTheme {
             appearance,
             contrast_palette: None,
             text_scale: 1.,
+            follower: None,
             brand: BrandRamp::web(),
             colors,
             shadows,
@@ -352,6 +356,9 @@ impl FluentTheme {
     /// This rebuilds the appearance's colour and shadow tokens; any custom
     /// shadow override such as [`ShadowTokens::none`] must be applied again
     /// with [`FluentTheme::update`].
+    ///
+    /// This is a choice, so it ends
+    /// [`follow_system_appearance`](Self::follow_system_appearance).
     pub fn change(appearance: FluentAppearance, cx: &mut App) {
         Self::update(
             |theme| {

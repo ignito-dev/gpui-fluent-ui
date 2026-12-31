@@ -560,6 +560,14 @@ and solid primary fills. Check each other colour against the canvas, including
 the highlight used for keyboard focus. Use `theme.is_dark()` to account for a
 light canvas. The appearance enum describes the original published palette.
 
+### Following the system's light or dark setting
+
+`FluentTheme::follow_system_appearance(cx)` shows the system's light or dark
+appearance and changes with it. Keep the subscription. It never replaces a
+high-contrast theme, and `FluentTheme::change` ends it, so a user's own choice
+stands. GPUI does not report the system's high contrast setting: offer high
+contrast as a choice of its own.
+
 ### Text-only scaling
 
 After initialisation, choose a fixed application preference with
