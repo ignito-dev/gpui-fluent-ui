@@ -17,9 +17,9 @@ use gpui_fluent_ui::component::layout::{
     AppFrame, NavigationToggle, SizeClass, Space, is_navigation_folded, show_navigation,
 };
 use gpui_fluent_ui::component::{
-    Icon, InputState, List, ListEvent, ListRow, ListSelectionMode, ListState, Nav, NavCategory,
-    NavItem, NavSectionHeader, NavSubItem, Sizable as _, Splitter, Text, TextRole, TextareaState,
-    TitleBar, Toast, ToastIntent, Toaster, ToasterState, Toolbar, ToolbarButton,
+    EmptyState, Icon, InputState, List, ListEvent, ListRow, ListSelectionMode, ListState, Nav,
+    NavCategory, NavItem, NavSectionHeader, NavSubItem, Sizable as _, Splitter, Text, TextRole,
+    TextareaState, TitleBar, Toast, ToastIntent, Toaster, ToasterState, Toolbar, ToolbarButton,
 };
 use gpui_fluent_ui::theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_fluent_ui::*;
@@ -362,17 +362,11 @@ fn job_row(job: &Row) -> impl IntoElement {
     )
 }
 
-/// The library has no empty state component: an icon and two lines do it.
-fn empty_state(title: &'static str, text: &'static str) -> Div {
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap(Space::S)
-        .p(Space::Xl)
-        .child(Icon::new(IconName::TaskListLtr).with_edge(px(40.)))
-        .child(Text::new(title).with_role(TextRole::Subtitle2))
-        .child(Text::new(text).secondary())
+/// What a region with nothing to show says.
+fn empty_state(id: &'static str, title: &'static str, text: &'static str) -> EmptyState {
+    EmptyState::new(id, title)
+        .icon(IconName::TaskListLtr)
+        .text(text)
 }
 
 impl Render for Workbench {
@@ -383,7 +377,8 @@ impl Render for Workbench {
 
         let title = PLACES.iter().find(|(place, _)| self.place == *place);
         let body = if self.rows.is_empty() {
-            empty_state("Nothing here", "Jobs show up as they arrive.").into_any_element()
+            empty_state("no-jobs", "Nothing here", "Jobs show up as they arrive.")
+                .into_any_element()
         } else {
             Splitter::new("panes")
                 .start(self.job_list())

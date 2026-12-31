@@ -124,7 +124,9 @@ example it names.
     the `ToasterState` entity; don't queue flags for `render`.
 12. **A scroll region of your own is a `layout::ScrollArea`,** with
     `tab_stop(name)` where nothing inside takes focus.
-13. **Two resizable panes are a `Splitter`;** keep the pixel size it reports.
+13. **Two resizable panes are a `Splitter`;** keep what it reports: the pixel
+    size (`on_resize`), or the share of the space, one number that fits any
+    window (`start_fraction`, `on_resize_fraction`; not in 0.3.5).
 14. **Views of one thing are a `TabList`;** a number goes in `Tab::count`.
 15. **Follow the system's light or dark mode** with
     `FluentTheme::follow_system_appearance` unless the user chose one.
@@ -212,7 +214,7 @@ example it names.
 | Progress of known length | `ProgressBar` | `progressbar` |
 | Something is under way | `Spinner` | `spinner` |
 | Content still loading | `Skeleton` | `skeleton` |
-| Nothing to show | no component: see [app-shell](references/app-shell.md#empty-state) | |
+| Nothing to show (0.3.5: [build it](references/app-shell.md#empty-state)) | `EmptyState` | `emptystate` |
 
 ## More
 

@@ -62,8 +62,8 @@ that `SelectionChange` names. `content` draws two lines in each row, while the
 row's label stays its spoken name. `selection_indicator(false)` marks the open row without a check
 box.
 
-When there is nothing to show, say so. The library has no empty state
-component; `empty_state` is a few lines.
+When there is nothing to show, say so, with an
+[`EmptyState`](components/emptystate.md).
 
 ## Views and a form
 

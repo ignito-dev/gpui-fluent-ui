@@ -151,27 +151,25 @@ fn log(lines: &[SharedString]) -> impl IntoElement {
 
 ## Empty state
 
-There is no component.
+Use `EmptyState`: an icon, a title, a text and actions, centred in the space
+it is given. It does not announce itself; after a search, also give the title
+to a `PoliteStatus` tied to the field.
 
 ```rust
 use gpui_fluent_ui::assets::IconName;
-use gpui_fluent_ui::base::v_flex;
-use gpui_fluent_ui::component::layout::Space;
-use gpui_fluent_ui::component::{Button, Icon, Text, TextRole};
-use gpui_fluent_ui::{Div, ParentElement as _, Styled as _, px};
+use gpui_fluent_ui::component::{Button, EmptyState};
+use gpui_fluent_ui::IntoElement;
 
-fn no_messages(refresh: Button) -> Div {
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap(Space::S)
-        .child(Icon::new(IconName::Document).with_edge(px(40.)))
-        .child(Text::new("No messages").with_role(TextRole::Subtitle2))
-        .child(Text::new("New mail shows up here.").secondary())
-        .child(refresh)
+fn no_messages(refresh: Button) -> impl IntoElement {
+    EmptyState::new("no-messages", "No messages")
+        .icon(IconName::Document)
+        .text("New mail shows up here.")
+        .action(refresh)
 }
 ```
+
+(0.3.5: there is no `EmptyState`. Centre an `Icon` and two `Text`s in a
+`v_flex`.)
 
 ## Settings
 

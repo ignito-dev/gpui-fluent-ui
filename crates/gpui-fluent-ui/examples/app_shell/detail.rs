@@ -14,7 +14,12 @@ use super::{Workbench, empty_state};
 impl Workbench {
     pub(super) fn details(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(job) = self.job() else {
-            return empty_state("No job selected", "Choose one from the list.").into_any_element();
+            return empty_state(
+                "no-selection",
+                "No job selected",
+                "Choose one from the list.",
+            )
+            .into_any_element();
         };
         let (stage, colour) = job.stage_badge();
         let header = v_flex()
