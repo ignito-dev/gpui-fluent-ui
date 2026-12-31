@@ -30,7 +30,8 @@ use gpui_kit::{
 use crate::icon::IconSlot;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::{
-    FluentSize, Icon, Menu, MenuItem, MenuTrigger, Sizable, Text, TextRole,
+    Badge, BadgeAppearance, BadgeColor, BadgeSize, FluentSize, Icon, Menu, MenuItem, MenuTrigger,
+    Sizable, Text, TextRole,
     focus::{inner_focus_ring, is_focus_visible, outline},
     paint::border_on,
 };
@@ -45,6 +46,9 @@ pub mod part {
     pub const ICON: &str = "icon";
     /// The label's box, its 2px of padding included.
     pub const CONTENT: &str = "content";
+    /// The count after the label. A count is a badge, whose own text is a
+    /// `label`.
+    pub const COUNT: &str = "count";
     /// The selection indicator.
     pub const INDICATOR: &str = "indicator";
     /// The grey indicator a hovered or pressed tab shows.
@@ -123,6 +127,7 @@ pub struct Tab {
     label: Option<SharedString>,
     icon: Option<Icon>,
     selected_icon: Option<Icon>,
+    count: Option<SharedString>,
     disabled: bool,
     accessibility_label: Option<SharedString>,
 }
@@ -136,6 +141,7 @@ impl Tab {
             label: None,
             icon: None,
             selected_icon: None,
+            count: None,
             disabled: false,
             accessibility_label: None,
         }
@@ -158,6 +164,17 @@ impl Tab {
     /// [`icon`](Self::icon).
     pub fn selected_icon(mut self, icon: impl Into<Icon>) -> Self {
         self.selected_icon = Some(icon.into());
+        self
+    }
+
+    /// Shows a count in a badge after the label, as `NavItem::count` does on
+    /// a navigation row, and adds it to the tab's name: "Problems, 3". Zero
+    /// is shown as "0"; leave the count unset to show none.
+    ///
+    /// A name set with [`accessibility_label`](Self::accessibility_label) is
+    /// used as it is, so put the count in it.
+    pub fn count(mut self, count: usize) -> Self {
+        self.count = Some(count.to_string().into());
         self
     }
 
@@ -194,6 +211,7 @@ impl Tab {
             label: self.label.clone(),
             icon: self.icon.as_ref().map(|_| glyph()),
             selected_icon: self.selected_icon.as_ref().map(|_| glyph()),
+            count: self.count.clone(),
             disabled: self.disabled,
             accessibility_label: None,
         }
@@ -1145,6 +1163,24 @@ impl RenderOnce for TabView {
                 )
         });
 
+        // A badge has no disabled look of its own.
+        let badge = tab.count.clone().map(|count| {
+            let c = &theme.colors;
+            Badge::new(part::COUNT)
+                .label(count)
+                .with_appearance(BadgeAppearance::Tint)
+                .with_color(BadgeColor::Informative)
+                .with_badge_size(BadgeSize::Medium)
+                .flex_none()
+                .self_center()
+                .when(disabled, |badge| {
+                    badge
+                        .bg(c.neutral_background_disabled)
+                        .border_color(c.neutral_stroke_disabled)
+                        .text_color(c.neutral_foreground_disabled)
+                })
+        });
+
         let indicator_shown = !appearance.is_circular();
         let indicator_bar = |id: &'static str, color: Hsla| {
             let bar = div()
@@ -1248,12 +1284,17 @@ impl RenderOnce for TabView {
             .size_full()
         });
 
-        let padding_x = if tab.label.is_some() {
+        let padding_x = if tab.label.is_some() || tab.count.is_some() {
             metrics.padding_x
         } else {
             metrics.padding_x + metrics.icon_inset
         };
-        let accessibility_label = tab.accessibility_label.or(tab.label);
+        let accessibility_label = tab.accessibility_label.or_else(|| {
+            tab.label.map(|label| match &tab.count {
+                Some(count) => format!("{label}, {count}").into(),
+                None => label,
+            })
+        });
         let rest = palette.rest;
         let (hover, pressed) = (palette.hover, palette.pressed);
         let value = tab.value;
@@ -1317,6 +1358,7 @@ impl RenderOnce for TabView {
             .children(indicator)
             .children(icon)
             .children(content)
+            .children(badge)
             .children(outer_ring);
         match pointer {
             Some(pointer) => pointer.track(tab).into_any_element(),
@@ -1738,6 +1780,12 @@ impl Element for OverflowTabs {
                     .disabled(tab.disabled || context.disabled);
                 let item = match tab.icon {
                     Some(icon) => item.icon(icon),
+                    None => item,
+                };
+                // A menu item writes a count at its end, and adds it to its
+                // name.
+                let item = match tab.count {
+                    Some(count) => item.secondary_text(count),
                     None => item,
                 };
                 match context.on_select.clone() {

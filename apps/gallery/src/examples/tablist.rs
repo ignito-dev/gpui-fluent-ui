@@ -129,6 +129,23 @@ pub fn sizes(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(list("tablist-example/large", window, cx).large())
 }
 
+/// Show how many things a view holds with `count`.
+pub fn counts(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let selected = window.use_keyed_state("tablist-example/count", cx, |_, _| {
+        SharedString::from("message")
+    });
+    tabs(
+        "tablist-example/count-tabs",
+        [
+            Tab::new("message").label("Message"),
+            Tab::new("attachments").label("Attachments").count(2),
+            Tab::new("problems").label("Problems").count(14),
+        ],
+        &selected,
+        cx,
+    )
+}
+
 /// Disable an unavailable tab to keep its position in the list.
 pub fn disabled(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let selected = window.use_keyed_state("tablist-example/disabled", cx, |_, _| {

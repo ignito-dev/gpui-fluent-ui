@@ -62,6 +62,7 @@ selected by, and the tab's element id:
 | --- | --- | --- |
 | Label | `label(impl Into<SharedString>)` | |
 | Icon | `icon(impl Into<Icon>)`, `selected_icon(impl Into<Icon>)` | The glyph before the label, and the one a selected tab shows in its place, usually the filled form. Without a label the tab is icon-only |
+| Count | `count(usize)` | A number in a badge after the label, such as the warnings in a view. Zero shows as "0"; leave it unset to show none. It is the badge `NavItem::count` draws |
 | Disabled | `disabled(bool)` | |
 | Name | `accessibility_label(impl Into<SharedString>)` | Required for an icon-only tab |
 
@@ -140,6 +141,17 @@ Base's `Tabs` and `Tab` own the keyboard and the roles. The list is
 `Role::TabList` and each tab `Role::Tab`, named by its label or its
 `accessibility_label`; the selected tab says it is selected, and a disabled
 tab says so.
+
+A count is part of the name: "Problems, 3". An `accessibility_label` is used
+as it is, so write the count into it, with its unit: "Problems, 3 warnings".
+In the overflow menu a hidden tab's count stands at the end of its item and
+is part of the item's name too.
+
+```rust,ignore
+TabList::new("views")
+    .tab(Tab::new("message").label("Message"))
+    .tab(Tab::new("problems").label("Problems").count(3))
+```
 
 The list is one tab stop, entered on the selected tab. Moving focus does not
 choose a tab.

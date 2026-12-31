@@ -1094,3 +1094,117 @@ fn overflow_menu_inherits_the_explicit_tab_size(cx: &mut TestAppContext) {
         });
     }
 }
+
+// Counts.
+
+/// Mounts `"views"` with a count on the selected, a disabled and the last tab.
+fn mount_counts(cx: &mut TestAppContext, configure: fn(TabList) -> TabList) -> AnyWindowHandle {
+    mount(cx, SMALL_WINDOW, move |_, _| {
+        vec![
+            configure(
+                TabList::new("views")
+                    .selected_value("first")
+                    .tab(Tab::new("first").label("First").count(3))
+                    .tab(Tab::new("second").label("Second").count(0).disabled(true))
+                    .tab(Tab::new("third").label("Third")),
+            )
+            .into_any_element(),
+        ]
+    })
+}
+
+#[gpui_kit::test]
+fn a_count_is_part_of_the_tabs_name(cx: &mut TestAppContext) {
+    let window = mount_counts(cx, |list| list);
+
+    on(cx, window, |window, _| {
+        assert_eq!(window.find("first").label(), Some("First, 3"));
+        assert_eq!(window.find("second").label(), Some("Second, 0"));
+        assert_eq!(window.find("third").label(), Some("Third"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_given_name_replaces_the_label_and_count(cx: &mut TestAppContext) {
+    let mounted = mount_list(
+        cx,
+        Owner::Applies,
+        |list| list,
+        |tab| tab.count(2).accessibility_label("First, 2 warnings"),
+    );
+
+    on(cx, mounted.window, |window, _| {
+        assert_eq!(window.find("first").label(), Some("First, 2 warnings"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_count_stands_after_the_label_inside_the_tab(cx: &mut TestAppContext) {
+    for size in [FluentSize::Small, FluentSize::Medium, FluentSize::Large] {
+        for vertical in [false, true] {
+            for appearance in [
+                TabListAppearance::Transparent,
+                TabListAppearance::Subtle,
+                TabListAppearance::SubtleCircular,
+                TabListAppearance::FilledCircular,
+            ] {
+                let window = mount(cx, SMALL_WINDOW, move |_, _| {
+                    let list = TabList::new("views")
+                        .with_size(size)
+                        .with_appearance(appearance)
+                        .tab(Tab::new("first").label("First").count(12))
+                        .tab(Tab::new("plain").label("First"));
+                    let list = if vertical { list.vertical() } else { list };
+                    vec![list.into_any_element()]
+                });
+                on(cx, window, |window, _| {
+                    let tab = bounds_of(window, "first");
+                    let content = window.within("first").find(tablist::part::CONTENT).bounds();
+                    let count = window.within("first").find(tablist::part::COUNT).bounds();
+                    let case = format!("{size:?} {vertical} {appearance:?}");
+                    assert!(count.left() >= content.right(), "{case}");
+                    assert!(count.right() <= tab.right(), "{case}");
+                    assert!(count.top() >= tab.top(), "{case}");
+                    assert!(count.bottom() <= tab.bottom(), "{case}");
+                    // A count makes no tab taller.
+                    let plain = bounds_of(window, "plain");
+                    assert_eq!(tab.size.height, plain.size.height, "{case}");
+                });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_count_leads_the_label_from_the_left_in_right_to_left(cx: &mut TestAppContext) {
+    cx.update(|cx| LayoutDirection::Rtl.set_global(cx));
+    let window = mount_counts(cx, |list| list);
+
+    on(cx, window, |window, _| {
+        let content = window.within("first").find(tablist::part::CONTENT).bounds();
+        let count = window.within("first").find(tablist::part::COUNT).bounds();
+        assert!(count.right() <= content.left());
+    });
+}
+
+#[gpui_kit::test]
+fn a_hidden_tabs_count_is_in_the_overflow_menu(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            TabList::new("views")
+                .overflow(true)
+                .overflow_menu_open(true)
+                .selected_value("first")
+                .w(px(180.))
+                .tab(Tab::new("first").label("First tab"))
+                .tab(Tab::new("second").label("Second tab"))
+                .tab(Tab::new("third").label("Third tab").count(7))
+                .into_any_element(),
+        ]
+    });
+
+    on(cx, window, |window, _| {
+        let item = window.find(tablist::part::menu_item("third"));
+        assert_eq!(item.label(), Some("Third tab, 7"));
+    });
+}
