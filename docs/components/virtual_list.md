@@ -108,6 +108,9 @@ pieces are re-exported from `gpui_fluent_ui::component::virtual_list`:
 `v_virtual_list`, `h_virtual_list`, and `scrollbar_styles(cx)`, which gives
 Base's `Scrollbar::styles` the Fluent thumb.
 
+A region of your own that scrolls needs none of that: use
+[`ScrollArea`](../layout.md#scrolling-regions), from the layout module.
+
 ## Keyboard and accessibility
 
 With `accessibility_label` the frame is `Role::List` with that name; without

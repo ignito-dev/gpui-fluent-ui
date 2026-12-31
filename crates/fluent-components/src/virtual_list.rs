@@ -206,6 +206,9 @@ impl Styled for VirtualList {
 /// no size, so the thumb takes the spacing ladder's 6px at rest and 8px under
 /// the pointer, 4px from the edge: the sizes upstream draws its own at.
 ///
+/// For a scrolling region of your own, use
+/// [`ScrollArea`](crate::layout::ScrollArea), which draws it and lays it out.
+///
 /// Pass it to [`Scrollbar::styles`] to draw any other scrollbar the same way:
 ///
 /// ```ignore

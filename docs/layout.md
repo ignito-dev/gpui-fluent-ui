@@ -246,6 +246,39 @@ where one line would leave the title less than half of it. A page that
 stands alone, such as a document, may draw its title larger with
 `title_role(TextRole::Title2)`; it stays the level 1 heading.
 
+#### Scrolling regions
+
+`ScrollArea` is a region of your own that scrolls, with the scrollbar
+Fluent's lists have: a pane beside a list, a preview, a log.
+
+```rust
+use gpui_fluent_ui::component::layout::{ScrollArea, Space};
+use gpui_fluent_ui::component::Text;
+use gpui_fluent_ui::*;
+
+fn headers(lines: &[SharedString]) -> impl IntoElement {
+    ScrollArea::new("headers")
+        .p(Space::M)
+        .children(lines.iter().cloned().map(Text::new))
+}
+```
+
+It fills its parent, so the parent, or the area itself, needs a height or a
+largest height. A gap and padding go around the children; other styles go to
+the area's frame. Tab and access keys scroll the focused control into view.
+
+| What | Builder | Values |
+| --- | --- | --- |
+| Direction | `horizontal()`, `both()` | Up and down unless set. Both ways is for content with a width of its own: text does not wrap |
+| Scrollbar | `scrollbar_mode(ScrollbarMode)` | `Scrolling` (the default): the thumb shows while the area scrolls, then fades. `Hover`. `Always` |
+| Position | `track_scroll(&ScrollHandle)` | Keep the handle to move the area from code |
+
+Leave the mode at its default unless a reader must see at a glance that there
+is more, as in a table of data. The area takes no focus, so one with nothing
+focusable in it cannot be scrolled from the keyboard: use a `Page` with
+`tab_stop()` for a page of text. A `List`, a `Tree`, a `DataGrid` and a
+`VirtualList` bring their own scrollbar.
+
 #### Keyboard
 
 A scrolling `Page`, a `Dialog` body and a `Drawer` body scroll vertically
@@ -271,7 +304,9 @@ fn notifications() -> impl IntoElement {
 }
 ```
 
-For a scroll region you build yourself, including one inside a dialog,
+For a region of your own, use `ScrollArea` (see [Scrolling
+regions](#scrolling-regions)): it does the following itself. To build one by
+hand, including one inside a dialog,
 give the region a bounded height and pass the same `ScrollHandle` to
 `track_scroll` and `reveal_tab_focus`. Keep the handle in the view across
 renders. Mark the rows to reveal with `KeptInView`.

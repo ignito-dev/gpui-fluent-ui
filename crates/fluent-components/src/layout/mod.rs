@@ -13,6 +13,7 @@
 //! | [`SizeClass`] | Fluent's breakpoints, and the columns, margin and gutter of each |
 //! | `AppFrame` (feature `app_frame`) | The window: title bar and navigation on the base layer, the page beside them |
 //! | [`Page`], [`Section`] | The page's margins, its heading, and the sections stacked on it |
+//! | [`ScrollArea`] | A region of the application's own that scrolls, with Fluent's scrollbar |
 //! | [`Grid`], [`Span`] | The column grid, and how many columns a child takes at each size class |
 //! | [`GridLines`] | Where the columns of a region start and end, in whole pixels |
 //! | [`KeptInView`], [`reveal_tab_focus`] | Mark a row and bring it into view when Tab or an access key moves focus into it |
@@ -67,6 +68,7 @@ mod grid;
 mod keep;
 mod overlay;
 mod page;
+mod scroll_area;
 mod size_class;
 mod space;
 
@@ -83,6 +85,7 @@ pub use keep::{KeptInView, reveal_tab_focus};
 pub(crate) use keep::{Reach, TabFocus, Way, way_to};
 pub use overlay::{GridOverlay, is_grid_overlay_shown, show_grid_overlay};
 pub use page::{Page, READING_WIDTH, Section};
+pub use scroll_area::ScrollArea;
 pub use size_class::{SizeClass, region_width, rhythm};
 pub use space::{BASE_UNIT, Space, row, stack};
 
@@ -96,4 +99,5 @@ pub mod part {
         ACTIONS as PAGE_ACTIONS, DESCRIPTION as PAGE_DESCRIPTION, HEADER as PAGE_HEADER,
         SECTION_HEADING, TITLE as PAGE_TITLE,
     };
+    pub use super::scroll_area::part::VIEWPORT as SCROLL_AREA_VIEWPORT;
 }
