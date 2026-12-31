@@ -11,7 +11,7 @@ rust-version.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
-include = ["/src/**/*.rs", "/src/*.md", "/examples/**/*.rs", "/README.md", "/LICENSE"]
+include = ["/src/**/*.rs", "/src/*.md", "/examples/**/*.rs", "/agents/**/*.md", "/README.md", "/LICENSE"]
 
 # Include the charts, every icon and the application test harness in the docs.
 [package.metadata.docs.rs]

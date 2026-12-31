@@ -27,11 +27,13 @@ around it.
   the cursor agree again. A command never acts on a row the filter hides.
 - `ListState::set_rows` gives new rows; the keyboard stays on its row's value.
   A `ListRow`'s label is all a screen reader says for the row. When code opens a
-  record, `set_selected` takes the row's **value**, `set_cursor` its **number**.
-  A `DataGrid`'s keyboard cell is a row number: move it after rows move.
-- Open on `ListEvent::SelectionChange` or `Confirm` (a grid: selection or row
-  activation), never on `CursorChange` alone: a right-click moves the cursor
-  too, and Space in a `Single` list reports only `SelectionChange`.
+  record, or refuses to, call `set_selected([value], cx)` **and**
+  `set_cursor(index, cx)`. A `DataGrid`'s keyboard cell is a row number: move it
+  after rows move.
+- In a `Single` list open on `ListEvent::SelectionChange`, which Space, Enter
+  and a click all report for a row not yet selected. `Confirm` alone misses Space. `CursorChange` alone
+  must not open anything: a right-click moves the cursor too. In a grid, use
+  the selection or row activation.
 - A toast's Undo is `dismiss_text("Undo")` with `on_dismiss`, not a `link`,
   which can be pressed again. Take the saved record out of a `RefCell`, so it
   runs once, and don't overwrite a newer change with it.
@@ -117,7 +119,8 @@ the entity: `toasts.update(cx, |toasts, cx| toasts.dispatch(toast, cx))`.
 ## Following the system theme
 
 Keep the `Subscription` of `FluentTheme::follow_system_appearance(cx)` in a
-field of the root view. It covers every window. Dropping it stops following,
+field of the root view. One covers every window, also later ones; a second call replaces
+the first, so don't make one per window. Dropping it stops following,
 and `FluentTheme::change` ends it, as for a theme the user chose. High Contrast
 is never replaced. (0.3.5: `observe_window_appearance` and `change`.)
 
@@ -172,8 +175,9 @@ fn no_messages(refresh: Button) -> Div {
 
 ## Settings
 
-`SettingsCard` and `SettingsExpander`. `field_control` marks the control
-invalid and names it with the message:
+A `SettingsCard` per setting; `SettingsExpander::item` groups cards.
+`SettingsCard::field_control` names the control with the message, and marks it
+invalid for an `Error`:
 
 ```rust
 use gpui_fluent_ui::base::input::InputState;
@@ -188,10 +192,10 @@ fn server(host: &Entity<InputState>) -> impl IntoElement {
 }
 ```
 
-A control given with `control`, or as a child, you set up from the card's
-`accessible_name` and `accessible_description`; `Input` has no description, so
-append it to the `accessibility_label`, and call `invalid(true)`. (0.3.5: no
-message on the card; put a `MessageBar` above it.)
+A control given with `SettingsCard::control` you set up yourself, from the
+card's `accessible_name()` and `accessible_description()`. `Input` has no
+description, so append it to the `accessibility_label`, and call `invalid(true)`
+for an `Error`. (0.3.5: no message on the card; put a `MessageBar` above it.)
 
 ## Modals and the title bar
 
