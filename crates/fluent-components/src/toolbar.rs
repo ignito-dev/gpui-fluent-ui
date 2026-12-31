@@ -65,7 +65,7 @@ type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 /// What a toolbar button shows before its label.
 enum Glyph {
-    /// A bundled glyph, painted in the button's glyph colour.
+    /// A glyph, painted in the button's glyph colour.
     Icon(Box<Icon>),
     /// Anything else, in a box whose text colour is the glyph's.
     Element(AnyElement),

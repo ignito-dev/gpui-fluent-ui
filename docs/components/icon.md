@@ -185,8 +185,8 @@ for any icon.
 
 An SVG of your own becomes an `Icon`, and any control that takes
 `impl Into<Icon>`, such as `Button`, `MenuItem`, `StatusItem`, `DocumentTab`,
-`PaletteItem` or `TagPickerOption`, accepts it. The control then sizes and
-colours it as it does its own glyphs.
+`PaletteItem` or `TagPickerOption`, accepts it. A control that shows
+the icon sizes and colours it as it does its own glyphs.
 
 Don't pass your SVG to `icon_element` as an `svg()` element. In most controls
 it keeps the colour you gave it, also when the control is disabled.

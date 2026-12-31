@@ -181,7 +181,7 @@ impl BreadcrumbItem {
         self
     }
 
-    /// The bundled glyph an ancestor shows instead of its
+    /// The glyph an ancestor shows instead of its
     /// [`icon`](Self::icon) while the pointer is on it or pressing it,
     /// usually the filled variant of it.
     ///

@@ -241,18 +241,20 @@ the same 20px glyph, 16px in a compact application. An unsized hamburger follows
 including when passed as a custom header.
 
 An item, a sub-item, a category and an action take `icon(impl Into<Icon>)`,
-a bundled glyph painted in the row's colour, 20px as Fluent's nav icons are, or
+a glyph painted in the row's colour, 20px as Fluent's nav icons are, or
 16px in the same column in a small nav of a
 [compact application](icon.md#in-a-compact-application); `icon_element(impl
 IntoElement)`, any element painted as it was built, such as an avatar (it
 keeps its own colours, also when the row is disabled, so your own SVG belongs
-in [`icon`](icon.md#custom-svg-icons));
-`disabled(bool)`; and `accessibility_label`. An item, a sub-item and a
-category also take `selected_icon`, the glyph shown while the row is
-selected, which Fluent draws filled; `count(usize)`, a count at the end of
-the row; and `with_id`. Their readers `is_disabled()`, `id()` and `value()`,
-and `selection()`, `is_open(value)` and `is_collapsed()` on the nav, give
-back what the builders set. `Nav` is `Styled`.
+in [`icon`](icon.md#custom-svg-icons)); `disabled(bool)`; and
+`accessibility_label`. An item, a sub-item and a category also take
+`selected_icon`, the glyph shown while the row is selected, which Fluent
+draws filled; `count(usize)`, a count at the end of the row; and `with_id`.
+A sub-item has no place for an icon, as in Fluent, so it shows none.
+
+Their readers `is_disabled()`, `id()` and `value()`, and `selection()`,
+`is_open(value)` and `is_collapsed()` on the nav, give back what the builders
+set. `Nav` is `Styled`.
 
 ## Keyboard and accessibility
 

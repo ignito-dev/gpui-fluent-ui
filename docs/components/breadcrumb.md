@@ -60,7 +60,7 @@ On `BreadcrumbItem`:
 | --- | --- |
 | Current page | `current(bool)`: a button in a stronger weight, not a link |
 | Disabled | `disabled(bool)`: not activated and not a tab stop |
-| Bundled glyph before the label | `icon(impl Into<Icon>)`, drawn at the breadcrumb's glyph size in the item's colour, whatever edge or colour the icon has |
+| Glyph before the label | `icon(impl Into<Icon>)`, drawn at the breadcrumb's glyph size in the item's colour, whatever edge or colour the icon has |
 | Glyph from an SVG document | `icon_svg(impl Into<Arc<[u8]>>)`, painted in the item's colour |
 | Glyph under the pointer | `hover_icon(impl Into<Icon>)` or `hover_icon_svg(impl Into<Arc<[u8]>>)`: shown instead of the icon while an ancestor is hovered or pressed, usually the filled variant (`IconName::FolderFilled` for `IconName::Folder`), as Fluent's own examples pass it. The current page and a disabled item keep their icon |
 | Tooltip held shown | `tooltip_visible(bool)`: for an item whose name is cut, holds its tooltip shown or hidden whatever the pointer and the focus do |
@@ -137,7 +137,7 @@ reach a clickable element the breadcrumb is inside.
 
 The overflow trigger is a 32px subtle button at every breadcrumb size,
 as in Fluent's BreadcrumbWithOverflow story. Its ellipsis fills in under
-the pointer. The open menu includes the bundled icons of collapsed items.
+the pointer. The open menu includes the icons collapsed items were given with `icon`.
 
 Fluent's `focusMode` is `with_focus_mode`, and `maxDisplayedItems` and
 `overflowIndex` are builders on the breadcrumb itself rather than arguments

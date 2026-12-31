@@ -95,7 +95,7 @@ a page can move from one to the other without looking different.
 columns' order. A cell is any of:
 
 - a `TableCellLayout`, Fluent's layout of a cell: `icon(impl Into<Icon>)`, a
-  bundled glyph sized and coloured with the row; `avatar(Avatar)`, sized to
+  glyph sized and coloured with the row; `avatar(Avatar)`, sized to
   32px, 24px or 20px with the table; or `media(impl IntoElement)`, anything
   else; then its text, which wraps; then `description(text)` in a smaller,
   quieter line under it. `primary(true)` sets the text in semibold and the

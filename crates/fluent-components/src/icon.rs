@@ -144,8 +144,7 @@ impl IconSource {
     pub(crate) fn svg(&self) -> Svg {
         match self {
             Self::Asset(path) => svg().path(path.clone()),
-            // GPUI hashes and copies the bytes on each call. It keeps the
-            // drawing itself, so only a very large document would be slow.
+            // GPUI hashes and copies the bytes on each call.
             Self::Svg(data) => svg().data(data),
         }
     }
@@ -229,7 +228,9 @@ impl Icon {
     ///
     /// The path says nothing about the size the drawing was made for: the icon
     /// always fills the edge its control draws icons at. Set
-    /// [`with_edge`](Self::with_edge) for a smaller one.
+    /// [`with_edge`](Self::with_edge) for a smaller one, where the control
+    /// honours it: a breadcrumb item doesn't, and a table or grid cell only
+    /// in a compact application.
     pub fn from_path(path: impl Into<SharedString>) -> Self {
         Self::from_source(IconSource::Asset(path.into()))
     }
@@ -249,8 +250,8 @@ impl Icon {
     /// let button = fluent_components::Button::new("send").icon(send).label("Send");
     /// ```
     ///
-    /// Give this to a control's `icon` builder, which colours it in each of
-    /// the control's states. An `svg()` element given to `icon_element` keeps
+    /// Give this to a control's `icon` builder. A control that shows the icon
+    /// colours it in each of its states. An `svg()` element given to `icon_element` keeps
     /// its own colour in most controls, also when they are disabled.
     ///
     /// The glyph is drawn in one colour, from the document's shapes and their
@@ -258,8 +259,7 @@ impl Icon {
     /// exception, as with [`from_path`](Self::from_path): there a `fill` set
     /// on a shape shows. Draw artwork in several colours with `img`.
     ///
-    /// As with a path, the icon always fills the edge its control draws icons
-    /// at. Set [`with_edge`](Self::with_edge) for a smaller one.
+    /// The size is as with [`from_path`](Self::from_path).
     /// [`path`](Self::path) is empty.
     pub fn from_svg(svg: &'static [u8]) -> Self {
         Self::from_source(IconSource::Svg(svg))

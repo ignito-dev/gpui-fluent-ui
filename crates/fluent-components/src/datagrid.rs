@@ -1163,7 +1163,7 @@ fn listen<R>(render: impl FnOnce() -> R) -> (R, Option<SharedString>) {
 
 /// What a [`DataGridCellLayout`] puts before its text.
 enum Media {
-    /// A bundled icon, drawn as a glyph is.
+    /// An icon, drawn as a glyph is.
     Icon(Box<Icon>),
     /// A glyph, which the layout sizes and paints in the row's colour.
     Glyph(Box<Svg>),
