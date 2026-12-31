@@ -477,8 +477,8 @@ impl ToolbarButton {
         }
     }
 
-    /// Shows a bundled glyph before the label, in the colour the button
-    /// gives its glyph in each state.
+    /// Shows a glyph before the label, in the colour the button gives its
+    /// glyph in each state.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(Glyph::Icon(Box::new(icon.into())));
         self

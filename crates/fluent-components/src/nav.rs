@@ -242,7 +242,7 @@ impl RowName {
 macro_rules! content_builders {
     ($row:ident) => {
         impl $row {
-            /// Shows a bundled glyph before the label, in the row's colour.
+            /// Shows a glyph before the label, in the row's colour.
             pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
                 self.content.icon = Some(Glyph::Icon(Box::new(icon.into())));
                 self
@@ -644,7 +644,7 @@ impl NavAppItem {
         }
     }
 
-    /// Shows a bundled glyph before the label, in the row's colour.
+    /// Shows a glyph before the label, in the row's colour.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(Glyph::Icon(Box::new(icon.into())));
         self

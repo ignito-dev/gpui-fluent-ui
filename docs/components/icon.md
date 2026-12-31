@@ -185,11 +185,11 @@ for any icon.
 
 An SVG of your own becomes an `Icon`, and any control that takes
 `impl Into<Icon>`, such as `Button`, `MenuItem`, `StatusItem`, `DocumentTab`,
-`PaletteItem`, `TagPickerOption` or `DockPanel`, accepts it. The control then
-sizes and colours it as it does its own glyphs.
+`PaletteItem` or `TagPickerOption`, accepts it. The control then sizes and
+colours it as it does its own glyphs.
 
-Don't pass your SVG to `icon_element` as an `svg()` element. An element keeps
-its own colours, also when the control is disabled.
+Don't pass your SVG to `icon_element` as an `svg()` element. In most controls
+it keeps the colour you gave it, also when the control is disabled.
 
 A glyph is drawn in one colour, so the colours in the document are not used,
 except in a `Breadcrumb` item, where a `fill` set on a shape shows. Draw

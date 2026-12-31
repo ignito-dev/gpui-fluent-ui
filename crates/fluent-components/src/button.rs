@@ -240,9 +240,9 @@ impl Button {
     /// [`Spinner`], instead of an [`icon`](Self::icon).
     ///
     /// The element is centred in a square the size of the tier's glyph, and
-    /// may be larger than it, as a tiny spinner is on a small button. It
-    /// keeps its own colours: the button's hover, pressed, selected and
-    /// disabled colours do not reach it. An SVG of your own belongs in
+    /// may be larger than it, as a tiny spinner is on a small button. A
+    /// colour set on it stays in every state, also while the button is
+    /// disabled, and an `svg()` needs one. An SVG of your own belongs in
     /// [`icon`](Self::icon), as [`Icon::from_svg`] or [`Icon::from_path`].
     /// Without a label the button is icon-only, as with
     /// [`icon`](Self::icon).

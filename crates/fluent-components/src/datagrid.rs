@@ -1190,8 +1190,8 @@ pub struct DataGridCellLayout {
 }
 
 impl DataGridCellLayout {
-    /// Puts a bundled glyph before the text, at the size the grid's tier
-    /// draws one and in the row's colour.
+    /// Puts a glyph before the text, at the size the grid's tier draws one
+    /// and in the row's colour.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.media = Some(Media::Icon(Box::new(icon.into())));
         self

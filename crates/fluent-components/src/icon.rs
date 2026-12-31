@@ -144,8 +144,8 @@ impl IconSource {
     pub(crate) fn svg(&self) -> Svg {
         match self {
             Self::Asset(path) => svg().path(path.clone()),
-            // GPUI hashes and copies the bytes on each call, which is well
-            // under a microsecond for an icon's kilobyte or so.
+            // GPUI hashes and copies the bytes on each call. It keeps the
+            // drawing itself, so only a very large document would be slow.
             Self::Svg(data) => svg().data(data),
         }
     }
@@ -238,29 +238,29 @@ impl Icon {
     /// the medium tier's size. It needs no `AssetSource`.
     ///
     /// ```
-    /// use fluent_components::{Button, Icon};
+    /// use fluent_components::Icon;
     ///
     /// // In an application this is `include_bytes!("send.svg")`.
     /// const SEND: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
     /// <path d="M2 2l16 8-16 8 3-8z"/></svg>"#;
     ///
-    /// let button = Button::new("send").icon(Icon::from_svg(SEND));
+    /// let send = Icon::from_svg(SEND);
+    /// # #[cfg(feature = "button")]
+    /// let button = fluent_components::Button::new("send").icon(send).label("Send");
     /// ```
     ///
-    /// Give this to a control's `icon` builder, not an `svg()` element to its
-    /// `icon_element`: the control colours an icon in each of its states,
-    /// while an element keeps the colour it was built with.
+    /// Give this to a control's `icon` builder, which colours it in each of
+    /// the control's states. An `svg()` element given to `icon_element` keeps
+    /// its own colour in most controls, also when they are disabled.
     ///
     /// The glyph is drawn in one colour, from the document's shapes and their
-    /// opacity; its own colours are not used. A [`Breadcrumb`] item is the
+    /// opacity; its own colours are not used. A `Breadcrumb` item is the
     /// exception, as with [`from_path`](Self::from_path): there a `fill` set
     /// on a shape shows. Draw artwork in several colours with `img`.
     ///
     /// As with a path, the icon always fills the edge its control draws icons
     /// at. Set [`with_edge`](Self::with_edge) for a smaller one.
     /// [`path`](Self::path) is empty.
-    ///
-    /// [`Breadcrumb`]: crate::Breadcrumb
     pub fn from_svg(svg: &'static [u8]) -> Self {
         Self::from_source(IconSource::Svg(svg))
     }
