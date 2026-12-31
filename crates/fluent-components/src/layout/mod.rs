@@ -79,7 +79,6 @@ pub use frame::{
     reveal_navigation, show_navigation,
 };
 pub use grid::{Across, Grid, GridLines, Span, balanced_rows};
-#[cfg(any(feature = "drawer", feature = "dialog"))]
 pub(crate) use keep::TabFocusPart;
 pub use keep::{KeptInView, reveal_tab_focus};
 pub(crate) use keep::{Reach, TabFocus, Way, way_to};

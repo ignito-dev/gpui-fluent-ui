@@ -3,12 +3,13 @@
 mod common;
 
 use common::{SMALL_WINDOW, bounds_of, mount, on, scrollbar_thumb, settle_frames};
+use fluent_components::Button;
 use fluent_components::layout::{ScrollArea, part};
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{LayoutDirection, ScrollbarMode, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels,
+    AnyWindowHandle, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Role,
     ScrollDelta, ScrollHandle, Styled as _, TestAppContext, div, point, px, size,
 };
 
@@ -167,4 +168,131 @@ fn sideways_and_both_ways(cx: &mut TestAppContext) {
     });
     assert_eq!(handle.max_offset().x, px(600.) - WIDTH);
     assert_eq!(handle.max_offset().y, ROW * 10. + px(20.) - HEIGHT);
+}
+
+/// A tall spacer between two buttons, under a header that does not scroll.
+fn mount_controls(cx: &mut TestAppContext) -> AnyWindowHandle {
+    mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            div()
+                .w(WIDTH)
+                .h(HEIGHT + ROW)
+                .flex()
+                .flex_col()
+                .child(div().h(ROW).flex_none())
+                .child(
+                    ScrollArea::new("area")
+                        .child(Button::new("near").label("Near"))
+                        .child(div().h(px(400.)))
+                        .child(Button::new("far").label("Far")),
+                )
+                .into_any_element(),
+        ]
+    })
+}
+
+#[gpui_kit::test]
+fn tab_and_shift_tab_bring_the_focused_control_into_view(cx: &mut TestAppContext) {
+    let window = mount_controls(cx);
+    on(cx, window, |window, cx| window.render_frame(cx));
+    let in_view = |cx: &mut TestAppContext, id: &'static str| {
+        on(cx, window, |window, cx| window.render_frame(cx));
+        on(cx, window, |window, _| {
+            assert_eq!(window.find(id).focused(), Some(true));
+            let (area, control) = (bounds_of(window, "area"), bounds_of(window, id));
+            assert!(
+                control.top() >= area.top() && control.bottom() <= area.bottom(),
+                "{id} at {control:?} is outside {area:?}"
+            );
+        });
+    };
+
+    on(cx, window, |window, cx| window.press("tab", cx));
+    in_view(cx, "near");
+    on(cx, window, |window, cx| window.press("tab", cx));
+    in_view(cx, "far");
+    on(cx, window, |window, cx| window.press("shift-tab", cx));
+    in_view(cx, "near");
+}
+
+/// An area of one row, an inner area and ten rows, the inner one of five.
+fn mount_nested(cx: &mut TestAppContext) -> (AnyWindowHandle, ScrollHandle, ScrollHandle) {
+    let (outer, inner) = (ScrollHandle::new(), ScrollHandle::new());
+    let window = mount_area(cx, {
+        let (outer, inner) = (outer.clone(), inner.clone());
+        move || {
+            ScrollArea::new("area")
+                .track_scroll(&outer)
+                .child(
+                    div().h(ROW * 2.).flex_none().child(
+                        ScrollArea::new("inner")
+                            .track_scroll(&inner)
+                            .children(rows(5)),
+                    ),
+                )
+                .children((10..20).map(|_| div().h(ROW)))
+        }
+    });
+    (window, outer, inner)
+}
+
+#[gpui_kit::test]
+fn the_wheel_moves_the_inner_area_until_its_end(cx: &mut TestAppContext) {
+    let (window, outer, inner) = mount_nested(cx);
+    let down = |cx: &mut TestAppContext, by: Pixels| {
+        on(cx, window, |window, cx| {
+            window.scroll("inner", ScrollDelta::Pixels(point(px(0.), -by)), cx);
+        });
+        on(cx, window, |window, cx| window.render_frame(cx));
+    };
+
+    down(cx, ROW);
+    assert_eq!((inner.offset().y, outer.offset().y), (-ROW, px(0.)));
+    // Past the inner end: the rest of this turn is the inner area's too.
+    down(cx, ROW * 5.);
+    assert_eq!((inner.offset().y, outer.offset().y), (ROW * -3., px(0.)));
+    down(cx, ROW);
+    assert_eq!((inner.offset().y, outer.offset().y), (ROW * -3., -ROW));
+}
+
+#[gpui_kit::test]
+fn a_named_tab_stop_is_read_with_a_pages_keys(cx: &mut TestAppContext) {
+    let handle = ScrollHandle::new();
+    let window = mount_area(cx, {
+        let handle = handle.clone();
+        move || {
+            ScrollArea::new("area")
+                .tab_stop("Server log")
+                .track_scroll(&handle)
+                .children(rows(10))
+        }
+    });
+    let press = |cx: &mut TestAppContext, key: &'static str| {
+        on(cx, window, |window, cx| window.press(key, cx));
+        on(cx, window, |window, cx| window.render_frame(cx));
+    };
+
+    press(cx, "tab");
+    on(cx, window, |window, _| {
+        let viewport = window.within("area").find(part::SCROLL_AREA_VIEWPORT);
+        assert_eq!(viewport.focused(), Some(true));
+        assert_eq!(viewport.role(), Some(Role::Region));
+        assert_eq!(viewport.label().as_deref(), Some("Server log"));
+    });
+    press(cx, "end");
+    assert_eq!(handle.offset().y, HEIGHT - ROW * 10.);
+    press(cx, "home");
+    assert_eq!(handle.offset().y, px(0.));
+    press(cx, "down");
+    assert!(handle.offset().y < px(0.));
+}
+
+#[gpui_kit::test]
+fn an_area_is_no_tab_stop_unless_asked(cx: &mut TestAppContext) {
+    let window = mount_area(cx, || ScrollArea::new("area").children(rows(10)));
+    on(cx, window, |window, cx| window.press("tab", cx));
+    on(cx, window, |window, _| {
+        let viewport = window.within("area").find(part::SCROLL_AREA_VIEWPORT);
+        assert_ne!(viewport.focused(), Some(true));
+    });
 }

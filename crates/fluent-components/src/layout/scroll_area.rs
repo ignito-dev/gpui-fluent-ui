@@ -1,17 +1,22 @@
 //! A scrolling region with Fluent's scrollbar.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::base::{
     LayoutDirection, Scrollbar, ScrollbarAxis, ScrollbarMode, ScrollbarPlacement, StyledExt as _,
     TestSupportExt as _,
 };
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
-    ScrollHandle, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, Axis, DispatchPhase, ElementId, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, Point, RenderOnce, Role, ScrollEvent, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div,
+    point, prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
-use super::reveal_tab_focus;
+use super::page::{ScrollStep, focus_ring};
+use super::{TabFocusPart, reveal_tab_focus};
 
 /// The element ids of a scroll area's parts, below the area's own id.
 pub mod part {
@@ -21,6 +26,7 @@ pub mod part {
 
 /// A region of the application's own that scrolls, with the scrollbar
 /// Fluent's lists have over its edge: shown while it scrolls, then hidden.
+/// A horizontal area runs from left to right, also in a right-to-left layout.
 ///
 /// It fills its parent, so give the parent, or the area, a height (or a
 /// largest height). Its children stack from the top. A gap and padding apply
@@ -39,11 +45,12 @@ pub mod part {
 /// }
 /// ```
 ///
-/// It takes no focus itself: a region that holds nothing focusable cannot be
-/// scrolled from the keyboard. A [`Page`](super::Page) scrolls already, and
-/// [`Page::tab_stop`](super::Page::tab_stop) gives it the keys; a `List`, a
-/// `Tree`, a `DataGrid` and a `VirtualList` bring their own scrollbar. For
-/// many rows use one of those.
+/// It takes no focus itself. Where nothing in it takes focus, such as a log,
+/// give it [`tab_stop`](Self::tab_stop), or a keyboard cannot read it. A
+/// `List`, a `Tree`, a `DataGrid` and a `VirtualList` bring their own
+/// scrollbar. For many rows use one of those.
+///
+/// The wheel scrolls the innermost area that can still move that way.
 #[derive(IntoElement)]
 #[must_use]
 pub struct ScrollArea {
@@ -51,6 +58,7 @@ pub struct ScrollArea {
     axis: ScrollbarAxis,
     scroll: Option<ScrollHandle>,
     mode: Option<ScrollbarMode>,
+    tab_stop: Option<SharedString>,
     style: StyleRefinement,
     children: SmallVec<[AnyElement; 2]>,
 }
@@ -63,6 +71,7 @@ impl ScrollArea {
             axis: ScrollbarAxis::Vertical,
             scroll: None,
             mode: None,
+            tab_stop: None,
             style: StyleRefinement::default(),
             children: SmallVec::new(),
         }
@@ -85,6 +94,19 @@ impl ScrollArea {
     /// moves it itself. Without one the area keeps its own.
     pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
         self.scroll = Some(handle.clone());
+        self
+    }
+
+    /// Makes the area a Tab stop of its own, for one that holds nothing that
+    /// takes focus. It is then a region a screen reader calls `name`.
+    ///
+    /// While the area itself has focus it scrolls with a
+    /// [page's keys](super::Page::tab_stop): the arrow keys, Page Up, Page
+    /// Down, Space, Home and End. They go up and down, or sideways in a
+    /// horizontal area. Left and Right go sideways too. A ring inside the
+    /// edge shows focus that arrived by keyboard.
+    pub fn tab_stop(mut self, name: impl Into<SharedString>) -> Self {
+        self.tab_stop = Some(name.into());
         self
     }
 
@@ -133,7 +155,20 @@ impl RenderOnce for ScrollArea {
                 ScrollbarAxis::Both => content.flex_col(),
             })
             .refine_style(&layout)
-            .children(self.children);
+            // Each child says where it is when Tab moves focus into it.
+            .children(self.children.into_iter().map(TabFocusPart));
+        let focus = self.tab_stop.as_ref().map(|_| {
+            window
+                .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
+                    cx.focus_handle().tab_stop(true)
+                })
+                .read(cx)
+                .clone()
+        });
+        let ring = focus
+            .as_ref()
+            .and_then(|focus| focus_ring(focus, window, cx));
+        let axis = self.axis;
         let region = div()
             .id(part::VIEWPORT)
             .test_support()
@@ -151,7 +186,41 @@ impl RenderOnce for ScrollArea {
             .when(self.axis != ScrollbarAxis::Horizontal, |region| {
                 reveal_tab_focus(region, &scroll)
             })
+            .when_some(focus.zip(self.tab_stop), |region, (focus, name)| {
+                keyboard(region, axis, &scroll, focus, name)
+            })
             .child(content);
+        // Where the area stands as a wheel event arrives, before any region
+        // moves for it.
+        let before = Rc::new(Cell::new(Point::<Pixels>::default()));
+        let watch = canvas(|_, _, _| (), {
+            let (scroll, before) = (scroll.clone(), before.clone());
+            move |_, _, window, _| {
+                window.on_mouse_event(move |_: &ScrollEvent, phase, _, _| {
+                    if phase == DispatchPhase::Capture {
+                        before.set(scroll.offset());
+                    }
+                });
+            }
+        })
+        .absolute()
+        .size_0();
+        // An area that moved for the wheel keeps the event from the regions
+        // around it; one at its end lets them have it.
+        let region = region.on_scroll({
+            let scroll = scroll.clone();
+            move |_, _, cx| {
+                let max = scroll.max_offset();
+                let within = |at: Point<Pixels>| {
+                    point(at.x.clamp(-max.x, px(0.)), at.y.clamp(-max.y, px(0.)))
+                };
+                let now = within(scroll.offset());
+                scroll.set_offset(now);
+                if now != within(before.get()) {
+                    cx.stop_propagation();
+                }
+            }
+        });
         let scrollbar = Scrollbar::new(&scroll)
             .axis(self.axis)
             .when(
@@ -170,9 +239,47 @@ impl RenderOnce for ScrollArea {
             .size_full()
             .min_w_0()
             .min_h_0()
+            .child(watch)
             .child(region)
             .child(scrollbar)
+            .children(ring)
             // Last, so the caller's styles win.
             .refine_style(&self.style)
     }
+}
+
+/// Gives a region that is a Tab stop its name and its keys.
+fn keyboard<E: gpui_kit::StatefulInteractiveElement>(
+    region: E,
+    axis: ScrollbarAxis,
+    scroll: &ScrollHandle,
+    focus: gpui_kit::FocusHandle,
+    name: SharedString,
+) -> E {
+    let (scroll, focused) = (scroll.clone(), focus.clone());
+    region
+        .role(Role::Region)
+        .aria_label(name)
+        .track_focus(&focus)
+        .on_key_down(move |event: &KeyDownEvent, window, _| {
+            // The keys are the area's while the area itself has focus, not
+            // while a control in it does.
+            if !focused.is_focused(window) {
+                return;
+            }
+            let sideways = match event.keystroke.key.as_str() {
+                "left" if !event.keystroke.modifiers.modified() => Some(ScrollStep::LineUp),
+                "right" if !event.keystroke.modifiers.modified() => Some(ScrollStep::LineDown),
+                _ => None,
+            };
+            if let Some(step) = sideways.filter(|_| axis != ScrollbarAxis::Vertical) {
+                step.scroll_along(Axis::Horizontal, &scroll, window);
+            } else if let Some(step) = ScrollStep::for_key(event) {
+                let along = match axis {
+                    ScrollbarAxis::Horizontal => Axis::Horizontal,
+                    _ => Axis::Vertical,
+                };
+                step.scroll_along(along, &scroll, window);
+            }
+        })
 }
