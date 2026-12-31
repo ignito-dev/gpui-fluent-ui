@@ -13,6 +13,16 @@
 //! | [`assets`]          | `fluent-assets`     | Component icons, bundled UI fonts (default-on `bundled-fonts`), and bundled monospace font (opt-in `bundled-mono-font`) |
 //! | `assets::FluentIcon` | `fluent-icons`     | Every icon (opt-in `all-icons`)      |
 //!
+//! # Where to start
+//!
+//! `agents/SKILL.md` in this crate says which component to use for what, and
+//! `examples/app_shell.rs` is a whole window.
+#![doc = concat!(
+    "[Read it online](https://github.com/ignito-dev/gpui-fluent-ui/blob/v",
+    env!("CARGO_PKG_VERSION"),
+    "/skills/gpui-fluent-ui/SKILL.md)."
+)]
+//!
 //! # An application's own elements and actions
 //!
 //! GPUI's macros (`#[derive(IntoElement)]`, `actions!`, the `test`

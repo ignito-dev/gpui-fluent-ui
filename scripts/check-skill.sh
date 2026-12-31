@@ -72,6 +72,23 @@ for document in linking:
         if "://" not in target and not (document.parent / target).exists():
             errors.append(f"{where}: broken link: {target}")
 
+# The copy the published crate carries is the skill, file for file.
+copy = root / "crates/gpui-fluent-ui/agents"
+
+
+def files(folder):
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+
+
+ours, theirs = files(skill), files(copy)
+for name in sorted(ours.keys() | theirs.keys()):
+    if ours.get(name) != theirs.get(name):
+        errors.append(f"crates/gpui-fluent-ui/agents/{name}: differs from skills/gpui-fluent-ui")
+
 # The testing page shows a test that runs.
 page = read("skills/gpui-fluent-ui/references/testing.md")
 block = re.search(r"^```rust,ignore\n(.*?)^```", page, re.S | re.M)

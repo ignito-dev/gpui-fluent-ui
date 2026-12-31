@@ -41,6 +41,8 @@ accessibility notes: [Adding a component](docs/adding-a-component.md).
   table, that file links and literal `features = [...]` lists are real, and
   the manifests. It doesn't check API names or which row a guide is in: put a
   name that matters in a compiled Rust block.
+- After changing the skill, copy `skills/gpui-fluent-ui/` to
+  `crates/gpui-fluent-ui/agents/`, which the published crate carries.
 - A guide or skill that names something a change removes or renames changes
   with it.
 
