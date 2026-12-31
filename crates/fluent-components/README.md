@@ -28,6 +28,9 @@ The `charts` feature adds `fluent_components::chart`: GPUI Kit's charts in
 Fluent's colours. It is the one feature that compiles GPUI Kit's styled layer,
 `gpui-component`, and it is off by default.
 
+Building an application? Depend on `gpui-fluent-ui` and start with
+`agents/SKILL.md` in that crate.
+
 ## Licence
 
 Apache-2.0.

@@ -29,7 +29,8 @@ fn record() -> Button {
 }
 ```
 
-- Draw your SVG in one colour. An `Icon` paints its shape, not its colours.
+- Draw your SVG in one colour. Most controls tint its shape; a `Breadcrumb`
+  keeps colours set on shapes.
 - `icon_element` draws what you built as it is: it does not follow hover,
   pressed or disabled. Use it for a `Spinner` or an `Avatar`, not a glyph.
 - `with_color` only for a glyph that stands alone, with a colour from the

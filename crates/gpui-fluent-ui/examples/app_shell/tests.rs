@@ -156,3 +156,23 @@ fn focus_stays_somewhere_after_the_last_job_is_deleted(cx: &mut TestAppContext) 
         assert_ne!(window.find("delete").focused(), Some(true));
     });
 }
+
+#[gpui_fluent_ui::test]
+fn the_keyboard_stays_on_the_job_that_is_still_open(cx: &mut TestAppContext) {
+    let (view, window) = open(cx);
+    on(cx, window, |window, cx| {
+        view.update(cx, |view, cx| {
+            view.customer
+                .update(cx, |input, cx| input.set_value("Sam Lee", window, cx));
+        });
+    });
+    // A click on the other job is refused while there are unsaved edits.
+    on(cx, window, |window, cx| window.click("2", cx));
+    on(cx, window, |window, cx| window.click("save", cx));
+
+    let cursor = view.read_with(cx, |view, cx| {
+        assert_eq!(view.open_job, Some(1));
+        view.list.read(cx).cursor()
+    });
+    assert_eq!(cursor, 0);
+}

@@ -5,6 +5,10 @@ Fluent 2 controls, light, dark and high-contrast themes and a customisable
 brand palette. [GPUI Kit](https://gpui-kit.com) supplies focus, keyboard
 navigation, text editing and accessibility through `gpui-base`.
 
+Writing code with a coding agent, or new here? Read `agents/SKILL.md` in this
+crate: which component to use for what, and the rules for a window.
+`examples/app_shell.rs` is a whole window to start from.
+
 ## Open your first window
 
 Use Rust 1.100 or newer. Linux also requires a Vulkan driver, which can be
