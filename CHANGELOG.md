@@ -21,6 +21,11 @@
   `SettingsCard::field_control` marks its control invalid and names it.
 - `Icon::from_svg` draws your own SVG from its bytes, with no `AssetSource`.
   Controls size and colour it as they do bundled icons.
+- An agent skill, `skills/gpui-fluent-ui`, helps a coding agent build an
+  application: which component to use, a window from its parts, and mistakes
+  to avoid. The `gpui-fluent-ui` package carries it in `agents/`.
+- `examples/app_shell.rs` is a small application to start from, explained in
+  [Your first app window](docs/first-app-window.md).
 - A toast now stops the pointer. Hovering, clicking or scrolling on one no
   longer also acts on what is under it.
 - `Breadcrumb`, `Rating` and `RatingDisplay` now draw a custom SVG that sets a
