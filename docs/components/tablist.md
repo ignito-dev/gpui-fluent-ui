@@ -145,7 +145,9 @@ tab says so.
 A count is part of the name: "Problems, 3". An `accessibility_label` is used
 as it is, so write the count into it, with its unit: "Problems, 3 warnings".
 In the overflow menu a hidden tab's count stands at the end of its item and
-is part of the item's name too.
+is part of the item's name too. A given `accessibility_label` names the item
+as well. An icon-only tab's item shows that name as its text, and no count
+where the name already holds the number.
 
 ```rust,ignore
 TabList::new("views")

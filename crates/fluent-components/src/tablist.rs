@@ -1783,9 +1783,24 @@ impl Element for OverflowTabs {
                     None => item,
                 };
                 // A menu item writes a count at its end, and adds it to its
-                // name.
+                // name. A given name that is also the row's text may hold the
+                // number already.
+                let named_by_text = tab.label.is_none();
                 let item = match tab.count {
-                    Some(count) => item.secondary_text(count),
+                    Some(count)
+                        if !(named_by_text
+                            && tab
+                                .accessibility_label
+                                .as_ref()
+                                .is_some_and(|name| holds_number(name, &count))) =>
+                    {
+                        item.secondary_text(count)
+                    }
+                    _ => item,
+                };
+                // As on the tab, a given name replaces the label and count.
+                let item = match tab.accessibility_label {
+                    Some(name) => item.accessibility_label(name),
                     None => item,
                 };
                 match context.on_select.clone() {
@@ -2040,4 +2055,10 @@ mod tests {
         let hidden = overflowing(&[80.; 4], Some(0), 330., 30.);
         assert_eq!(hidden, [false; 4]);
     }
+}
+
+/// Whether `number` stands in `name` as a number of its own.
+fn holds_number(name: &str, number: &str) -> bool {
+    name.split(|c: char| !c.is_numeric())
+        .any(|run| run == number)
 }

@@ -1208,3 +1208,44 @@ fn a_hidden_tabs_count_is_in_the_overflow_menu(cx: &mut TestAppContext) {
         assert_eq!(item.label(), Some("Third tab, 7"));
     });
 }
+
+#[gpui_kit::test]
+fn a_hidden_tab_keeps_its_given_name_in_the_menu(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        let icon_only = |value| Tab::new(value).icon(IconName::CalendarMonth);
+        vec![
+            TabList::new("views")
+                .overflow(true)
+                .selected_value("first")
+                .w(px(120.))
+                .tab(Tab::new("first").label("First"))
+                .tab(Tab::new("second").label("Second"))
+                .tab(
+                    Tab::new("labelled")
+                        .label("Problems")
+                        .count(3)
+                        .accessibility_label("Problems, 3 warnings"),
+                )
+                .tab(
+                    icon_only("counted")
+                        .count(3)
+                        .accessibility_label("Errors, 3 new"),
+                )
+                .tab(icon_only("named").count(13).accessibility_label("Build 3"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, cx| {
+        window.click(tablist::part::MORE, cx);
+        window.render_frame(cx);
+        let name = |value| {
+            window
+                .find(tablist::part::menu_item(value))
+                .label()
+                .map(str::to_string)
+        };
+        assert_eq!(name("labelled").as_deref(), Some("Problems, 3 warnings"));
+        assert_eq!(name("counted").as_deref(), Some("Errors, 3 new"));
+        assert_eq!(name("named").as_deref(), Some("Build 3"));
+    });
+}
