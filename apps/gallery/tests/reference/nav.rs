@@ -896,7 +896,7 @@ fn check_drawer(
         "footerItemIcon",
         part("footerItemIcon"),
     );
-    // A selected footer item's bar is outside the drawer, which hides it.
+    // Where the reference records no bar, none is drawn.
     if expected.part_record("footerIndicator").is_none() && found.get("footerIndicator").is_some() {
         rec.fail("footerIndicator", "no selection bar", "one is drawn");
     }
