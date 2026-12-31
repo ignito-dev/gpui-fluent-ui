@@ -29,4 +29,5 @@ desktop_pages! {
     contextmenu,
     commandpalette,
     documenttabs,
+    emptystate,
 }

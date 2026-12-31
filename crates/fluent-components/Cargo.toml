@@ -31,7 +31,8 @@ all-components = [
     "carousel", "checkbox", "colorpicker", "combobox", "commandpalette",
     "compoundbutton", "contextmenu", "counterbadge", "datagrid", "datepicker",
     "dialog", "divider", "dock", "documenttabs", "drawer",
-    "dropdown", "editor", "field", "findbar", "fontpicker",
+    "dropdown", "editor", "emptystate", "field", "findbar",
+    "fontpicker",
     "image", "infolabel", "input", "keycap", "label",
     "link", "list", "menu", "menubar", "messagebar",
     "nav", "overflow", "persona", "politestatus", "popover",
@@ -69,6 +70,7 @@ documenttabs = ["button", "contextmenu", "keycap", "tooltip"]
 drawer = ["button", "dialog"]
 dropdown = ["input", "menu"]
 editor = ["input", "politestatus", "virtual_list"]
+emptystate = []
 field = ["infolabel"]
 findbar = ["input", "button", "tooltip"]
 fontpicker = ["list", "combobox", "spinner", "virtual_list"]

@@ -16,6 +16,7 @@ desktop! {
     findbar,
     statusbar,
     splitter,
+    emptystate,
     settingscard,
     menubar,
     contextmenu,

@@ -181,6 +181,10 @@ pub mod desktop {
     pub const SETTINGS_CARD_WIDTH: Pixels = px(560.);
     pub const SETTINGS_CARD_NARROW_WIDTH: Pixels = px(320.);
 
+    /// The rooms the specimens of the EmptyState page are centred in.
+    pub const EMPTY_STATE_ROOM: Size<Pixels> = size(px(480.), px(280.));
+    pub const EMPTY_STATE_NARROW_ROOM: Size<Pixels> = size(px(220.), px(340.));
+
     /// Minimum pane size and specimen room on the Splitter page.
     pub const SPLITTER_MIN_PANE: Pixels = px(48.);
     pub const SPLITTER_SPECIMEN_ROOM: Size<Pixels> = size(px(320.), px(160.));
@@ -377,6 +381,16 @@ mod tests {
             (
                 "settings card narrow width",
                 desktop::SETTINGS_CARD_NARROW_WIDTH,
+            ),
+            ("empty state room width", desktop::EMPTY_STATE_ROOM.width),
+            ("empty state room height", desktop::EMPTY_STATE_ROOM.height),
+            (
+                "empty state narrow room width",
+                desktop::EMPTY_STATE_NARROW_ROOM.width,
+            ),
+            (
+                "empty state narrow room height",
+                desktop::EMPTY_STATE_NARROW_ROOM.height,
             ),
             ("splitter min pane", desktop::SPLITTER_MIN_PANE),
             (

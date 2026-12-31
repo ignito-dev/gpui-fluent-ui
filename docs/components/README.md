@@ -19,9 +19,9 @@ layout module, which has [its own page](../layout.md).
 A region of your own that scrolls, with Fluent's scrollbar, is its
 [`ScrollArea`](../layout.md#scrolling-regions).
 
-This index covers all 74 gallery components — 58 Fluent 2 components, 12 desktop
+This index covers all 75 gallery components — 58 Fluent 2 components, 13 desktop
 application controls (`SettingsCard` also documents `SettingsExpander`), and 4
-components restyled from GPUI Kit — plus `Icon`, `PoliteStatus` and `TitleBar` (77 pages total).
+components restyled from GPUI Kit — plus `Icon`, `PoliteStatus` and `TitleBar` (78 pages total).
 
 See [localization](../localization.md) for built-in labels and announcements.
 
@@ -375,6 +375,7 @@ and the Fluent tokens they are drawn with.
 - [CommandPalette](commandpalette.md): a keyboard-driven command and file picker with app-supplied results
 - [ContextMenu](contextmenu.md): a menu opened from the element it belongs to, at the pointer or, from the keyboard, under the element
 - [DocumentTabs](documenttabs.md): a horizontal strip of open documents, in a tall title bar or above a pane, with close buttons, unsaved marks, pinned tabs, overflow and reordering
+- [EmptyState](emptystate.md): what a region says when it has nothing to show, with the way forward
 - [FindBar](findbar.md): a floating or docked find and replace bar for documents, messages and other searchable views
 - [FontPicker](fontpicker.md): a combobox of the application's font families, each name drawn in its own face
 - [Keycap](keycap.md): a keyboard shortcut drawn as key caps, in the names of the platform it runs on

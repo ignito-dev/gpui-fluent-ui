@@ -18,7 +18,7 @@ use gpui_fluent_ui::component::virtual_list::ScrollbarMode;
 use gpui_fluent_ui::component::{
     AlphaSlider, Button, Card, CardHeader, CardPreview, ColorPickerState, ColorSlider,
     CommandPalette, CommandPaletteState, ContextMenu, Date, DatePicker, DatePickerState,
-    DocumentTab, DocumentTabs, DocumentTabsAppearance, DocumentTabsState, Field,
+    DocumentTab, DocumentTabs, DocumentTabsAppearance, DocumentTabsState, EmptyState, Field,
     FieldValidationState, FindBar, FindEvent, FindOption, FindState, FontPicker, FontPickerState,
     HsvColor, Image, ImageFit, ImageShape, Input, InputState, Menu, MenuBar, MenuBarMenu, MenuItem,
     MenuList, MessageBar, MessageBarIntent, Nav, NavItem, Overflow, OverflowItem, PaletteGroup,
@@ -523,6 +523,16 @@ fn splitter(_: &mut Window, cx: &mut App) -> AnyElement {
                 .min_size(layout::desktop::SPLITTER_MIN_PANE)
                 .accessibility_label("Resize mail panes"),
         )
+        .into_any_element()
+}
+
+fn empty_state(_: &mut Window, _: &mut App) -> AnyElement {
+    EmptyState::new("sticker/emptystate", "No tasks yet")
+        .icon(IconName::TaskListLtr)
+        .with_heading_level(3)
+        // A sticker is not a page: its own height, and no page padding.
+        .h(layout::STICKER_HEIGHT)
+        .p_0()
         .into_any_element()
 }
 
@@ -1154,6 +1164,7 @@ const FORMS: &[(&str, Form)] = &[
     ("menubar", Built(menu_bar)),
     ("settingscard", Built(settings_card)),
     ("splitter", Built(splitter)),
+    ("emptystate", Built(empty_state)),
     ("statusbar", Built(status_bar)),
     ("timepicker", Cases(Stack, &["timepicker/12-hour/rest"])),
 ];

@@ -295,6 +295,20 @@ impl Icon {
         self
     }
 
+    /// [`with_edge`](Self::with_edge), unless the icon has an edge already.
+    #[cfg(feature = "emptystate")]
+    pub(crate) fn or_edge(mut self, edge: Pixels) -> Self {
+        self.edge.get_or_insert(edge);
+        self
+    }
+
+    /// [`with_color`](Self::with_color), unless the icon has a colour already.
+    #[cfg(feature = "emptystate")]
+    pub(crate) fn or_color(mut self, color: Hsla) -> Self {
+        self.color.get_or_insert(color);
+        self
+    }
+
     /// The asset path this icon loads, which is empty for an icon made with
     /// [`from_svg`](Self::from_svg): it loads none.
     pub fn path(&self) -> SharedString {

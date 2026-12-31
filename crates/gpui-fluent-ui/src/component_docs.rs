@@ -72,6 +72,7 @@ pages![
     drawer,
     dropdown,
     editor,
+    emptystate,
     field,
     fontpicker,
     findbar,

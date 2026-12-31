@@ -30,7 +30,8 @@ all-components = [
     "carousel", "checkbox", "colorpicker", "combobox", "commandpalette",
     "compoundbutton", "contextmenu", "counterbadge", "datagrid", "datepicker",
     "dialog", "divider", "dock", "documenttabs", "drawer",
-    "dropdown", "editor", "field", "findbar", "fontpicker",
+    "dropdown", "editor", "emptystate", "field", "findbar",
+    "fontpicker",
     "image", "infolabel", "input", "keycap", "label",
     "link", "list", "menu", "menubar", "messagebar",
     "nav", "overflow", "persona", "politestatus", "popover",
@@ -68,6 +69,7 @@ documenttabs = ["fluent-components/documenttabs"]
 drawer = ["fluent-components/drawer"]
 dropdown = ["fluent-components/dropdown"]
 editor = ["fluent-components/editor"]
+emptystate = ["fluent-components/emptystate"]
 field = ["fluent-components/field"]
 findbar = ["fluent-components/findbar"]
 fontpicker = ["fluent-components/fontpicker"]
@@ -171,6 +173,7 @@ name = "app_shell"
 required-features = [
     "app_frame", "badge", "button", "checkbox", "field", "input", "list", "nav",
     "splitter", "tablist", "textarea", "title_bar", "toast", "toolbar", "virtual_list",
+    "emptystate",
 ]
 
 [[test]]

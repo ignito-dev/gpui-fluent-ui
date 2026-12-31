@@ -35,6 +35,7 @@ pub mod documenttabs;
 pub mod drawer;
 pub mod dropdown;
 pub mod editor;
+pub mod emptystate;
 pub mod field;
 pub mod findbar;
 pub mod fontpicker;
@@ -118,6 +119,7 @@ mod tests {
         ("drawer", super::drawer::SOURCE),
         ("dropdown", super::dropdown::SOURCE),
         ("editor", super::editor::SOURCE),
+        ("emptystate", super::emptystate::SOURCE),
         ("field", super::field::SOURCE),
         ("findbar", super::findbar::SOURCE),
         ("fontpicker", super::fontpicker::SOURCE),

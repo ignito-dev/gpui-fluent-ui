@@ -566,6 +566,13 @@ const PICTURES: &[Picture] = &[
         cut: None,
     },
     Picture {
+        id: "emptystate",
+        page: "emptystate",
+        sections: &["Every part", "Narrow pane"],
+        viewport: PAGE,
+        cut: None,
+    },
+    Picture {
         id: "splitter",
         page: "splitter",
         sections: &["Side by side", "One above the other"],
