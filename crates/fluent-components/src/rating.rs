@@ -411,7 +411,7 @@ impl Rating {
 
     /// Draws the stars with other icons, from their SVG documents: `filled`
     /// for a chosen star and `outline` for the rest. Both are painted in the
-    /// rating's colour, over any colour they were given.
+    /// rating's colour, except a shape with a colour of its own.
     pub fn icon_svg(mut self, filled: impl Into<Arc<[u8]>>, outline: impl Into<Arc<[u8]>>) -> Self {
         self.icons = Icons {
             filled: document(filled.into(), STAR_FILLED),
@@ -748,7 +748,7 @@ impl RatingDisplay {
     }
 
     /// Draws the stars with another icon, from its SVG document, painted in
-    /// the display's colours.
+    /// the display's colours, except a shape with a colour of its own.
     pub fn icon_svg(mut self, svg: impl Into<Arc<[u8]>>) -> Self {
         self.icon = Some(document(svg.into(), STAR_FILLED));
         self

@@ -263,7 +263,7 @@ fn an_overflow_menu_draws_documents_as_it_does_icons() {
                         .item(BreadcrumbItem::new("home", "Home"))
                         .item(glyphs(BreadcrumbItem::new("files", "Files")))
                         .item(BreadcrumbItem::new("reports", "Reports"))
-                        .item(BreadcrumbItem::new("year", "2026").current(true))
+                        .item(BreadcrumbItem::new("year", "2026"))
                 },
                 |session| {
                     session.click(&Target::element(breadcrumb::part::OVERFLOW))?;
@@ -291,6 +291,29 @@ fn an_overflow_menu_draws_documents_as_it_does_icons() {
     });
     assert_eq!(documents.0, one.0);
     assert_ne!(documents.1, one.1);
+    // The current page and a disabled item keep their icon.
+    let two: fn(BreadcrumbItem) -> BreadcrumbItem = |item| {
+        item.icon_svg(bytes(IconName::Save))
+            .hover_icon_svg(bytes(IconName::Delete))
+            .current(true)
+    };
+    let one: fn(BreadcrumbItem) -> BreadcrumbItem = |item| {
+        item.icon_svg(bytes(IconName::Save))
+            .hover_icon_svg(bytes(IconName::Save))
+            .current(true)
+    };
+    assert_eq!(draw(two), draw(one), "current");
+    let two: fn(BreadcrumbItem) -> BreadcrumbItem = |item| {
+        item.icon_svg(bytes(IconName::Save))
+            .hover_icon_svg(bytes(IconName::Delete))
+            .disabled(true)
+    };
+    let one: fn(BreadcrumbItem) -> BreadcrumbItem = |item| {
+        item.icon_svg(bytes(IconName::Save))
+            .hover_icon_svg(bytes(IconName::Save))
+            .disabled(true)
+    };
+    assert_eq!(draw(two), draw(one), "disabled");
 }
 
 /// A grid cell outside a compact application draws its icon itself.

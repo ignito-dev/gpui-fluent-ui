@@ -436,6 +436,33 @@ pub(crate) fn paint_outer_box_shadow(
     );
 }
 
+/// `color` as an SVG paint. Its alpha is part of it, so that it multiplies
+/// the opacities a document sets and doesn't replace them.
+fn svg_paint(color: Hsla) -> String {
+    let (hex, alpha) = hex_and_alpha(color);
+    if alpha >= 1. {
+        return hex;
+    }
+    format!("{hex}{:02x}", (alpha.max(0.) * 255.).round() as u8)
+}
+
+/// An absolute SVG length in user units. `None` for one that is relative,
+/// not a number or not above zero.
+fn user_units(length: &str) -> Option<f32> {
+    let number = length.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+    let unit = match &length[number.len()..] {
+        "" | "px" => 1.,
+        "pt" => 96. / 72.,
+        "pc" => 16.,
+        "in" => 96.,
+        "cm" => 96. / 2.54,
+        "mm" => 96. / 25.4,
+        _ => return None,
+    };
+    let length = number.parse::<f32>().ok()? * unit;
+    (length.is_finite() && length > 0.).then_some(length)
+}
+
 /// `document` sized to `edge` device pixels and painted in `color`: every
 /// shape with no fill of its own, and every `currentColor`, takes it.
 ///
@@ -446,7 +473,7 @@ pub(crate) fn sized(document: &str, edge: f32, color: Hsla) -> String {
 }
 
 /// [`sized`] with a `stroke` on the root element too, for every shape with
-/// none of its own. Rating, the accordion and the wrapped menu chevron use this.
+/// none of its own. Rating and the wrapped menu chevron use this.
 ///
 /// What is set on the root element replaces what the document has there,
 /// except `fill="none"`: that says which shapes are filled, not their colour.
@@ -466,30 +493,29 @@ pub(crate) fn sized_painted(document: &str, edge: f32, fill: Hsla, stroke: Optio
         return document.to_string();
     }
 
-    let (color, alpha) = hex_and_alpha(fill);
+    // Metadata in a namespace of its own can have these names too.
+    let own = |name: &str| {
+        root.attributes()
+            .find(|a| a.namespace().is_none() && a.name() == name)
+            .map(|a| a.value().trim())
+    };
+    let color = svg_paint(fill);
     let mut set = vec![
         ("width", edge.to_string()),
         ("height", edge.to_string()),
-        ("fill", color.clone()),
-        ("fill-opacity", alpha.to_string()),
+        ("color", color.clone()),
     ];
-    if root.attribute("fill").map(str::trim) == Some("none") {
-        set.retain(|(name, _)| *name != "fill");
+    if own("fill") != Some("none") {
+        set.push(("fill", color));
     }
     if let Some(stroke) = stroke {
-        let (stroke, alpha) = hex_and_alpha(stroke);
-        set.push(("stroke", stroke));
-        set.push(("stroke-opacity", alpha.to_string()));
-    } else if alpha < 1. {
-        // For `stroke="currentColor"`: `color` itself is opaque, as usvg
-        // would multiply its alpha with `fill-opacity`.
-        set.push(("stroke-opacity", alpha.to_string()));
+        set.push(("stroke", svg_paint(stroke)));
     }
-    set.push(("color", color));
-    if root.attribute("viewBox").is_none()
-        && let (Some(width), Some(height)) = (root.attribute("width"), root.attribute("height"))
+    if own("viewBox").is_none()
+        && let Some(width) = own("width").and_then(user_units)
+        && let Some(height) = own("height").and_then(user_units)
     {
-        set.insert(0, ("viewBox", format!("0 0 {width} {height}")));
+        set.push(("viewBox", format!("0 0 {width} {height}")));
     }
 
     // Copy the document, leaving out the root's attributes that are replaced,
@@ -526,8 +552,9 @@ mod tests {
     use super::{sized, sized_painted};
     use gpui_kit::{black, red};
 
-    /// The attributes of the root element, each of which may appear once.
-    fn root(document: &str) -> Vec<(String, String)> {
+    /// The value of the root element's own attribute `name`. It fails when
+    /// an attribute appears twice, as that is not XML.
+    fn value(document: &str, name: &str) -> Option<String> {
         let options = roxmltree::ParsingOptions {
             allow_dtd: true,
             ..Default::default()
@@ -536,14 +563,8 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error}: {document}"))
             .root_element()
             .attributes()
-            .map(|a| (a.name().to_string(), a.value().to_string()))
-            .collect()
-    }
-
-    fn value(document: &str, name: &str) -> Option<String> {
-        root(document)
-            .into_iter()
-            .find_map(|(n, value)| (n == name).then_some(value))
+            .find(|a| a.namespace().is_none() && a.name() == name)
+            .map(|a| a.value().to_string())
     }
 
     #[test]
@@ -579,12 +600,53 @@ mod tests {
     }
 
     #[test]
-    fn a_translucent_colour_reaches_fills_and_strokes_once() {
-        let out = sized("<svg/>", 16., black().opacity(0.5));
-        for name in ["fill-opacity", "stroke-opacity"] {
-            assert_eq!(value(&out, name).as_deref(), Some("0.5"), "{out}");
+    fn a_translucent_colour_leaves_the_documents_opacities() {
+        let document = r#"<svg fill-opacity="0" stroke-opacity=".5"/>"#;
+        let out = sized(document, 16., black().opacity(0.5));
+        for (name, expected) in [
+            ("fill", "#00000080"),
+            ("color", "#00000080"),
+            ("fill-opacity", "0"),
+            ("stroke-opacity", ".5"),
+        ] {
+            assert_eq!(value(&out, name).as_deref(), Some(expected), "{out}");
         }
-        assert_eq!(value(&out, "color").as_deref(), Some("#000000"));
+    }
+
+    #[test]
+    fn metadata_with_the_name_of_an_attribute_is_not_one() {
+        for (attributes, fill) in [
+            (r#"m:fill="none""#, "#000000"),
+            (r#"m:fill="red" fill="none""#, "none"),
+            (r#"fill="none" m:fill="red""#, "none"),
+        ] {
+            let document = format!(r#"<svg xmlns:m="urn:meta" m:width="3" {attributes}/>"#);
+            let out = sized(&document, 16., black());
+            assert_eq!(value(&out, "fill").as_deref(), Some(fill), "{out}");
+            assert_eq!(value(&out, "width").as_deref(), Some("16"), "{out}");
+            assert!(out.contains(r#"m:width="3""#), "{out}");
+        }
+    }
+
+    #[test]
+    fn a_document_with_no_view_box_gets_its_size_as_one() {
+        for (size, expected) in [
+            ("32", Some("0 0 32 32")),
+            (" 32px ", Some("0 0 32 32")),
+            ("&#51;2", Some("0 0 32 32")),
+            ("1in", Some("0 0 96 96")),
+            ("1e1", Some("0 0 10 10")),
+            ("2em", None),
+            ("100%", None),
+            ("0", None),
+            ("-4", None),
+            ("inf", None),
+            ("32&quot; x=&quot;", None),
+        ] {
+            let document = format!("<svg width='{size}' height='{size}'/>");
+            let out = sized(&document, 16., black());
+            assert_eq!(value(&out, "viewBox").as_deref(), expected, "{size}: {out}");
+        }
     }
 
     #[test]

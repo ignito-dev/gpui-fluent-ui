@@ -17,8 +17,7 @@ use smallvec::SmallVec;
 
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::icon::IconSlot;
-use crate::raster::sized_painted;
-use crate::raster::paint_svg;
+use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, sized};
 use crate::{FluentSize, Icon, Sizable};
 use fluent_assets::IconName;
 use gpui_kit::{Transformation, radians, svg};
@@ -703,26 +702,28 @@ fn raster_glyph(glyph: IconName, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
-            // No such asset, or one that is not text: the box is left empty.
-            let Some(document) = cx
-                .asset_source()
-                .load(&glyph.path())
-                .ok()
-                .flatten()
-                .and_then(|bytes| String::from_utf8(bytes.into_owned()).ok())
-            else {
-                return;
-            };
             let scale = window.scale_factor();
             let origin = window.pixel_snap_point(bounds.origin);
             let edge = (f32::from(bounds.size.width) * scale).round();
-            paint_svg(
-                sized_painted(&document, edge, color, None),
+            let key = RasterKey::AssetGlyph {
+                path: glyph.path(),
+                edge: f32_bits(edge),
+                color: ColorKey::from_hsla(color),
+            };
+            paint_svg_keyed(
+                key,
                 f32::from(origin.x) * scale,
                 f32::from(origin.y) * scale,
                 edge,
                 edge,
                 scale,
+                |cx| {
+                    // No such asset, or one that is not text: the box is left
+                    // empty.
+                    let bytes = cx.asset_source().load(&glyph.path()).ok().flatten()?;
+                    let document = String::from_utf8(bytes.into_owned()).ok()?;
+                    Some(sized(&document, edge, color))
+                },
                 window,
                 cx,
             );

@@ -738,7 +738,8 @@ impl RenderOnce for Breadcrumb {
                 if let Some(Glyph { source, fluent }) = item.icon {
                     entry = entry.icon(Icon::from_stored(source, fluent));
                 }
-                if let Some(Glyph { source, fluent }) = item.hover_icon {
+                // The current page keeps its icon, as it does in the row.
+                if let Some(Glyph { source, fluent }) = item.hover_icon.filter(|_| !item.current) {
                     entry = entry.hover_icon(Icon::from_stored(source, fluent));
                 }
                 entry
@@ -1146,13 +1147,13 @@ mod tests {
         let document = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path d="M0 0h1v1z"/></svg>"##;
         assert_eq!(
             sized(document, 12., black()),
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="12" height="12" fill="#000000" fill-opacity="1" color="#000000"><path d="M0 0h1v1z"/></svg>"##
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="12" height="12" color="#000000" fill="#000000"><path d="M0 0h1v1z"/></svg>"##
         );
         // A document with no view box keeps its own coordinates.
         let bare = r##"<svg width="16" height="16"><path d="M0 0h1v1z"/></svg>"##;
         assert_eq!(
             sized(bare, 32., Hsla::default()),
-            r##"<svg viewBox="0 0 16 16" width="32" height="32" fill="#000000" fill-opacity="0" stroke-opacity="0" color="#000000"><path d="M0 0h1v1z"/></svg>"##
+            r##"<svg width="32" height="32" color="#00000000" fill="#00000000" viewBox="0 0 16 16"><path d="M0 0h1v1z"/></svg>"##
         );
     }
 

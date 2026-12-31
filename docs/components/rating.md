@@ -57,7 +57,7 @@ On `Rating`:
 | Size | `with_rating_size(RatingSize)` | `Small` (12px stars), `Medium` (16px), `Large` (20px), `ExtraLarge` (28px, default) |
 | Size by tier | `small()`, `medium()`, `large()` (`Sizable`) | `small()` is `RatingSize::Large`; `medium()` and `large()` are both `ExtraLarge` |
 | Colour | `with_color(RatingColor)` | `Neutral` (default), `Brand`, `Marigold` |
-| Other icons | `icon_svg(filled, outline)`, each `impl Into<Arc<[u8]>>` | SVG documents for a chosen star and for the rest, painted in the rating's colour |
+| Other icons | `icon_svg(filled, outline)`, each `impl Into<Arc<[u8]>>` | SVG documents for a chosen star and for the rest, painted in the rating's colour. A colour set on a shape shows |
 | Name | `accessibility_label(impl Into<SharedString>)` | Such as "Rate the report" |
 
 While the pointer is over a star, the rating previews the value that star
@@ -73,7 +73,7 @@ On `RatingDisplay`:
 | Number of stars | `with_max(usize)` | 5 by default |
 | Size | `with_rating_size(RatingSize)`, or `small()`, `medium()`, `large()` | `Medium` (16px) by default; the tiers are the sizes of the same names |
 | Colour | `with_color(RatingColor)` | As on `Rating` |
-| Other icon | `icon_svg(impl Into<Arc<[u8]>>)` | |
+| Other icon | `icon_svg(impl Into<Arc<[u8]>>)` | An SVG document, coloured as on `Rating` |
 | Name | `accessibility_label(impl Into<SharedString>)` | Replaces the score and count as its name |
 
 The readers `value()`, `max()`, `step()`, `rating_size()` and `color()` on

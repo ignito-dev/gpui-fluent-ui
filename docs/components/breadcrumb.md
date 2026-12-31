@@ -76,6 +76,9 @@ holds for `icon` and `icon_svg`.
   icons keep their colours this way.
 - A `fill` on the root `<svg>` element is replaced. `fill="none"` is kept,
   so a stroked drawing stays unfilled. Give its stroke `currentColor`.
+- An opacity in the document is kept, and applies to the item's colour too.
+- A colour from a `style` attribute or a `<style>` element wins over the
+  item's, as in any SVG.
 - A document that is not valid SVG leaves the glyph's place empty.
 
 The overflow menu draws each glyph in one colour, like every menu icon.
