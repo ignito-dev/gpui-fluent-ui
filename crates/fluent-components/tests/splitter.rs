@@ -9,7 +9,7 @@ mod common;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use common::{PaintedBox, bounds_of, mount, on, painted_boxes};
+use common::{PaintedBox, bounds_of, mount, on, painted_boxes, settle_frames};
 use fluent_components::Splitter;
 use fluent_components::splitter::part;
 use fluent_theme::ActiveFluentTheme as _;
@@ -642,14 +642,22 @@ fn direct_focus_resizes_without_tabbing_through_the_start_pane(cx: &mut TestAppC
     });
 }
 
-/// A splitter sized by share in a box of the given size, telling `shares` and
-/// `sizes` what it reports.
+/// A splitter in a box of the given size, telling `shares` and `sizes` what
+/// it reports. A test changes an input, then asks for [`Shared::start`].
 struct Shared {
     window: AnyWindowHandle,
     /// The splitter's box.
     room: Rc<Cell<(f32, f32)>>,
     /// What `start_fraction` is given.
     share: Rc<Cell<f32>>,
+    /// What `start_size` is given instead, when set.
+    pixels: Rc<Cell<Option<f32>>>,
+    axis: Rc<Cell<Axis>>,
+    min: Rc<Cell<f32>>,
+    /// Whether the splitter is in the window.
+    shown: Rc<Cell<bool>>,
+    /// Whether the app gives a reported share straight back.
+    echo: Rc<Cell<bool>>,
     shares: Rc<RefCell<Vec<f32>>>,
     sizes: Rc<RefCell<Vec<Pixels>>>,
 }
@@ -657,29 +665,46 @@ struct Shared {
 fn mount_shared(cx: &mut TestAppContext, axis: Axis, share: f32) -> Shared {
     let room = Rc::new(Cell::new(ROOM));
     let share = Rc::new(Cell::new(share));
+    let pixels = Rc::new(Cell::new(None));
+    let axis = Rc::new(Cell::new(axis));
+    let min = Rc::new(Cell::new(100.));
+    let shown = Rc::new(Cell::new(true));
+    let echo = Rc::new(Cell::new(false));
     let shares = Rc::new(RefCell::new(Vec::new()));
     let sizes = Rc::new(RefCell::new(Vec::new()));
     let window = mount(cx, size(px(1300.), px(700.)), {
-        let (room, share) = (room.clone(), share.clone());
-        let (shares, sizes) = (shares.clone(), sizes.clone());
+        let (room, share, pixels) = (room.clone(), share.clone(), pixels.clone());
+        let (axis, min, shown) = (axis.clone(), min.clone(), shown.clone());
+        let (echo, shares, sizes) = (echo.clone(), shares.clone(), sizes.clone());
         move |_, _| {
+            if !shown.get() {
+                return Vec::new();
+            }
+            let (echo, input) = (echo.clone(), share.clone());
             let (shares, sizes) = (shares.clone(), sizes.clone());
             let (width, height) = room.get();
+            let splitter = Splitter::new("split")
+                .axis(axis.get())
+                .start(div().size_full())
+                .end(div().size_full())
+                .min_size(px(min.get()))
+                .on_resize(move |size, _, _| sizes.borrow_mut().push(*size))
+                .on_resize_fraction(move |share, window, _| {
+                    shares.borrow_mut().push(*share);
+                    if echo.get() {
+                        input.set(*share);
+                        window.refresh();
+                    }
+                });
+            let splitter = match pixels.get() {
+                Some(size) => splitter.start_size(px(size)),
+                None => splitter.start_fraction(share.get()),
+            };
             vec![
                 div()
                     .w(px(width))
                     .h(px(height))
-                    .child(
-                        Splitter::new("split")
-                            .axis(axis)
-                            .start(div().size_full())
-                            .end(div().size_full())
-                            .start_fraction(share.get())
-                            .on_resize(move |size, _, _| sizes.borrow_mut().push(*size))
-                            .on_resize_fraction(move |share, _, _| {
-                                shares.borrow_mut().push(*share)
-                            }),
-                    )
+                    .child(splitter)
                     .into_any_element(),
             ]
         }
@@ -688,33 +713,54 @@ fn mount_shared(cx: &mut TestAppContext, axis: Axis, share: f32) -> Shared {
         window,
         room,
         share,
+        pixels,
+        axis,
+        min,
+        shown,
+        echo,
         shares,
         sizes,
     }
 }
 
 impl Shared {
-    /// Draws until the panes settle, and reads the start pane's length.
-    fn start(&self, cx: &mut TestAppContext, axis: Axis) -> Pixels {
-        for _ in 0..4 {
-            on(cx, self.window, |window, cx| window.render_frame(cx));
-            cx.run_until_parked();
-        }
+    /// Draws one frame, for the test's changed inputs, lets whatever that
+    /// scheduled run with no forced draw, and reads the start pane's length.
+    fn start(&self, cx: &mut TestAppContext) -> Pixels {
+        on(cx, self.window, |window, cx| window.render_frame(cx));
+        settle_frames(cx, self.window);
+        self.drawn(cx, part::START)
+    }
+
+    /// A pane's length in the last frame.
+    fn drawn(&self, cx: &mut TestAppContext, pane: &'static str) -> Pixels {
+        let axis = self.axis.get();
         on(cx, self.window, |window, _| {
-            window
-                .within("split")
-                .find(part::START)
-                .bounds()
-                .size
-                .along(axis)
+            window.within("split").find(pane).bounds().size.along(axis)
+        })
+    }
+
+    /// The line's accessible value in the last frame.
+    fn value(&self, cx: &mut TestAppContext) -> Option<f64> {
+        on(cx, self.window, |window, _| {
+            window.within("split").find(part::LINE).numeric_value()
         })
     }
 
     fn press(&self, cx: &mut TestAppContext, key: &str) {
+        on(cx, self.window, |window, cx| window.press(key, cx));
+        settle_frames(cx, self.window);
+    }
+
+    /// Drags the line `by` along the axis.
+    fn drag(&self, cx: &mut TestAppContext, by: f32) {
+        let axis = self.axis.get();
         on(cx, self.window, |window, cx| {
-            window.press(key, cx);
-            window.render_frame(cx);
+            let from = line(window).center();
+            let to = from.apply_along(axis, |at| at + px(by));
+            window.drag(from, to, cx);
         });
+        settle_frames(cx, self.window);
     }
 }
 
@@ -724,11 +770,7 @@ impl Shared {
 fn start_fraction_sizes_the_start_pane_by_share(cx: &mut TestAppContext) {
     for (axis, length) in [(Axis::Horizontal, ROOM.0), (Axis::Vertical, ROOM.1)] {
         let split = mount_shared(cx, axis, 0.6);
-        on(cx, split.window, |window, _| {
-            let start = window.within("split").find(part::START).bounds();
-            assert_eq!(start.size.along(axis), px(length * 0.6), "first frame");
-        });
-        assert_eq!(split.start(cx, axis), px(length * 0.6));
+        assert_eq!(split.start(cx), px(length * 0.6));
         on(cx, split.window, |window, _| {
             let line = window.within("split").find(part::LINE);
             assert_eq!(line.numeric_value(), Some(60.));
@@ -752,7 +794,7 @@ fn start_fraction_is_clamped_and_nan_is_ignored(cx: &mut TestAppContext) {
         (f32::NAN, 300.),
     ] {
         let split = mount_shared(cx, Axis::Horizontal, share);
-        assert_eq!(split.start(cx, Axis::Horizontal), px(width), "{share}");
+        assert_eq!(split.start(cx), px(width), "{share}");
     }
 }
 
@@ -762,16 +804,16 @@ fn start_fraction_is_clamped_and_nan_is_ignored(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_share_stays_when_the_room_changes(cx: &mut TestAppContext) {
     let split = mount_shared(cx, Axis::Horizontal, 0.25);
-    assert_eq!(split.start(cx, Axis::Horizontal), px(150.));
+    assert_eq!(split.start(cx), px(150.));
     split.room.set((1200., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(300.));
+    assert_eq!(split.start(cx), px(300.));
     assert_eq!(split.sizes.borrow().last(), Some(&px(300.)));
     split.room.set((240., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(100.));
+    assert_eq!(split.start(cx), px(100.));
     split.room.set((160., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(80.));
+    assert_eq!(split.start(cx), px(80.));
     split.room.set((800., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(200.));
+    assert_eq!(split.start(cx), px(200.));
     assert_eq!(split.sizes.borrow().last(), Some(&px(200.)));
     assert!(split.shares.borrow().is_empty());
 }
@@ -781,13 +823,13 @@ fn the_share_stays_when_the_room_changes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn keys_and_drags_report_the_share_and_it_is_held(cx: &mut TestAppContext) {
     let split = mount_shared(cx, Axis::Horizontal, 0.5);
-    split.start(cx, Axis::Horizontal);
+    split.start(cx);
     split.press(cx, "tab");
     split.press(cx, "right");
     assert_eq!(split.shares.borrow().as_slice(), [316. / 600.]);
     assert_eq!(split.sizes.borrow().last(), Some(&px(316.)));
     split.room.set((1200., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(632.));
+    assert_eq!(split.start(cx), px(632.));
 
     on(cx, split.window, |window, cx| {
         let from = line(window).center();
@@ -798,7 +840,7 @@ fn keys_and_drags_report_the_share_and_it_is_held(cx: &mut TestAppContext) {
     let dragged = *split.shares.borrow().last().expect("a share");
     assert!((dragged - 0.25).abs() < 0.001, "{dragged}");
     split.room.set((600., 300.));
-    let held = split.start(cx, Axis::Horizontal);
+    let held = split.start(cx);
     assert!((held - px(150.)).abs() <= px(1.), "{held:?}");
 }
 
@@ -808,22 +850,22 @@ fn keys_and_drags_report_the_share_and_it_is_held(cx: &mut TestAppContext) {
 fn a_key_that_cannot_move_the_line_keeps_the_share(cx: &mut TestAppContext) {
     let split = mount_shared(cx, Axis::Horizontal, 0.2);
     split.room.set((300., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(100.));
+    assert_eq!(split.start(cx), px(100.));
     split.press(cx, "tab");
     split.press(cx, "left");
     split.press(cx, "home");
     assert!(split.shares.borrow().is_empty());
     split.room.set((1000., 300.));
-    assert_eq!(split.start(cx, Axis::Horizontal), px(200.));
+    assert_eq!(split.start(cx), px(200.));
 }
 
 /// A new `start_fraction` on a later render moves the line, and calls nothing.
 #[gpui_kit::test]
 fn changing_start_fraction_moves_the_line(cx: &mut TestAppContext) {
     let split = mount_shared(cx, Axis::Horizontal, 0.5);
-    split.start(cx, Axis::Horizontal);
+    split.start(cx);
     split.share.set(0.75);
-    assert_eq!(split.start(cx, Axis::Horizontal), px(450.));
+    assert_eq!(split.start(cx), px(450.));
     assert!(split.shares.borrow().is_empty());
     assert!(split.sizes.borrow().is_empty());
 }
@@ -866,7 +908,7 @@ fn a_share_is_the_start_panes_right_to_left(cx: &mut TestAppContext) {
         gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
     });
     let split = mount_shared(cx, Axis::Horizontal, 0.25);
-    assert_eq!(split.start(cx, Axis::Horizontal), px(150.));
+    assert_eq!(split.start(cx), px(150.));
     on(cx, split.window, |window, _| {
         let room = bounds_of(window, "split");
         let start = window.within("split").find(part::START).bounds();
@@ -908,4 +950,323 @@ fn a_pixel_splitter_can_report_its_share(cx: &mut TestAppContext) {
         window.render_frame(cx);
     });
     assert_eq!(shares.borrow().as_slice(), [216. / 600.]);
+}
+
+/// The first frame a splitter is ever drawn in has the panes at their share.
+/// Too small a room for Base's least size takes one settling frame.
+#[gpui_kit::test]
+fn the_first_frame_has_the_share(cx: &mut TestAppContext) {
+    for (axis, room, first, settled) in [
+        (Axis::Horizontal, (600., 300.), 150., 150.),
+        (Axis::Vertical, (600., 600.), 150., 150.),
+        (Axis::Horizontal, (160., 300.), 100., 80.),
+    ] {
+        let fresh = mount_shared(cx, axis, 0.25);
+        fresh.shown.set(false);
+        on(cx, fresh.window, |window, cx| window.render_frame(cx));
+        fresh.room.set(room);
+        fresh.shown.set(true);
+        let drawn = on(cx, fresh.window, |window, cx| {
+            window.render_frame(cx);
+            window
+                .within("split")
+                .find(part::START)
+                .bounds()
+                .size
+                .along(axis)
+        });
+        assert_eq!(drawn, px(first), "first frame of {room:?}");
+        settle_frames(cx, fresh.window);
+        assert_eq!(fresh.drawn(cx, part::START), px(settled), "{room:?}");
+        assert!(fresh.shares.borrow().is_empty());
+        assert!(fresh.sizes.borrow().is_empty());
+    }
+}
+
+/// Shrinking far below both least sizes at once: what is reported and read
+/// out is what is drawn.
+#[gpui_kit::test]
+fn shrinking_far_reports_what_is_drawn(cx: &mut TestAppContext) {
+    for share in [0.25, 0.75] {
+        let split = mount_shared(cx, Axis::Horizontal, share);
+        split.start(cx);
+        split.room.set((160., 300.));
+        assert_eq!(split.start(cx), px(80.), "{share}");
+        assert_eq!(split.drawn(cx, part::END), px(80.));
+        assert_eq!(split.sizes.borrow().as_slice(), [px(80.)]);
+        assert_eq!(split.value(cx), Some(50.));
+        assert!(split.shares.borrow().is_empty());
+        split.room.set((600., 300.));
+        assert_eq!(split.start(cx), px(600. * share));
+        assert_eq!(split.sizes.borrow().as_slice(), [px(80.), px(600. * share)]);
+        assert_eq!(split.value(cx), Some(f64::from(share) * 100.));
+        assert!(split.shares.borrow().is_empty());
+    }
+}
+
+/// A lower least size alone lets the line reach the share it was held from,
+/// and the first arrow key moves it.
+#[gpui_kit::test]
+fn a_lowered_minimum_frees_the_share(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.2);
+    split.min.set(200.);
+    assert_eq!(split.start(cx), px(200.));
+    split.min.set(100.);
+    assert_eq!(split.start(cx), px(120.));
+    assert_eq!(split.drawn(cx, part::END), px(480.));
+    assert_eq!(split.value(cx), Some(20.));
+    split.press(cx, "tab");
+    split.press(cx, "left");
+    assert_eq!(split.drawn(cx, part::START), px(104.));
+}
+
+/// Turning the splitter in the same box holds the share against the new
+/// length.
+#[gpui_kit::test]
+fn a_changed_axis_holds_the_share(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.2);
+    split.start(cx);
+    split.axis.set(Axis::Vertical);
+    assert_eq!(split.start(cx), px(100.));
+    assert_eq!(split.value(cx), Some(33.));
+    split.press(cx, "tab");
+    split.press(cx, "down");
+    assert_eq!(split.drawn(cx, part::START), px(116.));
+}
+
+/// A new start size given while the splitter has no room is carried out when
+/// it has some, in pixels or by share.
+#[gpui_kit::test]
+fn a_size_given_at_no_width_is_kept(cx: &mut TestAppContext) {
+    for (first, then, width) in [
+        (None, Some(220.), 220.),
+        (Some(220.), None, 150.),
+        (Some(220.), Some(400.), 400.),
+    ] {
+        let split = mount_shared(cx, Axis::Horizontal, 0.25);
+        split.pixels.set(first);
+        split.start(cx);
+        split.room.set((0., 300.));
+        split.start(cx);
+        split.pixels.set(then);
+        split.start(cx);
+        split.room.set((600., 300.));
+        assert_eq!(split.start(cx), px(width), "{first:?} then {then:?}");
+    }
+}
+
+/// A drag that cannot move the line reports no share; one that can reports it
+/// once. `on_resize` hears of every drag, as before.
+#[gpui_kit::test]
+fn a_blocked_drag_in_pixels_reports_no_share(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.5);
+    split.pixels.set(Some(100.));
+    split.start(cx);
+    split.drag(cx, -60.);
+    assert!(split.shares.borrow().is_empty(), "{:?}", split.shares);
+    assert_eq!(split.sizes.borrow().as_slice(), [px(100.)]);
+
+    let split = mount_shared(cx, Axis::Horizontal, 0.5);
+    split.pixels.set(Some(200.));
+    split.start(cx);
+    split.drag(cx, -300.);
+    assert_eq!(split.shares.borrow().as_slice(), [100. / 600.]);
+    split.drag(cx, -60.);
+    assert_eq!(split.shares.borrow().as_slice(), [100. / 600.]);
+}
+
+/// The same from the first frame, with nothing drawn since.
+#[gpui_kit::test]
+fn a_blocked_first_drag_reports_no_share(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.5);
+    split.shown.set(false);
+    on(cx, split.window, |window, cx| window.render_frame(cx));
+    split.pixels.set(Some(100.));
+    split.shown.set(true);
+    on(cx, split.window, |window, cx| window.render_frame(cx));
+    cx.run_until_parked();
+    split.drag(cx, -60.);
+    assert!(split.shares.borrow().is_empty(), "{:?}", split.shares);
+}
+
+/// `start_fraction` is followed when it changes, not on every frame: an app
+/// that gives the reported share back exactly leaves the line alone, a rounded
+/// one moves it to the rounded value, and a late one wins over a newer move.
+#[gpui_kit::test]
+fn a_share_given_back_is_followed_when_it_changes(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.5);
+    split.echo.set(true);
+    split.start(cx);
+    split.press(cx, "tab");
+    split.press(cx, "right");
+    assert_eq!(split.share.get(), 316. / 600.);
+    assert_eq!(split.drawn(cx, part::START), px(316.));
+
+    split.echo.set(false);
+    split.share.set(0.5);
+    assert_eq!(split.start(cx), px(300.));
+    split.press(cx, "right");
+    // Rounded to what was given before: nothing changed, nothing moves.
+    split.share.set(0.5);
+    assert_eq!(split.start(cx), px(316.));
+    // Rounded to a new value: the line goes there.
+    split.share.set(0.53);
+    assert_eq!(split.start(cx), px(318.));
+
+    split.press(cx, "right");
+    let earlier = *split.shares.borrow().last().expect("a share");
+    split.press(cx, "right");
+    split.share.set(earlier);
+    assert_eq!(split.start(cx), px(334.));
+}
+
+/// A change of direction during a drag ends the drag without a report. What is
+/// read out is what is drawn.
+#[gpui_kit::test]
+fn a_direction_change_during_a_drag(cx: &mut TestAppContext) {
+    for pixels in [None, Some(150.)] {
+        let split = mount_shared(cx, Axis::Horizontal, 0.25);
+        split.pixels.set(pixels);
+        split.start(cx);
+        let from = on(cx, split.window, |window, cx| {
+            let from = line(window).center();
+            window.pointer_down(from, MouseButton::Left, cx);
+            window.pointer_move(point(from.x + px(90.), from.y), Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+            from
+        });
+        cx.update(|cx| {
+            gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+        });
+        split.start(cx);
+        on(cx, split.window, |window, cx| {
+            window.pointer_up(from, MouseButton::Left, cx);
+        });
+        let drawn = split.start(cx);
+        let shown = split.value(cx);
+        assert_eq!(
+            shown,
+            Some(f64::from(drawn / px(600.) * 100.).round()),
+            "{pixels:?}"
+        );
+        assert!(split.shares.borrow().is_empty(), "{pixels:?}");
+        if pixels.is_none() {
+            // The drag was never saved, so the line is back at the share.
+            assert_eq!(drawn, px(150.));
+        } else {
+            // In pixels the line stays where the drag left it, unreported.
+            assert!((drawn - px(240.)).abs() <= px(1.), "{drawn:?}");
+        }
+        cx.update(|cx| {
+            gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Ltr, cx)
+        });
+    }
+}
+
+/// A new start size during a drag wins: the drag is over.
+#[gpui_kit::test]
+fn a_new_size_during_a_drag(cx: &mut TestAppContext) {
+    for (first, then, width) in [
+        (None, Some(400.), 400.),
+        (Some(150.), None, 450.),
+        (Some(150.), Some(400.), 400.),
+    ] {
+        let split = mount_shared(cx, Axis::Horizontal, 0.75);
+        split.pixels.set(first);
+        split.start(cx);
+        let from = on(cx, split.window, |window, cx| {
+            let from = line(window).center();
+            window.pointer_down(from, MouseButton::Left, cx);
+            window.pointer_move(point(from.x + px(30.), from.y), Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+            from
+        });
+        split.pixels.set(then);
+        split.start(cx);
+        on(cx, split.window, |window, cx| {
+            window.pointer_move(point(from.x + px(60.), from.y), Some(MouseButton::Left), cx);
+            window.pointer_up(point(from.x + px(60.), from.y), MouseButton::Left, cx);
+        });
+        let drawn = split.start(cx);
+        let saved = split.shares.borrow().last().copied();
+        let expected = saved.map_or(width, |share| share * 600.);
+        assert!(
+            (drawn - px(expected)).abs() <= px(1.),
+            "{first:?} then {then:?}: drawn {drawn:?}, saved {saved:?}"
+        );
+        assert_eq!(
+            split.value(cx),
+            Some(f64::from(drawn / px(600.) * 100.).round())
+        );
+    }
+}
+
+/// A splitter inside another keeps to itself: the outer one resizing does not
+/// count as a move of the inner line.
+#[gpui_kit::test]
+fn nested_splitters_keep_to_themselves(cx: &mut TestAppContext) {
+    let width = Rc::new(Cell::new(900.));
+    let inner_shares = Rc::new(RefCell::new(Vec::new()));
+    let window = mount(cx, size(px(1300.), px(700.)), {
+        let (width, shares) = (width.clone(), inner_shares.clone());
+        move |_, _| {
+            let shares = shares.clone();
+            vec![
+                div()
+                    .w(px(width.get()))
+                    .h(px(300.))
+                    .child(
+                        Splitter::new("outer")
+                            .start(
+                                Splitter::new("inner")
+                                    .start(div().size_full())
+                                    .end(div().size_full())
+                                    .start_fraction(0.25)
+                                    .on_resize_fraction(move |share, _, _| {
+                                        shares.borrow_mut().push(*share)
+                                    }),
+                            )
+                            .end(div().size_full())
+                            .start_fraction(0.6),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+    let inner = |cx: &mut TestAppContext| {
+        on(cx, window, |window, cx| window.render_frame(cx));
+        settle_frames(cx, window);
+        on(cx, window, |window, _| {
+            let inner = window.within("inner");
+            (
+                inner.find(part::START).bounds().size.width,
+                inner.find(part::END).bounds().size.width,
+                inner.find(part::LINE).numeric_value(),
+            )
+        })
+    };
+    // 540px of 900 for the inner splitter.
+    assert_eq!(inner(cx), (px(135.), px(405.), Some(25.)));
+    on(cx, window, |window, cx| {
+        let from = window.within("inner").find(part::LINE).bounds().center();
+        window.drag(from, point(from.x + px(135.), from.y), cx);
+    });
+    let dragged = *inner_shares.borrow().last().expect("a share");
+    inner(cx);
+    // The outer room drops below both of the inner panes' least sizes.
+    width.set(260.);
+    let (start, end, value) = inner(cx);
+    assert_eq!(start, end);
+    assert_eq!(value, Some(50.));
+    width.set(900.);
+    let (start, _, _) = inner(cx);
+    assert!((start - px(540. * dragged)).abs() <= px(1.), "{start:?}");
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    let (start, _, _) = inner(cx);
+    assert_eq!(inner_shares.borrow().len(), 1, "only the drag");
+    // A change of direction swaps the outer panes, and what is kept by the
+    // frame inside them starts over: the inner line is back at its input.
+    assert_eq!(start, px(135.));
 }
