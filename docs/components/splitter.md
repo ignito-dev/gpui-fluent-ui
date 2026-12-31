@@ -111,15 +111,32 @@ impl Render for MailLayout {
 - When the splitter grows or shrinks, the share stays. A pixel size set with
   `start_size` also keeps its share of a resized splitter; the difference is
   what you save.
-- A splitter too small for the share gives each pane its least size (at most
-  half the splitter each). The share comes back when there is room, and
-  `on_resize_fraction` is not called, so the saved number is not replaced.
+- A splitter too small for the share gives each pane at least its least size,
+  and at most half the splitter each: at 300px a share of 0.2 makes panes of
+  100px and 200px, at 160px two of 80px. The share comes back when there is
+  room, and `on_resize_fraction` is not called, so the saved number is not
+  replaced.
 - A number below 0 counts as 0, above 1 as 1, and NaN is ignored. The least
-  pane size applies on top, so 0 does not hide a pane.
+  pane size applies on top, so 0 does not hide a pane, unless
+  `min_size(px(0.))` allows it.
+- Arrow keys still move the line 16px, and report the new share. A key or a
+  drag that cannot move the line reports no share.
 - Of `start_size` and `start_fraction`, the one called last counts. So
   `.start_size(px(320.)).when_some(saved, Splitter::start_fraction)` uses the
   saved share when there is one.
-- Arrow keys still move the line 16px, and report the new share.
+
+A size given to the splitter seeds the split. After that the user moves the
+line freely, and only a changed input moves it again, so the same number
+given on every frame holds nothing back. Keep the reported share in memory
+as it is, and round it only to show or store it: a rounded number that
+differs from the last input moves the line to it.
+
+A splitter in a room smaller than both least sizes takes one frame to halve
+them: its very first frame there is laid out with the full least size.
+
+A change of layout direction while the app runs swaps the panes. State that
+GPUI keeps inside a pane, such as a nested splitter's line, starts over;
+give a nested splitter its saved share.
 
 ## Keyboard and accessibility
 

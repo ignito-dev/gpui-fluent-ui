@@ -201,7 +201,8 @@ impl Splitter {
     }
 
     /// Called with the start pane's share of the splitter, from 0 to 1, when
-    /// the user moves the line: at the end of a drag and at each key.
+    /// the user moves the line: at the end of a drag and at each key that
+    /// moves it.
     ///
     /// A resized container does not call it, so a small window never replaces
     /// the share the user chose. Save this number and give it back to
