@@ -171,7 +171,7 @@ pub struct Textarea {
     size: Option<FluentSize>,
     resize: TextareaResize,
     invalid: bool,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     on_change: Option<ChangeHandler>,
     style: StyleRefinement,
 }

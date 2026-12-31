@@ -360,7 +360,7 @@ pub struct Input {
     invalid: bool,
     before: Option<AnyElement>,
     after: Option<AnyElement>,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     role: Option<Role>,
     expanded: Option<bool>,
     on_change: Option<ChangeHandler>,

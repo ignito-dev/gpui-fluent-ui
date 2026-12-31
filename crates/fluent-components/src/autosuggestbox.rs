@@ -152,7 +152,7 @@ pub struct AutoSuggestBox {
     id: ElementId,
     pub(crate) state: Entity<AutoSuggestBoxState>,
     suggestions: Vec<ListboxOption>,
-    label: Option<SharedString>,
+    pub(crate) label: Option<SharedString>,
     appearance: InputAppearance,
     size: Option<FluentSize>,
     pub(crate) invalid: bool,

@@ -1273,3 +1273,65 @@ fn validation_readers_report_what_was_set() {
         Some("Warning: In use. Where the server listens")
     );
 }
+
+#[gpui_kit::test]
+fn a_card_with_no_title_leaves_the_control_its_name(cx: &mut TestAppContext) {
+    let wrong = Rc::new(Cell::new(false));
+    let window = mount(cx, size(px(720.), px(640.)), {
+        let wrong = wrong.clone();
+        move |window, cx| {
+            let mut input = |key: &'static str| {
+                let state = window.use_keyed_state(key, cx, |window, cx| {
+                    cx.new(|cx| InputState::new(window, cx).placeholder("Host name"))
+                });
+                state.read(cx).clone()
+            };
+            let (named, hinted) = (input("named"), input("hinted"));
+            let card = |id: &'static str, input: Input| {
+                let card = SettingsCard::new(id).field_control(input);
+                if wrong.get() {
+                    card.with_validation(FieldValidationState::Error, "Enter a number")
+                } else {
+                    card
+                }
+            };
+            vec![
+                card("named", Input::new(&named).accessibility_label("Port")).into_any_element(),
+                card("hinted", Input::new(&hinted)).into_any_element(),
+                SettingsExpander::new("server")
+                    .title("Server")
+                    .default_open(true)
+                    .item(card(
+                        "item",
+                        Input::new(&named).accessibility_label("Proxy"),
+                    ))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let names = |cx: &mut TestAppContext| {
+        let nodes = announced(cx, window);
+        let mut names = nodes
+            .into_iter()
+            .filter(|(_, aria)| aria["role"].as_str() == Some("TextInput"))
+            .map(|(_, aria)| aria["label"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    };
+
+    assert_eq!(names(cx), ["Host name", "Port", "Proxy"]);
+    wrong.set(true);
+    on(cx, window, |window, _| window.refresh());
+    assert_eq!(
+        names(cx),
+        [
+            "Host name. Error: Enter a number",
+            "Port. Error: Enter a number",
+            "Proxy. Error: Enter a number"
+        ]
+    );
+    wrong.set(false);
+    on(cx, window, |window, _| window.refresh());
+    assert_eq!(names(cx), ["Host name", "Port", "Proxy"]);
+}

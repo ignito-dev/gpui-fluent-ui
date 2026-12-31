@@ -708,7 +708,7 @@ pub struct TagPicker {
     invalid: bool,
     disabled: bool,
     read_only: bool,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     tags_label: Option<SharedString>,
     on_change: Option<ChangeHandler>,
     secondary_action: Option<AnyElement>,

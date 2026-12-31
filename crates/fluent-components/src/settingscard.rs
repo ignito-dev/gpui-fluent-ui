@@ -38,7 +38,8 @@ use gpui_kit::{
 };
 
 use crate::field::{
-    ControlContext, PlaceControl, place_control, validation_icon_top, validation_message,
+    ControlContext, ControlName, PlaceControl, place_control, validation_icon_top,
+    validation_message,
 };
 use crate::icon::IconSlot;
 use crate::layout::SizeClass;
@@ -917,8 +918,9 @@ impl SettingsCard {
     ///
     /// The card marks it invalid while its message is an error, and names it
     /// with its title, its message with the verdict in words, and its
-    /// description, whatever name it was built with. The control keeps its
-    /// size and width. It replaces one given with
+    /// description, whatever name it was built with. A card with no title has
+    /// no name to give: the control keeps its own, with the message and
+    /// description added to it. The control keeps its size and width. It replaces one given with
     /// [`control`](Self::control).
     ///
     /// ```ignore
@@ -1026,7 +1028,10 @@ impl SettingsCard {
                 size: None,
                 fill: false,
                 invalid: self.validation_state() == FieldValidationState::Error,
-                label: self.content.accessible_label(),
+                name: match self.content.title {
+                    Some(_) => ControlName::Whole(self.content.accessible_label()),
+                    None => ControlName::Added(self.content.accessible_description()),
+                },
             };
             self.content.control = Some(place(&context, cx).element);
         }

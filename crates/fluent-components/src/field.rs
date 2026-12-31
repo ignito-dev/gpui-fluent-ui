@@ -117,9 +117,27 @@ mod sealed {
         pub fill: bool,
         /// Whether the field's message is an error.
         pub invalid: bool,
-        /// The words the control is named with: the field's name, then its
-        /// description.
-        pub label: SharedString,
+        /// What the control is named.
+        pub name: ControlName,
+    }
+
+    /// The name of a control that is set up.
+    pub enum ControlName {
+        /// These words, in place of any the control was built with.
+        Whole(SharedString),
+        /// The control's own name, then these words, where it has both. What
+        /// holds it has no name to give it.
+        Added(Option<SharedString>),
+    }
+
+    impl ControlName {
+        /// The name to give a control whose own is `own`; `None` leaves it.
+        pub fn after(&self, own: Option<SharedString>) -> Option<SharedString> {
+            match self {
+                Self::Whole(name) => Some(name.clone()),
+                Self::Added(words) => Some(format!("{}. {}", own?, words.as_ref()?).into()),
+            }
+        }
     }
 
     /// A control as the field lays it out, and what the field learnt from
@@ -142,7 +160,7 @@ mod sealed {
     }
 }
 
-pub(crate) use sealed::{ControlContext, PlacedControl};
+pub(crate) use sealed::{ControlContext, ControlName, PlacedControl};
 
 /// A control a [`Field`] sets up itself, given to it with
 /// [`Field::control`].
@@ -173,9 +191,15 @@ macro_rules! text_field_control {
                     )
                 };
                 let invalid = self.is_invalid() || context.invalid;
-                let control = self
-                    .invalid(invalid)
-                    .accessibility_label(context.label.clone());
+                let own = self.accessibility_label.clone().or_else(|| {
+                    let state = self.state().read(cx).presentation();
+                    Some(state.placeholder().clone()).filter(|text| !text.is_empty())
+                });
+                let control = self.invalid(invalid);
+                let control = match context.name.after(own) {
+                    Some(name) => control.accessibility_label(name),
+                    None => control,
+                };
                 let control = match context.size {
                     Some(size) => control.with_size(size),
                     None => control,
@@ -206,6 +230,15 @@ text_field_control!(
 /// The controls over a state of their own, which holds what the field's label
 /// focuses.
 macro_rules! picker_control {
+    (@own TimePicker, $picker:expr) => {
+        $picker.label.clone()
+    };
+    (@own AutoSuggestBox, $picker:expr) => {
+        $picker.label.clone()
+    };
+    (@own $control:ident, $picker:expr) => {
+        $picker.accessibility_label.clone()
+    };
     (@focus TagPicker, $picker:expr, $cx:expr) => { $picker.field_focus($cx) };
     (@focus $control:ident, $picker:expr, $cx:expr) => {{
         use gpui_kit::Focusable as _;
@@ -218,7 +251,10 @@ macro_rules! picker_control {
                 let disabled: fn(&crate::$control, &App) -> bool = $disabled;
                 let disabled = disabled(&self, cx);
                 let focus_handle = picker_control!(@focus $control, self, cx);
-                let control = self.accessibility_label(context.label.clone());
+                let control = match context.name.after(picker_control!(@own $control, self)) {
+                    Some(name) => self.accessibility_label(name),
+                    None => self,
+                };
                 let control = match context.size {
                     Some(size) => control.with_size(size),
                     None => control,
@@ -652,7 +688,7 @@ impl RenderOnce for Field {
             size: Some(size),
             fill: true,
             invalid: self.validation_state == FieldValidationState::Error,
-            label: self.accessible_label(),
+            name: ControlName::Whole(self.accessible_label()),
         };
         let placed = self.control.map(|place| place(&context, cx));
         let disabled = self.disabled || placed.as_ref().is_some_and(|placed| placed.disabled);

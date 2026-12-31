@@ -110,7 +110,7 @@ pub struct SearchBox {
     appearance: SearchBoxAppearance,
     size: Option<FluentSize>,
     invalid: bool,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     clear_label: SharedString,
     clear_on_escape: bool,
     on_clear: Option<ClearHandler>,

@@ -175,7 +175,9 @@ and disabled rows ignore the handle. Embedded controls keep their own focus.
 - A message is read with its state: "Error: Enter a port number." With
   `field_control`, an error also marks the control invalid, and the control
   is named "Port. Error: Enter a port number. Where the server listens".
-  Success and warning messages are part of the name too. A control given to
+  Success and warning messages are part of the name too. A card with no title
+  leaves the control its own name and adds the message and description, so
+  give that control an `accessibility_label`. A control given to
   `control` is left as it is: name it yourself.
 - A new message is not announced on its own, as in `Field`.
 - An open expander's items are ordinary rows; their controls (and clickable

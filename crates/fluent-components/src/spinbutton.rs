@@ -171,7 +171,7 @@ pub struct SpinButton {
     on_commit: Option<CommitHandler>,
     step: f64,
     page_step: Option<f64>,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     on_change: Option<ChangeHandler>,
     style: StyleRefinement,
 }
