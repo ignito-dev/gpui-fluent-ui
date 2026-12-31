@@ -7,8 +7,8 @@ use gpui_kit::base::{
     StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
+    AnyElement, App, Axis, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div, point,
     prelude::FluentBuilder as _, px,
 };
@@ -392,13 +392,14 @@ impl RenderOnce for Page {
                     .role(Role::Region)
                     .when_some(name, |region, name| region.aria_label(name))
                     .track_focus(&focus)
-                    .on_key_down(move |event: &KeyDownEvent, window, _| {
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         // The keys are the page's while the page itself has
                         // focus, not while a control in it does.
                         if focused.is_focused(window)
                             && let Some(step) = ScrollStep::for_key(event)
                         {
                             step.scroll(&keys, window);
+                            cx.stop_propagation();
                         }
                     })
             })
@@ -426,7 +427,7 @@ impl RenderOnce for Page {
 /// The ring that shows a page that is a Tab stop has focus: just inside its
 /// edge, where nothing on the page can clip it, while focus is on the page
 /// itself and arrived by keyboard.
-fn focus_ring(focus: &FocusHandle, window: &Window, cx: &App) -> Option<AnyElement> {
+pub(super) fn focus_ring(focus: &FocusHandle, window: &Window, cx: &App) -> Option<AnyElement> {
     let theme = cx.fluent();
     (focus.is_focused(window) && window.last_input_was_keyboard()).then(|| {
         div()
@@ -440,7 +441,7 @@ fn focus_ring(focus: &FocusHandle, window: &Window, cx: &App) -> Option<AnyEleme
 
 /// How far one key moves a page that has focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ScrollStep {
+pub(super) enum ScrollStep {
     LineUp,
     LineDown,
     PageUp,
@@ -451,7 +452,7 @@ enum ScrollStep {
 
 impl ScrollStep {
     /// The step a key asks for, or `None` for a key that does not scroll.
-    fn for_key(event: &KeyDownEvent) -> Option<Self> {
+    pub(super) fn for_key(event: &KeyDownEvent) -> Option<Self> {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         if modifiers.control || modifiers.alt || modifiers.platform {
@@ -473,12 +474,22 @@ impl ScrollStep {
     /// Moves `scroll` by the step. A line is three rems, about two lines of
     /// body text; a page leaves a tenth of what was in view still in view,
     /// so the reader keeps their place.
-    fn scroll(self, scroll: &ScrollHandle, window: &mut Window) {
-        let viewport = scroll.bounds().size.height;
+    pub(super) fn scroll(self, scroll: &ScrollHandle, window: &mut Window) {
+        self.scroll_along(Axis::Vertical, scroll, window);
+    }
+
+    /// The same along `axis`, where up and the start are the left end of a
+    /// horizontal one.
+    pub(super) fn scroll_along(self, axis: Axis, scroll: &ScrollHandle, window: &mut Window) {
+        let offset = scroll.offset();
+        let max = scroll.max_offset();
+        let size = scroll.bounds().size;
+        let (viewport, end, top) = match axis {
+            Axis::Vertical => (size.height, -max.y, offset.y),
+            Axis::Horizontal => (size.width, -max.x, offset.x),
+        };
         let line = window.rem_size() * 3.;
         let page = viewport * 0.9;
-        let end = -scroll.max_offset().y;
-        let top = scroll.offset().y;
         let top = match self {
             Self::LineUp => top + line,
             Self::LineDown => top - line,
@@ -487,7 +498,11 @@ impl ScrollStep {
             Self::Start => px(0.),
             Self::End => end,
         };
-        scroll.set_offset(point(scroll.offset().x, top.clamp(end, px(0.))));
+        let top = top.clamp(end, px(0.));
+        scroll.set_offset(match axis {
+            Axis::Vertical => point(offset.x, top),
+            Axis::Horizontal => point(top, offset.y),
+        });
         window.refresh();
     }
 }

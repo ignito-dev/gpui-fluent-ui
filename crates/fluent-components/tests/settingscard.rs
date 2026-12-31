@@ -10,19 +10,19 @@ mod common;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use common::{PaintedBox, bounds_of, mount, on, painted_boxes};
+use common::{PaintedBox, announced, bounds_of, mount, on, painted_boxes, painted_boxes_within};
 use fluent_components::settingscard::part;
 use fluent_components::{
-    Button, FluentSize, IconName, SettingsCard, SettingsExpander, Sizable, Switch,
-    change_control_size,
+    Button, FieldValidationState, FluentSize, IconName, Input, InputState, SettingsCard,
+    SettingsExpander, Sizable, Switch, change_control_size,
 };
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
-use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, Bounds, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, Pixels, Role, StatefulInteractiveElement as _, Styled as _, TestAppContext,
-    VisualTestContext, Window, div, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, Pixels, Role, StatefulInteractiveElement as _, Styled as _,
+    TestAppContext, VisualTestContext, Window, div, px, size,
 };
 
 /// How wide every card is laid out.
@@ -1037,4 +1037,299 @@ fn direct_focus_activates_the_header_and_clickable_rows(cx: &mut TestAppContext)
         window.press("space", cx);
         assert_eq!(clicked.get(), "nested");
     });
+}
+
+// Validation messages.
+
+fn port_card() -> SettingsCard {
+    SettingsCard::new("port")
+        .title("Port")
+        .description("Where the server listens")
+        .control_below(false)
+        .w(px(WIDTH))
+}
+
+fn invalid_port() -> SettingsCard {
+    port_card().with_validation(FieldValidationState::Error, "Enter a number")
+}
+
+/// Mounts the card `"port"` with an input the card sets up.
+fn mount_port(
+    cx: &mut TestAppContext,
+    card: impl Fn() -> SettingsCard + 'static,
+) -> AnyWindowHandle {
+    mount(cx, size(px(720.), px(640.)), move |window, cx| {
+        let state = window.use_keyed_state("port-state", cx, |window, cx| {
+            cx.new(|cx| InputState::new(window, cx))
+        });
+        let state = state.read(cx).clone();
+        vec![
+            card()
+                .field_control(Input::new(&state).w(px(120.)))
+                .into_any_element(),
+        ]
+    })
+}
+
+fn inside(window: &mut Window, scope: &'static str, part_id: &'static str) -> Bounds<Pixels> {
+    window.within(scope).find(part_id).bounds()
+}
+
+/// The aria properties of every node, as text, one node each.
+fn nodes(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
+    announced(cx, window)
+        .into_iter()
+        .map(|(_, aria)| aria.to_string())
+        .collect()
+}
+
+#[gpui_kit::test]
+fn a_message_stands_under_the_description(cx: &mut TestAppContext) {
+    let window = mount_cards(cx, || vec![invalid_port().into_any_element()]);
+    on(cx, window, |window, _| {
+        let description = inside(window, "port", part::DESCRIPTION);
+        let message = inside(window, "port", part::VALIDATION_MESSAGE);
+        let icon = inside(window, "port", part::VALIDATION_MESSAGE_ICON);
+        assert!(message.top() >= description.bottom());
+        assert_eq!(message.left(), description.left());
+        assert_eq!(icon.left(), message.left());
+        assert_eq!(icon.size.width, px(12.));
+        assert!(bounds_of(window, "port").size.height > px(68.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_message_with_no_verdict_has_no_icon(cx: &mut TestAppContext) {
+    let window = mount_cards(cx, || {
+        vec![
+            port_card()
+                .with_validation(FieldValidationState::None, "Restart to apply")
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, _| {
+        let card = window.within("port");
+        assert!(card.try_find(part::VALIDATION_MESSAGE).is_some());
+        assert!(card.try_find(part::VALIDATION_MESSAGE_ICON).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn a_message_follows_a_control_that_is_below_the_text(cx: &mut TestAppContext) {
+    for clickable in [false, true] {
+        let window = mount_port(cx, move || {
+            let card = invalid_port().control_below(true);
+            if clickable {
+                card.on_click(|_, _, _| {})
+            } else {
+                card
+            }
+        });
+        on(cx, window, |window, _| {
+            let control = inside(window, "port", part::CONTROL);
+            let message = inside(window, "port", part::VALIDATION_MESSAGE);
+            let card = bounds_of(window, "port");
+            assert!(message.top() >= control.bottom(), "{clickable}");
+            assert!(message.top() - control.bottom() < px(8.), "{clickable}");
+            assert_eq!(message.left(), control.left(), "{clickable}");
+            assert!(message.bottom() < card.bottom(), "{clickable}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_control_the_card_sets_up_is_marked_and_named(cx: &mut TestAppContext) {
+    let window = mount_port(cx, invalid_port);
+    on(cx, window, |window, cx| {
+        let inputs = window.find_all_by_role(Role::TextInput);
+        assert_eq!(inputs.len(), 1, "{inputs:?}");
+        assert_eq!(
+            inputs[0].label(),
+            Some("Port. Error: Enter a number. Where the server listens")
+        );
+        let control = inside(window, "port", part::CONTROL);
+        assert_eq!(control.size.width, px(120.), "the control keeps its width");
+        let red = cx.fluent().colors.palette_red_border_2;
+        assert!(
+            painted_boxes_within(window, control)
+                .iter()
+                .any(|painted| painted.border_color == red),
+            "the invalid strokes"
+        );
+    });
+
+    let window = mount_port(cx, port_card);
+    on(cx, window, |window, _| {
+        assert_eq!(
+            window.find_all_by_role(Role::TextInput)[0].label(),
+            Some("Port. Where the server listens")
+        );
+        assert!(
+            window
+                .within("port")
+                .try_find(part::VALIDATION_MESSAGE)
+                .is_none()
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_message_says_its_verdict_to_a_screen_reader(cx: &mut TestAppContext) {
+    for (state, said) in [
+        (FieldValidationState::Error, "Error: Check this"),
+        (FieldValidationState::Warning, "Warning: Check this"),
+        (FieldValidationState::Success, "Success: Check this"),
+        (FieldValidationState::None, "Check this"),
+    ] {
+        let window = mount_cards(cx, move || {
+            vec![
+                port_card()
+                    .with_validation(state, "Check this")
+                    .control(Switch::new("on").accessibility_label("Port"))
+                    .into_any_element(),
+            ]
+        });
+        let said = format!("\"{said}\"");
+        let tree = nodes(cx, window);
+        assert!(tree.iter().any(|node| node.contains(&said)), "{tree:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_says_its_message(cx: &mut TestAppContext) {
+    // A card with a control, and one with a name of its own.
+    for named in [false, true] {
+        let window = mount_cards(cx, move || {
+            let card = invalid_port().on_click(|_, _, _| {});
+            let card = if named {
+                card.accessibility_label("Port settings")
+            } else {
+                card.control(Switch::new("on").accessibility_label("Port"))
+            };
+            vec![card.into_any_element()]
+        });
+        let tree = nodes(cx, window);
+        let said = "Error: Enter a number. Where the server listens";
+        assert!(
+            tree.iter()
+                .any(|node| node.contains("Button") && node.contains(said)),
+            "{named}: {tree:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn an_expanders_item_shows_its_message(cx: &mut TestAppContext) {
+    let window = mount_cards(cx, || {
+        vec![
+            SettingsExpander::new("server")
+                .title("Server")
+                .default_open(true)
+                .item(invalid_port())
+                .item(
+                    SettingsCard::new("proxy")
+                        .title("Proxy")
+                        .with_validation(FieldValidationState::Error, "Enter a number")
+                        .on_click(|_, _, _| {}),
+                )
+                .w(px(WIDTH))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, _| {
+        let card = bounds_of(window, "server");
+        for item in ["port", "proxy"] {
+            let message = inside(window, item, part::VALIDATION_MESSAGE);
+            assert!(card.contains(&message.origin));
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn right_to_left_puts_the_messages_icon_on_the_right(cx: &mut TestAppContext) {
+    cx.update(|cx| LayoutDirection::Rtl.set_global(cx));
+    let window = mount_cards(cx, || vec![invalid_port().into_any_element()]);
+    on(cx, window, |window, _| {
+        let message = inside(window, "port", part::VALIDATION_MESSAGE);
+        let icon = inside(window, "port", part::VALIDATION_MESSAGE_ICON);
+        assert_eq!(icon.right(), message.right());
+    });
+}
+
+#[test]
+fn validation_readers_report_what_was_set() {
+    let card = port_card();
+    assert_eq!(card.validation_state(), FieldValidationState::None);
+    assert_eq!(card.validation_message(), None);
+    assert_eq!(card.accessible_name(), "Port");
+    let card = card.with_validation(FieldValidationState::Warning, "In use");
+    assert_eq!(card.validation_state(), FieldValidationState::Warning);
+    assert_eq!(
+        card.validation_message().map(|m| m.as_ref()),
+        Some("In use")
+    );
+    assert_eq!(
+        card.accessible_description().as_deref(),
+        Some("Warning: In use. Where the server listens")
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_with_no_title_leaves_the_control_its_name(cx: &mut TestAppContext) {
+    let wrong = Rc::new(Cell::new(false));
+    let window = mount(cx, size(px(720.), px(640.)), {
+        let wrong = wrong.clone();
+        move |window, cx| {
+            let mut input = |key: &'static str| {
+                let state = window.use_keyed_state(key, cx, |window, cx| {
+                    cx.new(|cx| InputState::new(window, cx).placeholder("Host name"))
+                });
+                state.read(cx).clone()
+            };
+            let (named, hinted) = (input("named"), input("hinted"));
+            let card = |id: &'static str, input: Input| {
+                let card = SettingsCard::new(id).field_control(input);
+                if wrong.get() {
+                    card.with_validation(FieldValidationState::Error, "Enter a number")
+                } else {
+                    card
+                }
+            };
+            vec![
+                card("named", Input::new(&named).accessibility_label("Port")).into_any_element(),
+                card("hinted", Input::new(&hinted)).into_any_element(),
+                SettingsExpander::new("server")
+                    .title("Server")
+                    .default_open(true)
+                    // A blank title names nothing either.
+                    .item(card("item", Input::new(&named).accessibility_label("Proxy")).title(" "))
+                    .into_any_element(),
+            ]
+        }
+    });
+    let names = |cx: &mut TestAppContext| {
+        let nodes = announced(cx, window);
+        let mut names = nodes
+            .into_iter()
+            .filter(|(_, aria)| aria["role"].as_str() == Some("TextInput"))
+            .map(|(_, aria)| aria["label"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    };
+
+    assert_eq!(names(cx), ["Host name", "Port", "Proxy"]);
+    wrong.set(true);
+    on(cx, window, |window, _| window.refresh());
+    assert_eq!(
+        names(cx),
+        [
+            "Host name. Error: Enter a number",
+            "Port. Error: Enter a number",
+            "Proxy. Error: Enter a number"
+        ]
+    );
+    wrong.set(false);
+    on(cx, window, |window, _| window.refresh());
+    assert_eq!(names(cx), ["Host name", "Port", "Proxy"]);
 }

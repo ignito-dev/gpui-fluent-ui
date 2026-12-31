@@ -556,7 +556,7 @@ pub struct DatePicker {
     invalid: bool,
     text_input: bool,
     placeholder: Option<SharedString>,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     format: Option<Format>,
     parse: Parse,
     on_change: Option<OnChange>,

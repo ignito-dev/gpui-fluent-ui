@@ -516,6 +516,7 @@ impl Render for TabListPage {
             example!("Subtle", tablist::subtle(window, cx)),
             example!("Vertical", tablist::vertical(window, cx)),
             example!("Size", tablist::sizes(window, cx)),
+            example!("Counts", tablist::counts(window, cx)),
             example!("Disabled", tablist::disabled(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, groups).into_any_element()

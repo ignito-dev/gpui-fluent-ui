@@ -343,6 +343,7 @@ impl Render for SettingsCardPage {
                 "Focus a settings row",
                 settingscard::direct_focus(window, cx)
             ),
+            example!("Validation", settingscard::validation(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, [cards, clickable, expander])
             .into_any_element()

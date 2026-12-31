@@ -1,9 +1,13 @@
 //! Settings card examples.
 
 use gpui_fluent_ui::component::layout::{Space, stack};
-use gpui_fluent_ui::component::{Button, IconName, SettingsCard, SettingsExpander, Switch};
-use gpui_fluent_ui::{App, IntoElement, ParentElement, Styled as _, Window};
+use gpui_fluent_ui::component::{
+    Button, FieldValidationState, IconName, Input, InputState, SettingsCard, SettingsExpander,
+    Switch,
+};
+use gpui_fluent_ui::{App, AppContext as _, IntoElement, ParentElement, Styled as _, Window};
 
+use crate::layout::FIELD_WIDTH;
 use crate::layout::desktop::SETTINGS_CARD_WIDTH;
 
 pub const SOURCE: &str = include_str!("settingscard.rs");
@@ -64,4 +68,23 @@ pub fn direct_focus(window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
         .child(shortcut)
         .child(settings)
+}
+
+/// Type something other than a number to see the port's error message.
+pub fn validation(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let port = window.use_keyed_state("settingscard-example/port-state", cx, |window, cx| {
+        cx.new(|cx| InputState::new(window, cx).default_value("smtp"))
+    });
+    let port = port.read(cx).clone();
+    let card = SettingsCard::new("settingscard-example/port")
+        .title("Port")
+        .description("Where the server listens")
+        .field_control(Input::new(&port).w(FIELD_WIDTH))
+        .w(SETTINGS_CARD_WIDTH)
+        .max_w_full();
+    if port.read(cx).value().parse::<u16>().is_ok() {
+        card
+    } else {
+        card.with_validation(FieldValidationState::Error, "Enter a port number.")
+    }
 }

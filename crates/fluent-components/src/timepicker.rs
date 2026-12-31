@@ -195,7 +195,7 @@ pub struct TimePicker {
     pub(crate) state: Entity<TimePickerState>,
     cycle: HourCycle,
     size: Option<FluentSize>,
-    label: Option<SharedString>,
+    pub(crate) label: Option<SharedString>,
     pub(crate) disabled: bool,
     pub(crate) invalid: bool,
     change: Option<Change>,

@@ -574,7 +574,7 @@ fn arrive(bounds: Bounds<Pixels>, window: &Window, cx: &mut App) {
     }
 }
 
-/// Marks a direct child of a dialog or drawer body. Reuse its layout so a
+/// Marks a direct child of a dialog or drawer body, or of a scroll area. Reuse its layout so a
 /// full-height child still sizes itself against the body.
 pub(crate) struct TabFocusPart(pub(crate) AnyElement);
 

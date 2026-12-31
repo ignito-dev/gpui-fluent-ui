@@ -1668,7 +1668,7 @@ pub struct Dropdown {
     listbox_size: Option<FluentSize>,
     invalid: bool,
     disabled: bool,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     on_change: Option<ChangeHandler>,
     on_select: Option<PickHandler>,
     min_width: Pixels,

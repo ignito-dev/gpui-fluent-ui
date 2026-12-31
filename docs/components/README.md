@@ -13,6 +13,8 @@ each name there with the name here beside it.
 What is between components (the window's regions, a page's margins, the
 grid its cards are on, the gap between two things) is laid out with the
 layout module, which has [its own page](../layout.md).
+A region of your own that scrolls, with Fluent's scrollbar, is its
+[`ScrollArea`](../layout.md#scrolling-regions).
 
 This index covers all 74 gallery components — 58 Fluent 2 components, 12 desktop
 application controls (`SettingsCard` also documents `SettingsExpander`), and 4

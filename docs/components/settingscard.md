@@ -50,7 +50,8 @@ number in the table describes the default size and is asserted by
 The part ids are in `settingscard::part`: `ROW`, `ICON`, `TEXT`, `TITLE`,
 `DESCRIPTION`, `CONTROL` and `CHEVRON` below a card's own id (or an
 expander's `HEADER`, or an item's id), and `HEADER`, `FOCUS_INDICATOR` and
-`(SEPARATOR, n)` below an expander's.
+`(SEPARATOR, n)` below an expander's. A validation message is
+`VALIDATION_MESSAGE` below the card's id, with `VALIDATION_MESSAGE_ICON`.
 
 ## Usage
 
@@ -116,6 +117,8 @@ impl Render for Settings {
 | Focus | `track_focus(&FocusHandle)` | Targets a clickable card or expander header |
 | Glyph, title, description | `icon(impl Into<Icon>)`, `title(…)`, `description(…)` | each optional; the text wraps |
 | The control | `control(impl IntoElement)` | at the end; give it the title as its accessibility label |
+| A control the card sets up | `field_control(impl FieldControl)` | Input, Textarea, SpinButton, Select, Combobox and the other controls `Field` takes. Marks an invalid one and names it after the card |
+| A validation message | `with_validation(FieldValidationState, message)` | `None`, `Success`, `Warning`, `Error`; `Field`'s colours, glyphs and words |
 | A card that opens a page | `SettingsCard::on_click(Fn(&ClickEvent, &mut Window, &mut App))` | the whole card is a button, with a chevron |
 | Disabled | `disabled(bool)` | the text and glyph; a clickable card or an expander's header cannot be used. Disable the control too |
 | The control under the text | `control_below(bool)` | unset: under the text where `SizeClass::of_region` is `Small` |
@@ -130,10 +133,28 @@ a 16px glyph and 12px side padding. An expander's items inherit its size.
 An item can override that size and still line up with the header's glyph
 and chevron columns. Controls passed to `control` keep their own sizing.
 
-Both are `Styled`. Readers: `is_clickable()`, `is_disabled()`; on an
+Both are `Styled`. Readers: `is_clickable()`, `is_disabled()`,
+`validation_state()`, `validation_message()`, `accessible_name()`,
+`accessible_description()`; on an
 expander `len()`, `is_empty()`, `is_disabled()`. Under a right-to-left layout
 direction, the glyph, text, control, stacked-control indent and chevron
 mirror, and a clickable card's forward chevron points left.
+
+## Validation
+
+```rust,ignore
+SettingsCard::new("port")
+    .title("Port")
+    .field_control(Input::new(&self.port))
+    .with_validation(FieldValidationState::Error, "Enter a port number.")
+```
+
+The message stands under the description, or under the control where the
+card puts the control below its text. It works the same on an item of a
+`SettingsExpander`. A closed expander does not draw its items, so their
+messages are hidden: open the expander when one of them is wrong.
+
+The application decides when a value is wrong. The card only shows it.
 
 ## Keyboard and accessibility
 
@@ -151,6 +172,14 @@ and disabled rows ignore the handle. Embedded controls keep their own focus.
   description as its description, announced expanded or collapsed. Enter
   and Space open and close it. A control on the header is a tab stop of its
   own, after the header; a click on it does not open or close the expander.
+- A message is read with its state: "Error: Enter a port number." With
+  `field_control`, an error also marks the control invalid, and the control
+  is named "Port. Error: Enter a port number. Where the server listens".
+  Success and warning messages are part of the name too. A card with no title
+  leaves the control its own name and adds the message and description, so
+  give that control an `accessibility_label`. A control given to
+  `control` is left as it is: name it yourself.
+- A new message is not announced on its own, as in `Field`.
 - An open expander's items are ordinary rows; their controls (and clickable
   items) follow the header in the tab order. A closed expander's items are
   not drawn.

@@ -24,6 +24,7 @@
 
 mod accessibility;
 mod appearance;
+mod follow;
 mod theme;
 
 pub use accessibility::ContrastPalette;

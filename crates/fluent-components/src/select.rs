@@ -390,7 +390,7 @@ pub struct Select {
     size: Option<FluentSize>,
     invalid: bool,
     disabled: bool,
-    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     on_change: Option<PickHandler>,
     style: StyleRefinement,
 }

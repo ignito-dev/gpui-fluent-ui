@@ -246,6 +246,50 @@ where one line would leave the title less than half of it. A page that
 stands alone, such as a document, may draw its title larger with
 `title_role(TextRole::Title2)`; it stays the level 1 heading.
 
+#### Scrolling regions
+
+`ScrollArea` is a region of your own that scrolls, with the scrollbar
+Fluent's lists have: a pane beside a list, a preview, a log.
+
+```rust
+use gpui_fluent_ui::component::layout::{ScrollArea, Space};
+use gpui_fluent_ui::component::Text;
+use gpui_fluent_ui::*;
+
+fn headers(lines: &[SharedString]) -> impl IntoElement {
+    ScrollArea::new("headers")
+        .p(Space::M)
+        .children(lines.iter().cloned().map(Text::new))
+}
+```
+
+It fills its parent, so the parent, or the area itself, needs a height or a
+largest height. A gap and padding go around the children; other styles go to
+the area's frame. Tab and access keys scroll the focused control into view, up
+and down only, not sideways. A sideways area runs from left to right, as `row`
+does, also in a right-to-left layout; only the upright scrollbar moves to the
+left. The wheel scrolls the innermost area that can still move that way.
+For a scrolling region inside an area, use another `ScrollArea`: with a plain
+`overflow_y_scroll` element one turn of the wheel moves both.
+
+| What | Builder | Values |
+| --- | --- | --- |
+| Direction | `horizontal()`, `both()` | Up and down unless set. Both ways is for content with a width of its own: text does not wrap |
+| Scrollbar | `scrollbar_mode(ScrollbarMode)` | `Scrolling` (GPUI Kit's default): the thumb shows while the area scrolls, then hides. `Hover`. `Always` |
+| Position | `track_scroll(&ScrollHandle)` | Keep the handle to move the area from code |
+| Keyboard | `tab_stop(name)` | A Tab stop with this name, for an area with nothing focusable in it |
+
+Leave the mode at its default unless a reader must see at a glance that there
+is more, as in a table of data. An area takes no focus. Where nothing in it
+does, as in a log, give it `tab_stop(name)`: while it has focus it scrolls
+with a page's keys (Left and Right too where it goes sideways) and shows a
+focus ring. A `List`, a `Tree`, a `DataGrid` and a `VirtualList` bring their
+own scrollbar.
+
+A handle on a `ScrollArea` sees one box that holds all its children, so
+`scroll_to_item` cannot pick one of them. To move from code, call
+`scroll.set_offset(point(px(0.), -distance))` and `window.refresh()`.
+
 #### Keyboard
 
 A scrolling `Page`, a `Dialog` body and a `Drawer` body scroll vertically
@@ -271,7 +315,9 @@ fn notifications() -> impl IntoElement {
 }
 ```
 
-For a scroll region you build yourself, including one inside a dialog,
+For a region of your own, use `ScrollArea` (see [Scrolling
+regions](#scrolling-regions)): it does the following itself. To build one by
+hand, including one inside a dialog,
 give the region a bounded height and pass the same `ScrollHandle` to
 `track_scroll` and `reveal_tab_focus`. Keep the handle in the view across
 renders. Mark the rows to reveal with `KeptInView`.
@@ -302,8 +348,8 @@ This handles vertical scrolling on release of Tab or a control's [access
 key](components/README.md#access-keys) only. An access key also scrolls, when
 it is pressed, to a control that is out of view altogether. Pointer focus and
 programmatic focus leave the offset alone. To reveal a row when you move focus
-from code, call `scroll.scroll_to_item(row_index)` for a direct child of the
-region and `window.refresh()`.
+from code in a region you built, call `scroll.scroll_to_item(row_index)` for a
+direct child of the region and `window.refresh()`.
 
 A page that holds nothing that takes focus, such as a page of text or of
 reference tables, cannot be read by keyboard at all unless it is a Tab

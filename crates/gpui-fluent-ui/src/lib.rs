@@ -44,7 +44,9 @@
 //! - layout and style helpers: `h_flex`, `v_flex`, `StyledExt`;
 //! - the window root every window is opened under, `Root`, and its
 //!   `RootPlugin`;
-//! - scrolling: `Scrollbar`, `ScrollbarMode`, `ScrollableMask`;
+//! - scrolling: `Scrollbar`, `ScrollbarMode`, `ScrollableMask`. For a
+//!   region that scrolls with Fluent's scrollbar, use
+//!   [`component::layout::ScrollArea`] instead;
 //! - behaviour with no Fluent component over it yet, unstyled: among others
 //!   `OtpInput`, `Pagination`, `HoverCard`, `Toggle` and `ToggleGroup`,
 //!   `Collapsible`, `SelectableText`, the `resizable` panels and the
