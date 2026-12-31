@@ -121,13 +121,29 @@ pub enum BreadcrumbFocusMode {
 type SelectHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 type ActivateHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// The glyph before an item's label.
+/// The glyph before an item's label: an [`Icon`]'s drawing, or an SVG
+/// document.
 #[derive(Clone)]
-enum Glyph {
-    /// An [`Icon`]'s drawing and whether it is one of Fluent's.
-    Icon { source: IconSource, fluent: bool },
-    /// An SVG document, for a glyph that is not bundled.
-    Svg(Arc<[u8]>),
+struct Glyph {
+    source: IconSource,
+    /// Whether the drawing is one of Fluent's.
+    fluent: bool,
+}
+
+impl Glyph {
+    fn icon(icon: Icon) -> Self {
+        Self {
+            source: icon.source().clone(),
+            fluent: icon.is_fluent(),
+        }
+    }
+
+    fn document(svg: Arc<[u8]>) -> Self {
+        Self {
+            source: IconSource::Shared(svg),
+            fluent: false,
+        }
+    }
 }
 
 /// One place in a breadcrumb's path.
@@ -164,20 +180,21 @@ impl BreadcrumbItem {
 
     /// Shows a glyph before the label. It is drawn at the
     /// breadcrumb's glyph size in the item's colour, whatever edge or colour
-    /// the icon was given.
+    /// the icon was given. Colours in the drawing itself follow the rules of
+    /// [`icon_svg`](Self::icon_svg).
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
-        let icon = icon.into();
-        self.icon = Some(Glyph::Icon {
-            source: icon.source().clone(),
-            fluent: icon.is_fluent(),
-        });
+        self.icon = Some(Glyph::icon(icon.into()));
         self
     }
 
     /// Shows a glyph that is not bundled, from its SVG document, before the
-    /// label. It is painted in the item's colour, as a bundled one is.
+    /// label. It is painted in the item's colour, as a bundled one is: every
+    /// shape with no colour of its own takes it, as does `currentColor` in a
+    /// fill or a stroke. A colour set on a shape or a group shows. A fill on
+    /// the root element is replaced, except `fill="none"`. The overflow menu
+    /// draws the whole glyph in one colour, as it does every menu icon.
     pub fn icon_svg(mut self, svg: impl Into<Arc<[u8]>>) -> Self {
-        self.icon = Some(Glyph::Svg(svg.into()));
+        self.icon = Some(Glyph::document(svg.into()));
         self
     }
 
@@ -191,18 +208,14 @@ impl BreadcrumbItem {
     /// current page and a disabled item never show it, and it does nothing
     /// without an `icon`.
     pub fn hover_icon(mut self, icon: impl Into<Icon>) -> Self {
-        let icon = icon.into();
-        self.hover_icon = Some(Glyph::Icon {
-            source: icon.source().clone(),
-            fluent: icon.is_fluent(),
-        });
+        self.hover_icon = Some(Glyph::icon(icon.into()));
         self
     }
 
     /// [`hover_icon`](Self::hover_icon) for a glyph that is not bundled,
     /// from its SVG document.
     pub fn hover_icon_svg(mut self, svg: impl Into<Arc<[u8]>>) -> Self {
-        self.hover_icon = Some(Glyph::Svg(svg.into()));
+        self.hover_icon = Some(Glyph::document(svg.into()));
         self
     }
 
@@ -712,9 +725,7 @@ impl RenderOnce for Breadcrumb {
         }
         if !collapsed.is_empty() {
             let key = SharedString::from(part::OVERFLOW);
-            let has_icons = collapsed
-                .iter()
-                .any(|item| matches!(item.icon, Some(Glyph::Icon { .. })));
+            let has_icons = collapsed.iter().any(|item| item.icon.is_some());
             let menu_items = collapsed.into_iter().map(|item| {
                 let select = activate(&item.value, key.clone());
                 let mut entry = MenuItem::new(ElementId::Name(item.value), item.label)
@@ -724,10 +735,10 @@ impl RenderOnce for Breadcrumb {
                             select(window, cx);
                         }
                     });
-                if let Some(Glyph::Icon { source, fluent }) = item.icon {
+                if let Some(Glyph { source, fluent }) = item.icon {
                     entry = entry.icon(Icon::from_stored(source, fluent));
                 }
-                if let Some(Glyph::Icon { source, fluent }) = item.hover_icon {
+                if let Some(Glyph { source, fluent }) = item.hover_icon {
                     entry = entry.hover_icon(Icon::from_stored(source, fluent));
                 }
                 entry
@@ -896,12 +907,10 @@ fn focus_treatment(
 /// read from the application's assets. `None` when there is no such asset
 /// or it is not text, and the glyph's box is then left empty.
 fn glyph_document(glyph: &Glyph, cx: &App) -> Option<Arc<str>> {
-    let bytes = match glyph {
-        Glyph::Svg(data) => data.to_vec(),
-        Glyph::Icon { source, .. } => match source {
-            IconSource::Asset(path) => cx.asset_source().load(path).ok()??.into_owned(),
-            IconSource::Svg(data) => data.to_vec(),
-        },
+    let bytes = match &glyph.source {
+        IconSource::Asset(path) => cx.asset_source().load(path).ok()??.into_owned(),
+        IconSource::Svg(data) => data.to_vec(),
+        IconSource::Shared(data) => data.to_vec(),
     };
     String::from_utf8(bytes).ok().map(Arc::from)
 }
@@ -923,27 +932,21 @@ fn raster_glyph(glyph: Glyph) -> impl IntoElement {
             let edge = (f32::from(bounds.size.width) * scale).round();
             let color = window.text_style().color;
             let color_key = ColorKey::from_hsla(color);
-            let key = match &glyph {
+            let key = match &glyph.source {
                 // Keying by asset path assumes the bytes served for a given path
                 // stay stable for the lifetime of the window (including
                 // app-supplied `Icon::from_path` assets).
-                Glyph::Icon {
-                    source: IconSource::Asset(path),
-                    ..
-                } => RasterKey::AssetGlyph {
+                IconSource::Asset(path) => RasterKey::AssetGlyph {
                     path: path.clone(),
                     edge: f32_bits(edge),
                     color: color_key,
                 },
-                Glyph::Icon {
-                    source: IconSource::Svg(bytes),
-                    ..
-                } => RasterKey::StaticSvgGlyph {
+                IconSource::Svg(bytes) => RasterKey::StaticSvgGlyph {
                     bytes,
                     edge: f32_bits(edge),
                     color: color_key,
                 },
-                Glyph::Svg(bytes) => RasterKey::SvgBytesGlyph {
+                IconSource::Shared(bytes) => RasterKey::SvgBytesGlyph {
                     bytes: ArcBytesKey(bytes.clone()),
                     edge: f32_bits(edge),
                     color: color_key,
@@ -1143,13 +1146,13 @@ mod tests {
         let document = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path d="M0 0h1v1z"/></svg>"##;
         assert_eq!(
             sized(document, 12., black()),
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="12" height="12" fill="#000000" fill-opacity="1"><path d="M0 0h1v1z"/></svg>"##
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="12" height="12" fill="#000000" fill-opacity="1" color="#000000"><path d="M0 0h1v1z"/></svg>"##
         );
         // A document with no view box keeps its own coordinates.
         let bare = r##"<svg width="16" height="16"><path d="M0 0h1v1z"/></svg>"##;
         assert_eq!(
             sized(bare, 32., Hsla::default()),
-            r##"<svg viewBox="0 0 16 16" width="32" height="32" fill="#000000" fill-opacity="0"><path d="M0 0h1v1z"/></svg>"##
+            r##"<svg viewBox="0 0 16 16" width="32" height="32" fill="#000000" fill-opacity="0" stroke-opacity="0" color="#000000"><path d="M0 0h1v1z"/></svg>"##
         );
     }
 

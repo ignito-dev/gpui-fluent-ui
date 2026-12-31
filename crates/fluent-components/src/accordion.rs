@@ -18,7 +18,7 @@ use smallvec::SmallVec;
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::icon::IconSlot;
 use crate::raster::sized_painted;
-use crate::raster::{paint_svg, svg_fill};
+use crate::raster::paint_svg;
 use crate::{FluentSize, Icon, Sizable};
 use fluent_assets::IconName;
 use gpui_kit::{Transformation, radians, svg};
@@ -717,7 +717,7 @@ fn raster_glyph(glyph: IconName, color: Hsla) -> impl IntoElement {
             let origin = window.pixel_snap_point(bounds.origin);
             let edge = (f32::from(bounds.size.width) * scale).round();
             paint_svg(
-                sized_painted(&document, edge, &svg_fill(color)),
+                sized_painted(&document, edge, color, None),
                 f32::from(origin.x) * scale,
                 f32::from(origin.y) * scale,
                 edge,

@@ -244,6 +244,28 @@ fn a_long_path_collapses_into_a_menu(cx: &mut TestAppContext) {
     });
 }
 
+/// A collapsed item keeps its glyph in the menu, however it was given.
+#[gpui_kit::test]
+fn a_collapsed_item_keeps_a_glyph_given_as_a_document(cx: &mut TestAppContext) {
+    const DOCUMENT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"/>"#;
+    let (window, _) = mount_breadcrumb(
+        cx,
+        || {
+            let mut items = four();
+            items[1] = BreadcrumbItem::new("files", "Files")
+                .icon_svg(DOCUMENT)
+                .hover_icon_svg(DOCUMENT);
+            items
+        },
+        |breadcrumb| breadcrumb.max_displayed_items(3),
+    );
+    on(cx, window, |window, cx| window.click(part::OVERFLOW, cx));
+    cx.run_until_parked();
+    on(cx, window, |window, _| {
+        assert!(window.try_find(menu::part::ICON).is_some(), "no glyph");
+    });
+}
+
 /// The items, the chevron and the glyph are where the reference has them,
 /// at every size.
 #[gpui_kit::test]

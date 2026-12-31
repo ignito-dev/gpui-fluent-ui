@@ -1904,7 +1904,7 @@ fn wrapped_label(
 }
 
 fn paint_wrapped_chevron(bounds: Bounds<Pixels>, phase: f32, window: &mut Window, cx: &mut App) {
-    use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, sized_painted, svg_fill};
+    use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, sized_painted};
 
     let scale = window.scale_factor();
     // The split menu half has a border on just one side. Its content can
@@ -1935,7 +1935,7 @@ fn paint_wrapped_chevron(bounds: Bounds<Pixels>, phase: f32, window: &mut Window
                 .load(&IconName::ChevronDown.path())
                 .ok()??;
             let document = std::str::from_utf8(&data).ok()?;
-            let glyph = sized_painted(document, edge, &svg_fill(color));
+            let glyph = sized_painted(document, edge, color, None);
             Some(format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{edge}\"><g transform=\"translate({shift} 0)\">{glyph}</g></svg>",
             ))

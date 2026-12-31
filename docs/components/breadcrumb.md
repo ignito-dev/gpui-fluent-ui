@@ -61,9 +61,24 @@ On `BreadcrumbItem`:
 | Current page | `current(bool)`: a button in a stronger weight, not a link |
 | Disabled | `disabled(bool)`: not activated and not a tab stop |
 | Glyph before the label | `icon(impl Into<Icon>)`, drawn at the breadcrumb's glyph size in the item's colour, whatever edge or colour the icon has |
-| Glyph from an SVG document | `icon_svg(impl Into<Arc<[u8]>>)`, painted in the item's colour |
+| Glyph from an SVG document | `icon_svg(impl Into<Arc<[u8]>>)`, painted in the item's colour: see [SVG colours](#svg-colours) |
 | Glyph under the pointer | `hover_icon(impl Into<Icon>)` or `hover_icon_svg(impl Into<Arc<[u8]>>)`: shown instead of the icon while an ancestor is hovered or pressed, usually the filled variant (`IconName::FolderFilled` for `IconName::Folder`), as Fluent's own examples pass it. The current page and a disabled item keep their icon |
 | Tooltip held shown | `tooltip_visible(bool)`: for an item whose name is cut, holds its tooltip shown or hidden whatever the pointer and the focus do |
+
+## SVG colours
+
+A breadcrumb glyph is painted in the item's colour in every state. This
+holds for `icon` and `icon_svg`.
+
+- A shape with no colour of its own takes the item's colour.
+- So does `currentColor`, as a `fill` or a `stroke`.
+- A colour set on a shape or a group shows, such as `fill="red"`. Colour
+  icons keep their colours this way.
+- A `fill` on the root `<svg>` element is replaced. `fill="none"` is kept,
+  so a stroked drawing stays unfilled. Give its stroke `currentColor`.
+- A document that is not valid SVG leaves the glyph's place empty.
+
+The overflow menu draws each glyph in one colour, like every menu icon.
 
 A path longer than `max_displayed_items` is collapsed as Fluent's is: the
 items from `overflow_index` on are taken out of the row and listed in a menu
@@ -137,7 +152,7 @@ reach a clickable element the breadcrumb is inside.
 
 The overflow trigger is a 32px subtle button at every breadcrumb size,
 as in Fluent's BreadcrumbWithOverflow story. Its ellipsis fills in under
-the pointer. The open menu includes the icons collapsed items were given with `icon`.
+the pointer. The open menu includes the glyphs of collapsed items.
 
 Fluent's `focusMode` is `with_focus_mode`, and `maxDisplayedItems` and
 `overflowIndex` are builders on the breadcrumb itself rather than arguments

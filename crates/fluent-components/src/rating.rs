@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::raster::sized_painted;
-use crate::raster::{ArcStrKey, ColorKey, RasterKey, f32_bits, paint_svg_keyed, svg_fill};
+use crate::raster::{ArcStrKey, ColorKey, RasterKey, f32_bits, paint_svg_keyed};
 use crate::{FluentSize, Sizable, Text, TextRole};
 
 /// The element ids of a rating's parts.
@@ -324,14 +324,9 @@ fn icon(
                 device,
                 scale,
                 |_| {
-                    let mut paint = svg_fill(fill);
-                    if let Some(stroke) = stroke {
-                        // SVG's default stroke is one unit of the icon's own grid
-                        // wide, which is what Fluent leaves it at.
-                        paint.push(' ');
-                        paint.push_str(&svg_fill(stroke).replace("fill", "stroke"));
-                    }
-                    Some(sized_painted(&document, device, &paint))
+                    // SVG's default stroke is one unit of the icon's own grid
+                    // wide, which is what Fluent leaves it at.
+                    Some(sized_painted(&document, device, fill, stroke))
                 },
                 window,
                 cx,

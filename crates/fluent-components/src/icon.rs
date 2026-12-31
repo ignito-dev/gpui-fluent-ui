@@ -2,6 +2,7 @@
 //! application's own, and where an icon goes beside a label.
 
 use std::fmt;
+use std::sync::Arc;
 
 use fluent_assets::{IconAsset, IconName};
 use fluent_theme::ActiveFluentTheme as _;
@@ -136,6 +137,10 @@ pub(crate) enum IconSource {
     Asset(SharedString),
     /// An SVG document the application holds.
     Svg(&'static [u8]),
+    /// A document given to a control at run time: a breadcrumb item's, which
+    /// its overflow menu draws as an icon.
+    #[cfg_attr(not(feature = "breadcrumb"), allow(dead_code))]
+    Shared(Arc<[u8]>),
 }
 
 impl IconSource {
@@ -146,6 +151,7 @@ impl IconSource {
             Self::Asset(path) => svg().path(path.clone()),
             // GPUI hashes and copies the bytes on each call.
             Self::Svg(data) => svg().data(data),
+            Self::Shared(data) => svg().data(data),
         }
     }
 }
@@ -156,6 +162,7 @@ impl fmt::Debug for IconSource {
         match self {
             Self::Asset(path) => f.debug_tuple("Asset").field(path).finish(),
             Self::Svg(data) => write!(f, "Svg({} bytes)", data.len()),
+            Self::Shared(data) => write!(f, "Shared({} bytes)", data.len()),
         }
     }
 }
@@ -256,7 +263,7 @@ impl Icon {
     ///
     /// The glyph is drawn in one colour, from the document's shapes and their
     /// opacity; its own colours are not used. A `Breadcrumb` item is the
-    /// exception, as with [`from_path`](Self::from_path): there a `fill` set
+    /// exception, as with [`from_path`](Self::from_path): there a colour set
     /// on a shape shows. Draw artwork in several colours with `img`.
     ///
     /// The size is as with [`from_path`](Self::from_path).
@@ -293,7 +300,7 @@ impl Icon {
     pub fn path(&self) -> SharedString {
         match &self.source {
             IconSource::Asset(path) => path.clone(),
-            IconSource::Svg(_) => SharedString::default(),
+            IconSource::Svg(_) | IconSource::Shared(_) => SharedString::default(),
         }
     }
 

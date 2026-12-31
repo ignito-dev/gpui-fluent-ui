@@ -192,8 +192,9 @@ Don't pass your SVG to `icon_element` as an `svg()` element. In most controls
 it keeps the colour you gave it, also when the control is disabled.
 
 A glyph is drawn in one colour, so the colours in the document are not used,
-except in a `Breadcrumb` item, where a `fill` set on a shape shows. Draw
-artwork in several colours with `img`.
+except in a `Breadcrumb` item, where a colour set on a shape shows (see
+[SVG colours](breadcrumb.md#svg-colours)). Draw artwork in several colours
+with `img`.
 
 ### From bytes
 

@@ -7,9 +7,9 @@ use std::borrow::Cow;
 use fluent_assets::{Assets, IconName};
 use fluent_components::{
     Breadcrumb, BreadcrumbItem, Button, DataGrid, DataGridColumn, DataGridState, FluentSize, Icon,
-    Sizable as _, change_control_size, control_size,
+    Sizable as _, breadcrumb, change_control_size, control_size, menu,
 };
-use fluent_snapshot::{Capture, Harness, Interaction, Spec};
+use fluent_snapshot::{Capture, Harness, Interaction, Spec, Target};
 use fluent_theme::FluentAppearance;
 use gpui_kit::{AssetSource as _, IntoElement, ParentElement as _, Styled as _, Window, div, px};
 
@@ -155,6 +155,144 @@ fn a_breadcrumb_draws_bytes_as_it_does_a_path() {
     }
 }
 
+/// A document in a 20px view box, with `root` as further attributes of its
+/// root element.
+macro_rules! document {
+    ($root:literal, $shape:literal) => {
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" "#,
+            $root,
+            ">",
+            $shape,
+            "</svg>"
+        )
+        .as_bytes()
+    };
+}
+
+/// A bar that sets no colour, so it takes the item's.
+const BAR: &[u8] = document!("", r#"<path d="M2 8h16v4H2z"/>"#);
+
+/// The documents that draw [`BAR`] in the item's colour, however they say so.
+const BARS: [(&str, &[u8]); 4] = [
+    (
+        "fill=currentColor on the shape",
+        document!("", r#"<path fill="currentColor" d="M2 8h16v4H2z"/>"#),
+    ),
+    (
+        "stroke=currentColor under a root with no fill",
+        document!(
+            r#"fill="none""#,
+            r#"<path stroke="currentColor" stroke-width="4" d="M2 10h16"/>"#
+        ),
+    ),
+    (
+        "a colour on the root",
+        document!(r##"fill="#ff0000""##, r#"<path d="M2 8h16v4H2z"/>"#),
+    ),
+    (
+        "currentColor on a root with a color of its own",
+        document!(
+            r#"color="red" fill='currentColor'"#,
+            r#"<path d="M2 8h16v4H2z"/>"#
+        ),
+    ),
+];
+
+#[derive(Clone, Copy, Debug)]
+enum Item {
+    Ancestor,
+    Current,
+    Disabled,
+}
+
+fn a_breadcrumb_colours_every_shape_that_asks_for_its_colour() {
+    let mut harness = Harness::new().expect("the harness starts");
+    for theme in [FluentAppearance::Light, FluentAppearance::Dark] {
+        for (kind, interaction) in [
+            (Item::Ancestor, Interaction::Rest),
+            (Item::Ancestor, Interaction::Hover),
+            (Item::Ancestor, Interaction::Pressed),
+            (Item::Current, Interaction::Rest),
+            (Item::Current, Interaction::Pressed),
+            (Item::Disabled, Interaction::Rest),
+        ] {
+            let mut draw = |svg: &'static [u8]| {
+                let spec = Spec::new().theme(theme).interaction(interaction);
+                capture(&mut harness, spec, FluentSize::Medium, move |_| {
+                    Breadcrumb::new("trail").item(
+                        BreadcrumbItem::new("files", "Files")
+                            .icon_svg(svg)
+                            .current(matches!(kind, Item::Current))
+                            .disabled(matches!(kind, Item::Disabled)),
+                    )
+                })
+                .image
+            };
+            let case = format!("{theme:?} {kind:?} {interaction:?}");
+            let bar = draw(BAR);
+            assert_ne!(bar, draw(document!("", "")), "{case}: no glyph");
+            for (name, svg) in BARS {
+                assert_eq!(bar, draw(svg), "{case}: {name}");
+            }
+            // A colour set on a shape is the shape's own.
+            let red = document!("", r#"<path fill="red" d="M2 8h16v4H2z"/>"#);
+            assert_ne!(bar, draw(red), "{case}");
+            // A document that is not an SVG leaves the glyph's box empty.
+            assert_eq!(draw(b"<svg <"), draw(document!("", "")), "{case}");
+        }
+    }
+}
+
+/// The overflow menu draws the same glyphs for a collapsed item given them as
+/// SVG documents as for one given icons, at rest and under the pointer.
+fn an_overflow_menu_draws_documents_as_it_does_icons() {
+    let mut harness = Harness::new().expect("the harness starts");
+    let mut draw = |glyphs: fn(BreadcrumbItem) -> BreadcrumbItem| {
+        let spec = Spec::new()
+            .fill_window(true)
+            .viewport(400., 240.)
+            .reduce_motion(true);
+        harness
+            .session(
+                spec,
+                move |_, _| {
+                    Breadcrumb::new("trail")
+                        .max_displayed_items(3)
+                        .overflow_index(1)
+                        .item(BreadcrumbItem::new("home", "Home"))
+                        .item(glyphs(BreadcrumbItem::new("files", "Files")))
+                        .item(BreadcrumbItem::new("reports", "Reports"))
+                        .item(BreadcrumbItem::new("year", "2026").current(true))
+                },
+                |session| {
+                    session.click(&Target::element(breadcrumb::part::OVERFLOW))?;
+                    let glyph = Target::within("files", menu::part::ICON);
+                    let rest = session.capture_of(&glyph)?.image;
+                    session.hover(&Target::element("files"))?;
+                    Ok((rest, session.capture_of(&glyph)?.image))
+                },
+            )
+            .expect("the menu captures")
+    };
+    let documents = draw(|item| {
+        item.icon_svg(bytes(IconName::Save))
+            .hover_icon_svg(bytes(IconName::Delete))
+    });
+    let icons = draw(|item| {
+        item.icon(from_path(IconName::Save))
+            .hover_icon(from_path(IconName::Delete))
+    });
+    assert_eq!(documents, icons);
+    // The same pointer with no other glyph to show: the swap is what differs.
+    let one = draw(|item| {
+        item.icon_svg(bytes(IconName::Save))
+            .hover_icon_svg(bytes(IconName::Save))
+    });
+    assert_eq!(documents.0, one.0);
+    assert_ne!(documents.1, one.1);
+}
+
 /// A grid cell outside a compact application draws its icon itself.
 fn a_grid_cell_draws_bytes_as_it_does_a_path() {
     let mut harness = Harness::new().expect("the harness starts");
@@ -189,5 +327,7 @@ fn main() -> std::process::ExitCode {
         two_documents_are_two_pictures,
         a_breadcrumb_draws_bytes_as_it_does_a_path,
         a_grid_cell_draws_bytes_as_it_does_a_path,
+        a_breadcrumb_colours_every_shape_that_asks_for_its_colour,
+        an_overflow_menu_draws_documents_as_it_does_icons,
     ])
 }
