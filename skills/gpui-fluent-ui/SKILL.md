@@ -57,7 +57,9 @@ re-export. Never invent one.
 gpui-fluent-ui = "=0.3.6-alpha"
 ```
 
-Rust 1.100 or newer. Keep the `=`.
+Rust 1.100 or newer. Keep the `=`. If crates.io doesn't have 0.3.6-alpha yet,
+pin `=0.3.5-alpha` and follow the notes marked "0.3.5"; links to the
+`v0.3.6-alpha` tag then work with `main` in its place.
 
 ```rust,no_run
 use gpui_fluent_ui::component::{Button, TitleBar};
