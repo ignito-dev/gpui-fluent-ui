@@ -1325,10 +1325,12 @@ pub fn dismiss_toast(id: &ToastId, window: &Window, cx: &mut App) {
     }
 }
 
-/// Draws a [`ToasterState`] over the positioned box it is put in.
+/// Draws a [`ToasterState`] over the element it is put in.
 ///
-/// Put it last in the box, so it is drawn over the rest. Only the toasts
-/// take the pointer; the rest of the box is left to what is under it.
+/// Make it the last child of the window's root view, so it is drawn over the
+/// rest. It fills its parent without taking room, and needs no box of its own.
+/// Only the toasts take the pointer: what a toast covers is not hovered,
+/// clicked or scrolled, and the rest of the parent is left alone.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Toaster {
@@ -1555,6 +1557,9 @@ impl Toaster {
             .when_some(description, |this, body| this.aria_description(body))
             .relative()
             .flex_none()
+            // Only the toast itself takes the pointer: what is under it is not
+            // hovered, pressed or scrolled.
+            .occlude()
             .rounded(theme.radius.medium)
             // Fluent's `marginTop: 16px` between toasts, which closes with
             // the toast.
