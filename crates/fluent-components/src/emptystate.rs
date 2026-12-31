@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use crate::icon::Icon;
-use crate::layout::{SizeClass, Space};
+use crate::layout::{KeptInView, SizeClass, Space};
 use crate::text::{Text, TextAlignment, TextRole};
 
 /// The element ids of an empty state's parts, below its own id.
@@ -26,13 +26,13 @@ pub mod part {
     pub const ICON: &str = "icon";
     /// The box of the title.
     pub const TITLE: &str = "title";
-    /// The box of the text under the title.
-    pub const TEXT: &str = "text";
+    /// The box of the description under the title.
+    pub const DESCRIPTION: &str = "description";
     /// The row of actions.
     pub const ACTIONS: &str = "actions";
 }
 
-/// The most the title and the text spread to: a short paragraph, not a line
+/// The most the title and the description spread to: a short paragraph, not a line
 /// across the window. Fluent has no token for it.
 const MESSAGE_WIDTH: Pixels = px(480.);
 
@@ -49,7 +49,7 @@ const DEFAULT_HEADING_LEVEL: usize = 2;
 /// ```ignore
 /// EmptyState::new("no-tasks", "No tasks yet")
 ///     .icon(IconName::TaskListLtr)
-///     .text("Tasks you add appear here.")
+///     .description("Tasks you add appear here.")
 ///     .action(Button::new("new-task").primary().label("New task"))
 /// ```
 #[derive(IntoElement)]
@@ -58,20 +58,21 @@ pub struct EmptyState {
     id: ElementId,
     icon: Option<Icon>,
     title: SharedString,
-    text: Option<SharedString>,
+    description: Option<SharedString>,
     actions: Vec<AnyElement>,
     heading_level: usize,
     style: StyleRefinement,
 }
 
 impl EmptyState {
-    /// An empty state that says `title`.
+    /// An empty state that says `title`. Give it words: a blank title makes no
+    /// heading.
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
             icon: None,
             title: title.into(),
-            text: None,
+            description: None,
             actions: Vec::new(),
             heading_level: DEFAULT_HEADING_LEVEL,
             style: StyleRefinement::default(),
@@ -81,8 +82,9 @@ impl EmptyState {
     /// A glyph above the title. It is decoration: the title says it all.
     ///
     /// It is drawn 56px (twice `lineHeightBase500`), in
-    /// `colorNeutralForeground3`, unless the [`Icon`] has a size or colour of
-    /// its own.
+    /// `colorNeutralForeground3`. [`Icon::with_edge`] gives it another size
+    /// (a size such as `.small()` does not) and [`Icon::with_color`] another
+    /// colour.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -90,8 +92,8 @@ impl EmptyState {
 
     /// A sentence or two under the title: why there is nothing, or what to
     /// do about it.
-    pub fn text(mut self, text: impl Into<SharedString>) -> Self {
-        self.text = Some(text.into());
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -159,35 +161,38 @@ impl RenderOnce for EmptyState {
                     .with_role(TextRole::Subtitle2)
                     .with_heading_level(self.heading_level),
             ))
-            .children(self.text.map(|text| {
+            .children(self.description.map(|description| {
                 message(
-                    part::TEXT,
-                    Text::new(text)
-                        .with_id("description")
+                    part::DESCRIPTION,
+                    Text::new(description)
+                        .with_id("copy")
                         .with_role(TextRole::Body1)
                         .secondary(),
                 )
             }))
             .when(!self.actions.is_empty(), |parts| {
-                parts.child(
-                    h_flex()
-                        .id(part::ACTIONS)
-                        .test_support()
-                        .when(rtl, |row| row.flex_row_reverse())
-                        .flex_wrap()
-                        .justify_center()
-                        .max_w_full()
-                        .pt(Space::S)
-                        .gap(Space::S)
-                        .children(self.actions),
-                )
+                let row = h_flex()
+                    .id(part::ACTIONS)
+                    .test_support()
+                    .when(rtl, |row| row.flex_row_reverse())
+                    .flex_wrap()
+                    .justify_center()
+                    .max_w_full()
+                    .pt(Space::S)
+                    .gap(Space::S)
+                    .children(self.actions);
+                // A scroll region brings the actions into view by
+                // themselves, not the whole state they are part of.
+                parts.child(KeptInView::new(row).max_w_full())
             });
         v_flex()
             .id(self.id)
             .test_support()
             .size_full()
             .items_center()
-            .p(padding)
+            // A narrow pane has no width to spare, however large the window.
+            .px(Space::S)
+            .py(padding)
             .child(parts)
             .refine_style(&self.style)
     }

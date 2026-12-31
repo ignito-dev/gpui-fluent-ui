@@ -32,12 +32,16 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
             EmptyState::new("emptystate-example/results", title)
                 .with_heading_level(3)
                 .icon(IconName::Search)
-                .text("Search looks in subjects, senders and recipients.")
+                .description("Search looks in subjects, senders and recipients.")
                 .action(
                     Button::new("emptystate-example/clear")
                         .label("Clear search")
                         .on_click(move |_, window, cx| {
-                            query.update(cx, |query, cx| query.set_value("", window, cx))
+                            query.update(cx, |query, cx| {
+                                query.set_value("", window, cx);
+                                // The button goes away with the results.
+                                query.focus(window, cx);
+                            })
                         }),
                 )
         }))

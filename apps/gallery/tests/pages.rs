@@ -568,6 +568,17 @@ fn desktop_examples_update_their_visible_state(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "Selected roadmap"));
 }
 
+/// Clear search takes its button away with the results, so the field takes
+/// the focus.
+#[gpui_kit::test]
+fn clearing_a_search_returns_to_its_field(cx: &mut TestAppContext) {
+    let window = mount(cx, "emptystate", TALL);
+    click(cx, window, "emptystate-example/clear");
+    on(cx, window, |window, cx| window.input("zzz", cx));
+    settle(cx, window);
+    assert!(shows(cx, window, "No results for \u{201c}zzz\u{201d}"));
+}
+
 #[gpui_kit::test]
 fn shortcuts_focus_the_named_control(cx: &mut TestAppContext) {
     use gpui_fluent_ui::component::{accordion, splitter};

@@ -151,7 +151,7 @@ fn log(lines: &[SharedString]) -> impl IntoElement {
 
 ## Empty state
 
-Use `EmptyState`: an icon, a title, a text and actions, centred in the space
+Use `EmptyState`: an icon, a title, a description and actions, centred in the space
 it is given. It does not announce itself; after a search, also give the title
 to a `PoliteStatus` tied to the field.
 
@@ -163,7 +163,7 @@ use gpui_fluent_ui::IntoElement;
 fn no_messages(refresh: Button) -> impl IntoElement {
     EmptyState::new("no-messages", "No messages")
         .icon(IconName::Document)
-        .text("New mail shows up here.")
+        .description("New mail shows up here.")
         .action(refresh)
 }
 ```

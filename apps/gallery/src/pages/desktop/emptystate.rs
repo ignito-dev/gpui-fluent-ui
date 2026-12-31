@@ -63,7 +63,7 @@ impl Spec {
             Spec::Title => EmptyState::new(id, "Nothing is assigned to you"),
             Spec::Full | Spec::Narrow => EmptyState::new(id, "No tasks yet")
                 .icon(IconName::TaskListLtr)
-                .text("Tasks you add to this project appear here, newest first.")
+                .description("Tasks you add to this project appear here, newest first.")
                 .action(Button::new("new").primary().label("New task"))
                 .action(Button::new("import").label("Import tasks")),
         }

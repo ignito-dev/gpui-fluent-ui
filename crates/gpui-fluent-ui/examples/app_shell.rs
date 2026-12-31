@@ -363,10 +363,10 @@ fn job_row(job: &Row) -> impl IntoElement {
 }
 
 /// What a region with nothing to show says.
-fn empty_state(id: &'static str, title: &'static str, text: &'static str) -> EmptyState {
+fn empty_state(id: &'static str, title: &'static str, description: &'static str) -> EmptyState {
     EmptyState::new(id, title)
         .icon(IconName::TaskListLtr)
-        .text(text)
+        .description(description)
 }
 
 impl Render for Workbench {
