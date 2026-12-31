@@ -361,10 +361,7 @@ mod tests {
         cx.update(|cx| {
             let followed = follower(cx);
             let mut saved = None;
-            FluentTheme::update(
-                |theme| saved = Some(std::mem::replace(theme, FluentTheme::light())),
-                cx,
-            );
+            FluentTheme::update(|theme| saved = Some(std::mem::take(theme)), cx);
             FluentTheme::update(|theme| *theme = saved.take().unwrap(), cx);
             show(followed, WindowAppearance::Dark, cx);
         });
