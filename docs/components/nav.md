@@ -240,17 +240,18 @@ It is `Styled` and `Sizable`. Use `.small()` for a 24px square button with
 the same 20px glyph, 16px in a compact application. An unsized hamburger follows the application density,
 including when passed as a custom header.
 
-An item, a sub-item, a category and an action take `icon(impl Into<Icon>)`,
+An item, a category and an action take `icon(impl Into<Icon>)`,
 a glyph painted in the row's colour, 20px as Fluent's nav icons are, or
 16px in the same column in a small nav of a
 [compact application](icon.md#in-a-compact-application); `icon_element(impl
 IntoElement)`, any element painted as it was built, such as an avatar (it
 keeps its own colours, also when the row is disabled, so your own SVG belongs
 in [`icon`](icon.md#custom-svg-icons)); `disabled(bool)`; and
-`accessibility_label`. An item, a sub-item and a category also take
+`accessibility_label`, which a sub-item takes too, with `disabled`. An item, a
+sub-item and a category also take
 `selected_icon`, the glyph shown while the row is selected, which Fluent
 draws filled; `count(usize)`, a count at the end of the row; and `with_id`.
-A sub-item has no place for an icon, as in Fluent, so it shows none.
+A sub-item has no place for an icon, as in Fluent: `icon` on it draws nothing.
 
 Their readers `is_disabled()`, `id()` and `value()`, and `selection()`,
 `is_open(value)` and `is_collapsed()` on the nav, give back what the builders

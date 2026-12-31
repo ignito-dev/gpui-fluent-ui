@@ -1,0 +1,11 @@
+{
+  "name": "gpui-fluent-ui",
+  "owner": { "name": "ignito-dev", "url": "https://github.com/ignito-dev" },
+  "plugins": [
+    {
+      "name": "gpui-fluent-ui",
+      "source": "./",
+      "description": "A skill for building applications with gpui-fluent-ui."
+    }
+  ]
+}

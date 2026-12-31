@@ -1,0 +1,9 @@
+{
+  "name": "gpui-fluent-ui",
+  "description": "How to build desktop applications with gpui-fluent-ui: which component to use, the rules, and where the guides of your version are.",
+  "author": { "name": "ignito-dev", "url": "https://github.com/ignito-dev" },
+  "homepage": "https://github.com/ignito-dev/gpui-fluent-ui",
+  "repository": "https://github.com/ignito-dev/gpui-fluent-ui",
+  "license": "Apache-2.0",
+  "keywords": ["gpui", "fluent", "rust", "ui", "desktop"]
+}

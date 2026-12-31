@@ -51,6 +51,9 @@ this alias at the top of your crate so the macros can resolve `gpui`.
 extern crate gpui_fluent_ui as gpui;
 ```
 
+With the alias, a module below the root that uses those macros imports by name:
+`use gpui_fluent_ui::*;` there fails with "`gpui` is ambiguous".
+
 ## Find an API
 
 Use `gpui_fluent_ui::*` for GPUI itself and import the layers you need.

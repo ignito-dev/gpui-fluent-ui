@@ -97,6 +97,16 @@ jobs:
       - name: Check component selection from a standalone consumer
         if: runner.os == 'Linux'
         run: scripts/check-component-features.sh --each
+      - name: Check the skill for applications
+        if: runner.os == 'Linux'
+        run: scripts/check-skill.sh
+      - name: Tests the skill and its example show
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked -p gpui-fluent-ui --features test-support --test skill_testing | tee skill.log
+          grep -q 'test a_click_saves ... ok' skill.log
+          cargo test --locked -p gpui-fluent-ui --features test-support --example app_shell
       - name: Doc tests (default and all features)
         shell: bash
         run: |

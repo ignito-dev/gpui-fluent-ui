@@ -28,11 +28,17 @@
 //! Without it the first derive fails with an error that names neither this
 //! crate nor the remedy: "cannot find module or crate `gpui`".
 //!
+//! With the alias, import this crate's items by name in any module below the
+//! root that uses those macros. `use gpui_fluent_ui::*;` there fails with
+//! "`gpui` is ambiguous".
+//!
 //! The macros look in the manifest of the crate they expand in, and write
 //! `gpui_kit` instead when it lists `gpui-kit`, even as a dev-dependency. An
 //! application that depends on `gpui-kit` directly needs no alias; one that
 //! lists `gpui-kit` only in `[dev-dependencies]` names the alias `gpui_kit`.
-//! With the `test-support` feature below it needs neither.
+//! An application that depends on this crate alone needs the alias with the
+//! `test-support` feature below too, in each test file that uses the test
+//! attribute.
 //!
 //! # What `base` holds that Fluent does not style
 //!
@@ -75,7 +81,9 @@
 //! `KeyBinding::new` takes a keystroke that is known when the program is
 //! compiled. A binding read from a settings file is made with
 //! `KeyBinding::load`, and since GPUI has no "unbind", the key it replaces
-//! is first bound to `NoAction` in the same context:
+//! is first bound to `NoAction` in the same context. `load` reads the
+//! `secondary-` modifier (Cmd on macOS, Ctrl elsewhere); `KeyBinding::new`
+//! panics on it.
 //!
 //! ```ignore
 //! let context = Rc::new(KeyBindingContextPredicate::parse("Editor")?);
@@ -242,6 +250,10 @@ struct CrateReadme;
 #[doc = include_str!("../../../README.md")]
 #[allow(dead_code)]
 struct RepositoryReadme;
+
+// The skill for applications, whose examples use the same controls.
+#[cfg(all(doctest, feature = "all-components"))]
+mod skill_docs;
 
 // Layout examples use the application frame, navigation and form controls.
 #[cfg(all(doctest, feature = "all-components"))]

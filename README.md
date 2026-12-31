@@ -49,6 +49,42 @@ Run `cargo run --locked -p gpui-fluent-ui --example hello` from the repository r
 
 [Crate guide](crates/gpui-fluent-ui/README.md) · [Choose components](docs/feature-matrix.md) · [Translate labels](docs/localization.md)
 
+## Build with a coding agent
+
+The [`gpui-fluent-ui` skill](skills/gpui-fluent-ui/SKILL.md) tells a coding
+agent which component to use, the rules an application should follow and where
+the guides of your version are. It pairs with
+[GPUI Kit's skills](https://github.com/longbridge/gpui-kit#skills-for-ai-coding-agents)
+for GPUI itself.
+
+**Claude Code**, as a plugin:
+
+```sh
+claude plugin marketplace add ignito-dev/gpui-fluent-ui
+claude plugin install gpui-fluent-ui@gpui-fluent-ui
+```
+
+The skill is then `/gpui-fluent-ui:gpui-fluent-ui`, and also loads by itself
+when the work calls for it. Start a new session or run `/reload-plugins`
+first.
+
+**Codex, Claude Code and other agents**, with the
+[`skills`](https://github.com/vercel-labs/skills) installer (Node.js 22.20 or
+newer). It installs into the current project; add `-g` for all your projects.
+
+```sh
+npx skills add ignito-dev/gpui-fluent-ui --skill gpui-fluent-ui
+```
+
+**By hand**, copy the whole `skills/gpui-fluent-ui` folder to
+`.agents/skills/` (Codex) or `.claude/skills/` (Claude Code) in your project,
+or to the same folder in your home directory. In Codex, mention
+`$gpui-fluent-ui` when the request doesn't, such as "make a Windows-style app".
+
+Updates come from `main`; an installed copy is a snapshot until you install it
+again. The skill has the agent read the guides of the version your project
+uses.
+
 ## Project
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Apache 2.0](LICENSE) · [Third-party licences](docs/licences.md)

@@ -6,6 +6,9 @@ differs from Fluent UI React. An application depends on the one crate
 `gpui-fluent-ui`; every example is written as an application writes it, with
 `use gpui_fluent_ui::...`.
 
+To see them working together, start with
+[Your first app window](../first-app-window.md).
+
 For someone who knows GPUI Kit's own styled components,
 [Coming from `gpui_kit::component`](../coming-from-gpui-component.md) gives
 each name there with the name here beside it.
