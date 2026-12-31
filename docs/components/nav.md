@@ -82,7 +82,9 @@ buttons and trailing border all mirror. Give the nav its width; Fluent's drawer 
 `Styled`, so each part of the panel can be replaced: padding and gap are the
 rows' (`pt_0()` under a header of the application's own), `bg(..)` gives
 another surface, `border_0()` suits a nav that is not at the start edge,
-and `.p_0().gap_0().border_0()` leaves the rows alone.
+and `.p_0().gap_0().border_0()` takes away the space around the body's rows
+and the panel's edge. That also hides the selection bars, which need 6px
+before the rows, and a footer keeps its own small spaces: see below.
 
 ### Scrolling a long nav
 
@@ -186,8 +188,10 @@ it, as Fluent's scrolling body does.
 
 A nav with a footer needs 6px more height than Fluent's drawer, for the space
 over and under the footer. In a panel of a fixed height that the rows filled
-exactly, the body now loses its last 6px: make the panel 6px taller, or leave
-the nav its natural height and scroll the region around it, as below.
+exactly, the body now loses its last 6px. Make the panel 6px taller, and more
+if a long footer label now wraps, since the footer's rows are 14px narrower.
+Or leave the nav its natural height and scroll the region around it, as in
+[Scrolling a long nav](#scrolling-a-long-nav).
 
 A row is selected and reported by its value, and its element is found under
 the same value as its id. Where the value is a name something else in the

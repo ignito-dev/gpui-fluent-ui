@@ -1348,7 +1348,7 @@ fn row(
     let pressed = split.then(|| window.use_keyed_state((id.clone(), "pressed"), cx, |_, _| false));
 
     // Capture keeps a split row pressed even after the pointer leaves
-    // the group, so its bar and glyphs need the pressed base colour too.
+    // the group, so its glyphs need the pressed base colour too.
     let pressed_ink = metrics
         .highlight_ink
         .filter(|_| pressed.as_ref().is_some_and(|held| *held.read(cx)));
