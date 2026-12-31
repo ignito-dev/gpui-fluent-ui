@@ -32,6 +32,8 @@ pub mod part {
 /// largest height). Its children stack from the top. A gap and padding apply
 /// around the children; other styles apply to the area's frame. A control
 /// that Tab or an access key focuses is scrolled into view, up and down.
+/// Wrap an element of your own that takes focus deep in a tall child in
+/// [`KeptInView`](super::KeptInView): of that one the area only knows the child.
 ///
 /// ```
 /// use fluent_components::layout::{ScrollArea, Space};

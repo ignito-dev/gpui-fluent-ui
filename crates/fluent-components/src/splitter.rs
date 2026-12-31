@@ -157,7 +157,9 @@ impl Splitter {
     /// room equally; changing it on a later render resizes the start pane.
     ///
     /// When the splitter's room changes, both panes grow or shrink in
-    /// proportion. Of this and [`start_fraction`](Self::start_fraction), the
+    /// proportion, as [`on_resize`](Self::on_resize) says. With an
+    /// [`on_resize_fraction`](Self::on_resize_fraction) the share this size
+    /// makes is held as [`start_fraction`](Self::start_fraction) holds one. Of this and [`start_fraction`](Self::start_fraction), the
     /// one called last counts.
     pub fn start_size(mut self, size: Pixels) -> Self {
         self.start_size = Some(StartSize::Pixels(size));
@@ -195,6 +197,9 @@ impl Splitter {
 
     /// Called with the start pane's size after each change: at the end of a
     /// drag, at each arrow key, and when the splitter's container resizes.
+    ///
+    /// Without a share, a container that shrinks far reports the size in
+    /// proportion, also where a pane's least size keeps it larger.
     pub fn on_resize(mut self, handler: impl Fn(&Pixels, &mut Window, &mut App) + 'static) -> Self {
         self.on_resize = Some(Rc::new(handler));
         self
@@ -205,7 +210,8 @@ impl Splitter {
     /// moves it.
     ///
     /// A resized container does not call it, so a small window never replaces
-    /// the share the user chose. Save this number and give it back to
+    /// the share the user chose; one that resizes during a drag ends the drag
+    /// without a report. Save this number and give it back to
     /// [`start_fraction`](Self::start_fraction).
     pub fn on_resize_fraction(
         mut self,
@@ -231,6 +237,8 @@ struct Line {
     on_resize: Option<ResizeHandler>,
     on_resize_fraction: Option<FractionHandler>,
     sync: Entity<SyncState>,
+    /// The least pane size the caller asked for.
+    min: Pixels,
 }
 
 impl Line {
@@ -261,7 +269,8 @@ impl Line {
         let step = cx.fluent().spacing.horizontal.l;
         let rtl = self.is_rtl(cx);
         let start_ix = Self::start_index(rtl);
-        let current = Self::start_size(&self.state, start_ix, cx);
+        let held = self.held_position(start_ix, cx);
+        let current = held.unwrap_or_else(|| Self::start_size(&self.state, start_ix, cx));
         let total = self.state.read(cx).container_size();
         let target = match (self.axis, event.keystroke.key.as_str()) {
             (Axis::Horizontal, "left") if rtl => current + step,
@@ -273,26 +282,90 @@ impl Line {
             _ => return,
         };
         cx.stop_propagation();
+        let Some(from) = held else {
+            self.state.update(cx, |state, cx| {
+                state.resize_panel(start_ix, target, window, cx)
+            });
+            if let Some(handler) = &self.on_resize {
+                let size = Self::start_size(&self.state, start_ix, cx);
+                handler(&size, window, cx);
+            }
+            return;
+        };
+        if total <= px(0.) {
+            return;
+        }
+        let to = within(target, total, self.min);
         self.state.update(cx, |state, cx| {
-            state.resize_panel(start_ix, target, window, cx)
+            state.resize_panel(start_ix, to, window, cx)
         });
-        if let Some(handler) = &self.on_resize {
+        self.moved(from, to, total, window, cx);
+    }
+
+    /// Where a splitter that holds a share has its line: at the pointer during
+    /// a drag, and where the share puts it otherwise. `None` for one sized in
+    /// pixels alone, which is Base's to size.
+    fn held_position(&self, start_ix: usize, cx: &App) -> Option<Pixels> {
+        let held = self.sync.read(cx).held?;
+        let state = self.state.read(cx);
+        let total = state.container_size();
+        Some(if state.is_resizing() {
             let size = Self::start_size(&self.state, start_ix, cx);
-            handler(&size, window, cx);
+            within(size, total, self.min)
+        } else {
+            held.position(total, self.min)
+        })
+    }
+
+    /// Reports a key or the end of a drag that took the line of a splitter
+    /// that holds a share `from` one place `to` another, and holds the new
+    /// one. If it is the same pixel, the share stays the one chosen before: in
+    /// a small room the line sits at a least size, not where it was asked.
+    fn moved(&self, from: Pixels, to: Pixels, total: Pixels, window: &mut Window, cx: &mut App) {
+        let scale = window.scale_factor();
+        let moved = (f32::from(from) * scale).round() != (f32::from(to) * scale).round();
+        let share = (to / total).clamp(0., 1.);
+        if moved {
+            self.sync.update(cx, |sync, _| {
+                sync.held = Some(if sync.by_share {
+                    Held::Share(share)
+                } else {
+                    Held::Pixels(to)
+                });
+            });
         }
-        // A key that could not move the line leaves the share alone: in a
-        // small window the line sits at a least size, not where it was asked.
-        if Self::start_size(&self.state, start_ix, cx) != current {
-            user_moved(
-                &self.state,
-                start_ix,
-                current,
-                &self.sync,
-                self.on_resize_fraction.as_ref(),
-                window,
-                cx,
-            );
+        if let Some(handler) = &self.on_resize {
+            handler(&to, window, cx);
         }
+        if moved && let Some(handler) = &self.on_resize_fraction {
+            handler(&share, window, cx);
+        }
+    }
+
+    /// The end of a drag.
+    fn dropped(&self, window: &mut Window, cx: &mut App) {
+        let start_ix = Self::start_index(self.is_rtl(cx));
+        let size = Self::start_size(&self.state, start_ix, cx);
+        let SyncState {
+            held,
+            last_container_size,
+            ..
+        } = *self.sync.read(cx);
+        let Some(held) = held else {
+            if let Some(handler) = &self.on_resize {
+                handler(&size, window, cx);
+            }
+            return;
+        };
+        let total = self.state.read(cx).container_size();
+        if total <= px(0.) || total != last_container_size {
+            // The room changed under the drag, so where the line is now is not
+            // where the user put it: the next frame has it back at the share.
+            self.state.update(cx, |_, cx| cx.notify());
+            return;
+        }
+        let from = held.position(total, self.min);
+        self.moved(from, within(size, total, self.min), total, window, cx);
     }
 
     /// The painted line, filling the one-pixel box Base gives it: the Dock's
@@ -316,7 +389,10 @@ impl Line {
         let show_grip = !matches!(handle_state, ResizeHandleState::Idle);
         let state = self.state.read(cx);
         let total = state.container_size();
-        let start = Self::start_size(&self.state, Self::start_index(self.is_rtl(cx)), cx);
+        let start_ix = Self::start_index(self.is_rtl(cx));
+        let start = self
+            .held_position(start_ix, cx)
+            .unwrap_or_else(|| Self::start_size(&self.state, start_ix, cx));
         // A splitter's value is where the line is, in percent of the room.
         let percent = if total > px(0.) {
             (f64::from(start / total) * 100.).round()
@@ -388,12 +464,6 @@ impl Line {
     }
 }
 
-/// Where the line goes for a share of `total`, with both panes at least `min`.
-fn share_of(share: f32, total: Pixels, min: Pixels) -> Pixels {
-    let min = min.min(total / 2.);
-    (total * share).max(min).min(total - min)
-}
-
 /// The least size of a pane in a splitter of `total`: what was asked for, and
 /// at most half, once there is a length to halve.
 fn least(asked: Pixels, total: Pixels) -> Pixels {
@@ -404,97 +474,107 @@ fn least(asked: Pixels, total: Pixels) -> Pixels {
     }
 }
 
-/// Records where the user left the line, and reports it as a share. `from` is
-/// where it was before: a move that did not move it reports nothing.
-fn user_moved(
-    state: &Entity<ResizableState>,
-    start_ix: usize,
-    from: Pixels,
-    sync: &Entity<SyncState>,
-    handler: Option<&FractionHandler>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let total = state.read(cx).container_size();
-    let size = Line::start_size(state, start_ix, cx);
-    if total <= px(0.) || (size - from).abs() <= px(0.5) {
-        return;
-    }
-    let share = (size / total).clamp(0., 1.);
-    sync.update(cx, |sync, _| {
-        sync.rest = size;
-        sync.pending = None;
-        if sync.share.is_some() {
-            sync.share = Some(share);
-        }
-    });
-    if let Some(handler) = handler {
-        handler(&share, window, cx);
+/// The nearest place to `at` that leaves both panes of a splitter of `total`
+/// their least size.
+fn within(at: Pixels, total: Pixels, asked_min: Pixels) -> Pixels {
+    let min = least(asked_min, total);
+    at.min(total - min).max(min)
+}
+
+/// What a splitter holds its start pane to, whatever the room.
+#[derive(Clone, Copy)]
+enum Held {
+    Share(f32),
+    /// A size to give the pane once, when there is room to measure.
+    Pixels(Pixels),
+}
+
+impl Held {
+    fn position(self, total: Pixels, asked_min: Pixels) -> Pixels {
+        let at = match self {
+            Self::Share(share) => total * share,
+            Self::Pixels(size) => size,
+        };
+        within(at, total, asked_min)
     }
 }
 
-/// Puts the line where it is wanted, once the frame has been laid out and the
-/// panes' sizes and limits are current. Moving it during render would work
-/// from the frame before, under the old limits, length and axis.
+/// Puts the line where it is held, once a frame has been laid out and Base has
+/// the panes' new sizes and limits. Render does it too, so that most changes
+/// show in the frame that made them, but from what the frame before measured.
 ///
-/// `limit` is the least pane size the frame was laid out with, `asked` the one
-/// the caller asked for.
-fn reconcile(
-    state: &Entity<ResizableState>,
-    start_ix: usize,
-    (asked, limit): (Pixels, Pixels),
-    sync: &Entity<SyncState>,
-    on_resize: Option<&ResizeHandler>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+/// `limit` is the least pane size the frame was laid out with.
+fn hold(line: &Line, start_ix: usize, limit: Pixels, window: &mut Window, cx: &mut App) {
+    let state = &line.state;
     let total = state.read(cx).container_size();
-    // With no room there is nothing to measure against: what is wanted waits.
-    if total <= px(0.) || state.read(cx).is_resizing() {
+    let SyncState {
+        held,
+        by_share,
+        last_container_size,
+        ..
+    } = *line.sync.read(cx);
+    // With no room there is nothing to measure against: what is held waits.
+    let Some(held) = held.filter(|_| total > px(0.)) else {
+        return;
+    };
+    // A drag has the line, until the room changes under it.
+    if state.read(cx).is_resizing() && total == last_container_size {
         return;
     }
+    let target = held.position(total, line.min);
+    move_to(state, start_ix, target, window, cx);
     // The length changed while the frame was laid out, and the panes' limit
     // with it. One more frame lays them out with the right one.
-    if least(asked, total) != limit {
+    if least(line.min, total) != limit {
         state.update(cx, |_, cx| cx.notify());
         return;
     }
-    let (share, pending) = sync.update(cx, |sync, _| (sync.share, sync.pending.take()));
-    let target = share.map(|share| share_of(share, total, asked)).or(pending);
-    if let Some(target) = target
-        && (Line::start_size(state, start_ix, cx) - target).abs() > px(0.5)
+    line.sync.update(cx, |sync, _| {
+        sync.last_container_size = total;
+        sync.held = match held {
+            // Applied: Base keeps a size in pixels from here.
+            Held::Pixels(_) if !by_share => None,
+            Held::Pixels(size) => Some(Held::Share((size / total).clamp(0., 1.))),
+            Held::Share(_) => Some(held),
+        };
+    });
+    if last_container_size > px(0.)
+        && last_container_size != total
+        && let Some(handler) = &line.on_resize
     {
+        handler(&target, window, cx);
+    }
+}
+
+/// Moves the line, and ends a drag that has it.
+fn move_to(
+    state: &Entity<ResizableState>,
+    start_ix: usize,
+    target: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let current = Line::start_size(state, start_ix, cx);
+    if state.read(cx).is_resizing() || (current - target).abs() > px(0.01) {
         state.update(cx, |state, cx| {
             state.resize_panel(start_ix, target, window, cx)
         });
     }
-    let size = Line::start_size(state, start_ix, cx);
-    // A splitter sized by share reports a resized container from here, so
-    // that the size it reports is the one on screen.
-    let resized = sync.update(cx, |sync, _| {
-        sync.rest = size;
-        if share.is_none() || sync.last_container_size == total {
-            return false;
-        }
-        std::mem::replace(&mut sync.last_container_size, total) > px(0.)
-    });
-    if resized && let Some(handler) = on_resize {
-        handler(&size, window, cx);
-    }
 }
 
-/// Tracks the caller's start size, container size, and layout direction across frames.
+/// What the splitter was given and how long it was in the last frame.
 struct SyncState {
     last_start_size: Option<StartSize>,
-    /// The share to hold the start pane at, when the caller sizes by share.
-    share: Option<f32>,
-    /// A new pixel size from the caller, until it has been applied to a
-    /// splitter with room.
-    pending: Option<Pixels>,
-    /// The start pane's size at rest, which a drag is measured from.
-    rest: Pixels,
     last_container_size: Pixels,
     last_rtl: bool,
+    last_axis: Axis,
+    last_min: Pixels,
+    /// Whether the caller sizes the splitter by share, or listens to it.
+    by_share: bool,
+    /// Where the line belongs, for a splitter that is `by_share`, or was until
+    /// a size in pixels that is still to be applied. A splitter in pixels
+    /// alone has none: Base sizes it.
+    held: Option<Held>,
 }
 
 impl RenderOnce for Splitter {
@@ -506,96 +586,97 @@ impl RenderOnce for Splitter {
                 ResizableState::default()
             })
             .clone();
-        let initial_start = self.start_size;
-        let asked_min = self.min_size.unwrap_or(DEFAULT_MIN_SIZE).max(px(0.));
-        let share_of_start = |start: Option<StartSize>| match start {
-            Some(StartSize::Fraction(share)) => Some(share),
-            _ => None,
+        let start_size = self.start_size;
+        let min = self.min_size.unwrap_or(DEFAULT_MIN_SIZE).max(px(0.));
+        let by_share = matches!(start_size, Some(StartSize::Fraction(_)))
+            || self.on_resize_fraction.is_some();
+        let given = match start_size {
+            Some(StartSize::Fraction(share)) => Held::Share(share),
+            Some(StartSize::Pixels(size)) => Held::Pixels(size),
+            None => Held::Share(0.5),
         };
         let sync = window.use_keyed_state((self.id.clone(), "sync"), cx, |_, _| SyncState {
-            last_start_size: initial_start,
-            share: share_of_start(initial_start),
-            pending: None,
-            rest: px(0.),
+            last_start_size: start_size,
             last_container_size: px(0.),
             last_rtl: rtl,
+            last_axis: self.axis,
+            last_min: min,
+            by_share,
+            held: by_share.then_some(given),
         });
         let container = state.read(cx).container_size();
-        // When direction switches at runtime, the physical child order flips
-        // (`[start, end]` <-> `[end, start]`), so move the logical start pane's
-        // current size to its new physical index instead of resetting sizes.
-        let prev_rtl = sync.update(cx, |sync, _| {
-            let prev = sync.last_rtl;
-            sync.last_rtl = rtl;
-            prev
-        });
-        if prev_rtl != rtl && container > px(0.) {
-            let old_start_ix = Line::start_index(prev_rtl);
-            let preserved = Line::start_size(&state, old_start_ix, cx);
-            if preserved > px(0.) {
-                state.update(cx, |state, cx| {
-                    state.resize_panel(start_ix, preserved, window, cx)
-                });
-            }
-        }
-        // When the start size changes on a later rebuild, move the start pane
-        // to match so `on_resize` -> store -> `start_size` and programmatic
-        // updates round-trip cleanly.
-        let (changed_start, share) = sync.update(cx, |sync, _| {
-            let changed = if sync.last_start_size != self.start_size {
-                sync.last_start_size = self.start_size;
-                sync.share = share_of_start(self.start_size);
-                sync.pending = match self.start_size {
-                    Some(StartSize::Pixels(size)) => Some(size),
-                    _ => None,
-                };
-                sync.pending
-            } else {
-                None
+        let drawn = Line::start_size(&state, start_ix, cx);
+        let (prev_rtl, new_start, changed, held) = sync.update(cx, |sync, _| {
+            let prev_rtl = std::mem::replace(&mut sync.last_rtl, rtl);
+            let new_start = std::mem::replace(&mut sync.last_start_size, start_size) != start_size;
+            let prev_axis = std::mem::replace(&mut sync.last_axis, self.axis);
+            let prev_min = std::mem::replace(&mut sync.last_min, min);
+            let changed =
+                new_start || prev_rtl != rtl || prev_axis != self.axis || prev_min != min;
+            sync.by_share = by_share;
+            sync.held = match sync.held {
+                _ if by_share && new_start && start_size.is_some() => Some(given),
+                // From pixels to a share, with nothing new to hold.
+                None if by_share && container > px(0.) => {
+                    Some(Held::Share((drawn / container).clamp(0., 1.)))
+                }
+                None if by_share => Some(given),
+                // From a share to pixels: held until it has been applied.
+                Some(_) if !by_share && new_start && start_size.is_some() => Some(given),
+                Some(Held::Share(_)) if !by_share => None,
+                held => held,
             };
-            (changed, sync.share)
+            (prev_rtl, new_start, changed, sync.held)
         });
-        if let Some(target) = changed_start
-            && container > px(0.)
-        {
-            let current = Line::start_size(&state, start_ix, cx);
-            if (current - target).abs() > px(0.5) {
-                state.update(cx, |state, cx| {
-                    state.resize_panel(start_ix, target, window, cx)
-                });
+        if let Some(held) = held {
+            // The line goes where it is held, unless a drag has it. A change
+            // to the splitter itself ends the drag.
+            if container > px(0.) && (changed || !state.read(cx).is_resizing()) {
+                let target = held.position(container, min);
+                move_to(&state, start_ix, target, window, cx);
             }
-        }
-        // A share is held by moving the line whenever the pane is elsewhere:
-        // after a new share from the caller, and after a resize, where Base
-        // keeps the proportion of panes that a least size had clamped.
-        if let Some(share) = share
-            && container > px(0.)
-            && !state.read(cx).is_resizing()
-        {
-            let target = share_of(share, container, asked_min);
-            let current = Line::start_size(&state, start_ix, cx);
-            if (current - target).abs() > px(0.5) {
-                state.update(cx, |state, cx| {
-                    state.resize_panel(start_ix, target, window, cx)
-                });
+        } else {
+            // When direction switches at runtime, the physical child order flips
+            // (`[start, end]` <-> `[end, start]`), so move the logical start pane's
+            // current size to its new physical index instead of resetting sizes.
+            if prev_rtl != rtl && container > px(0.) {
+                let old_start_ix = Line::start_index(prev_rtl);
+                let preserved = Line::start_size(&state, old_start_ix, cx);
+                if preserved > px(0.) {
+                    state.update(cx, |state, cx| {
+                        state.resize_panel(start_ix, preserved, window, cx)
+                    });
+                }
             }
-        }
-        // When the container resizes after initial layout, Base rescales the
-        // panes proportionally and schedules a settling frame. Report the
-        // updated start size to `on_resize`, deferred past render.
-        // A splitter sized by share reports it from `reconcile` instead.
-        let container_resized = sync.update(cx, |sync, _| {
-            let prev = sync.last_container_size;
-            if share.is_none() && container > px(0.) && container != prev {
-                sync.last_container_size = container;
-                prev > px(0.)
-            } else {
-                false
+            // When `start_size` changes on a later rebuild, move the start pane to
+            // match so `on_resize` -> store -> `start_size` and programmatic
+            // updates round-trip cleanly.
+            if let Some(StartSize::Pixels(target)) = start_size.filter(|_| new_start)
+                && container > px(0.)
+            {
+                let current = Line::start_size(&state, start_ix, cx);
+                if (current - target).abs() > px(0.5) {
+                    state.update(cx, |state, cx| {
+                        state.resize_panel(start_ix, target, window, cx)
+                    });
+                }
             }
-        });
-        if container_resized && let Some(handler) = self.on_resize.clone() {
-            let size = Line::start_size(&state, start_ix, cx);
-            window.defer(cx, move |window, cx| handler(&size, window, cx));
+            // When the container resizes after initial layout, Base rescales the
+            // panes proportionally and schedules a settling frame. Report the
+            // updated start size to `on_resize`, deferred past render.
+            let container_resized = sync.update(cx, |sync, _| {
+                let prev = sync.last_container_size;
+                if container > px(0.) && container != prev {
+                    sync.last_container_size = container;
+                    prev > px(0.)
+                } else {
+                    false
+                }
+            });
+            if container_resized && let Some(handler) = self.on_resize.clone() {
+                let size = Line::start_size(&state, start_ix, cx);
+                window.defer(cx, move |window, cx| handler(&size, window, cx));
+            }
         }
 
         let focus = self
@@ -614,28 +695,20 @@ impl RenderOnce for Splitter {
             label: self
                 .accessibility_label
                 .unwrap_or_else(|| DEFAULT_LABEL.into()),
-            on_resize: self.on_resize.clone(),
-            on_resize_fraction: self.on_resize_fraction.clone(),
-            sync: sync.clone(),
+            on_resize: self.on_resize,
+            on_resize_fraction: self.on_resize_fraction,
+            sync,
+            min,
         });
 
-        let min = least(asked_min, container);
-        window.defer(cx, {
-            let (state, sync) = (state.clone(), sync.clone());
-            let on_resize = self.on_resize.clone();
-            move |window, cx| {
-                reconcile(
-                    &state,
-                    start_ix,
-                    (asked_min, min),
-                    &sync,
-                    on_resize.as_ref(),
-                    window,
-                    cx,
-                );
-            }
-        });
-        let range = |panel: gpui_kit::base::ResizablePanel| panel.size_range(min..Pixels::MAX);
+        let limit = least(min, container);
+        if held.is_some() {
+            let line = line.clone();
+            window.defer(cx, move |window, cx| {
+                hold(&line, start_ix, limit, window, cx)
+            });
+        }
+        let range = |panel: gpui_kit::base::ResizablePanel| panel.size_range(limit..Pixels::MAX);
         let pane = |id: &'static str, content: Option<AnyElement>| {
             div()
                 .id(id)
@@ -646,14 +719,17 @@ impl RenderOnce for Splitter {
         };
         // Before the first layout there is no width to take a share of, so
         // flex divides the room: the first frame already has the right panes.
-        let unmeasured = share.filter(|_| container <= px(0.));
+        let unmeasured = match held {
+            Some(Held::Share(share)) if container <= px(0.) => Some(share),
+            _ => None,
+        };
         let grow = |panel: gpui_kit::base::ResizablePanel, grow: Option<f32>| {
             panel.when_some(grow, |panel, grow| {
                 panel.flex_basis(relative(0.)).flex_grow(grow)
             })
         };
         let start = grow(range(resizable_panel()), unmeasured)
-            .when_some(self.start_size, |panel, size| match size {
+            .when_some(start_size, |panel, size| match size {
                 StartSize::Pixels(size) => panel.size(size),
                 StartSize::Fraction(_) => panel,
             })
@@ -661,8 +737,7 @@ impl RenderOnce for Splitter {
         let end = grow(range(resizable_panel()), unmeasured.map(|share| 1. - share))
             .child(pane(part::END, self.end));
 
-        let on_resize = self.on_resize;
-        let on_resize_fraction = self.on_resize_fraction;
+        let dropped = line.clone();
         div()
             .id(self.id.clone())
             .test_support()
@@ -674,22 +749,7 @@ impl RenderOnce for Splitter {
                     .with_handle_appearance(Rc::new(move |handle, window, cx| {
                         Some(line.render(handle, window, cx))
                     }))
-                    .on_resize(move |state, window, cx| {
-                        if let Some(handler) = &on_resize {
-                            let size = Line::start_size(state, start_ix, cx);
-                            handler(&size, window, cx);
-                        }
-                        let from = sync.read(cx).rest;
-                        user_moved(
-                            state,
-                            start_ix,
-                            from,
-                            &sync,
-                            on_resize_fraction.as_ref(),
-                            window,
-                            cx,
-                        );
-                    })
+                    .on_resize(move |_, window, cx| dropped.dropped(window, cx))
                     .map(|group| {
                         if rtl {
                             group.child(end).child(start)

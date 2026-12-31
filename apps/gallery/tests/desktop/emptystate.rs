@@ -7,12 +7,14 @@ use gpui_fluent_ui::theme::FluentAppearance;
 use crate::checks::CaseResult;
 use crate::suite::{self, Worker};
 
-/// One empty state case, pictured whole.
+/// One empty state case, pictured whole, in a window that holds the narrow pane's height.
 pub fn case(
     worker: &mut Worker,
     page: &'static Page,
     case: &Case,
     theme: FluentAppearance,
 ) -> CaseResult {
-    suite::desktop_control(worker, page, case, theme)
+    let spec = suite::spec(theme, case).viewport(640., 480.);
+    let capture = worker.capture(spec, page, case);
+    suite::pictured(case, theme, capture)
 }

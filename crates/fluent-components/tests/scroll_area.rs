@@ -12,8 +12,9 @@ use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::{LayoutDirection, ScrollbarMode, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Role,
-    ScrollDelta, ScrollHandle, Styled as _, TestAppContext, div, point, px, size,
+    AnyWindowHandle, InputEvent as _, InteractiveElement as _, IntoElement as _, KeyDownEvent,
+    KeyUpEvent, Keystroke, ParentElement as _, Pixels, Role, ScrollDelta, ScrollHandle,
+    Styled as _, TestAppContext, div, point, px, size,
 };
 
 const WIDTH: Pixels = px(200.);
@@ -216,6 +217,43 @@ fn tab_and_shift_tab_bring_the_focused_control_into_view(cx: &mut TestAppContext
     in_view(cx, "far");
     on(cx, window, |window, cx| window.press("shift-tab", cx));
     in_view(cx, "near");
+}
+
+/// A form in one column taller than the area: Tab brings the control itself
+/// into view, with the key let go in an event of its own, as a person does.
+#[gpui_kit::test]
+fn tab_reveals_a_control_deep_in_one_tall_child(cx: &mut TestAppContext) {
+    let window = mount_area(cx, || {
+        ScrollArea::new("area").child(
+            div()
+                .flex()
+                .flex_col()
+                .child(div().h(px(400.)))
+                .child(Button::new("save").label("Save"))
+                .child(div().h(px(400.))),
+        )
+    });
+    let keystroke = Keystroke::parse("tab").unwrap();
+    let down = KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    };
+    for event in [
+        down.to_platform_input(),
+        KeyUpEvent { keystroke }.to_platform_input(),
+    ] {
+        on(cx, window, |window, cx| window.dispatch_event(event, cx));
+    }
+    on(cx, window, |window, cx| window.render_frame(cx));
+    on(cx, window, |window, _| {
+        assert_eq!(window.find("save").focused(), Some(true));
+        let (area, save) = (bounds_of(window, "area"), bounds_of(window, "save"));
+        assert!(
+            save.top() >= area.top() && save.bottom() <= area.bottom(),
+            "{save:?} is outside {area:?}"
+        );
+    });
 }
 
 /// An area of one row, an inner area and ten rows, the inner one of five.

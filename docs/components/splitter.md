@@ -71,7 +71,7 @@ impl Render for MailLayout {
 | The least size of a pane | `min_size(Pixels)` | 100px by default, applied to both panes and clamped to at most half the container |
 | The line's name | `accessibility_label(impl Into<SharedString>)` | "Resize" by default |
 | After a move | `on_resize(Fn(&Pixels, &mut Window, &mut App))` | the start pane's size, at the end of a drag, at each key, and when the container resizes |
-| After the user moves it | `on_resize_fraction(Fn(&f32, &mut Window, &mut App))` | the start pane's share, at the end of a drag and at each key |
+| After the user moves it | `on_resize_fraction(Fn(&f32, &mut Window, &mut App))` | the start pane's share, at the end of a drag and at each key that moves the line |
 
 `Splitter` is `Styled`, and fills its parent. Reader: `is_vertical()`.
 
@@ -108,11 +108,9 @@ impl Render for MailLayout {
 
 - The share is the start pane's part of the splitter's width, or height when
   vertical. Right to left it is still the start pane's, on the right edge.
-- When the splitter grows or shrinks, the share stays. A pixel size set with
-  `start_size` also keeps its share of a resized splitter; the difference is
-  what you save.
+- When the splitter grows or shrinks, the share stays.
 - A splitter too small for the share gives each pane at least its least size,
-  and at most half the splitter each: at 300px a share of 0.2 makes panes of
+  which is at most half the splitter: at 300px a share of 0.2 makes panes of
   100px and 200px, at 160px two of 80px. The share comes back when there is
   room, and `on_resize_fraction` is not called, so the saved number is not
   replaced.
@@ -121,6 +119,10 @@ impl Render for MailLayout {
   `min_size(px(0.))` allows it.
 - Arrow keys still move the line 16px, and report the new share. A key or a
   drag that cannot move the line reports no share.
+- A drag ends without a report if the splitter's length, direction or input
+  changes under it. The line goes back to the share, or to the new input.
+- With an `on_resize_fraction`, a size given with `start_size` is where the
+  line starts, and its share is held from there.
 - Of `start_size` and `start_fraction`, the one called last counts. So
   `.start_size(px(320.)).when_some(saved, Splitter::start_fraction)` uses the
   saved share when there is one.
@@ -134,7 +136,14 @@ differs from the last input moves the line to it.
 A splitter in a room smaller than both least sizes takes one frame to halve
 them: its very first frame there is laid out with the full least size.
 
-A change of layout direction while the app runs swaps the panes. State that
+With `start_size` and no `on_resize_fraction`, the panes of a resized splitter
+keep their proportion too. But if a least size then holds a pane back,
+`on_resize` and the line's accessible value give the proportion, not the place
+of the line: 150px of 600px reports 40px at 160px, where both panes are 80px.
+Size by share where that matters.
+
+A change of layout direction while the app runs swaps the panes of a
+horizontal splitter. State that
 GPUI keeps inside a pane, such as a nested splitter's line, starts over;
 give a nested splitter its saved share.
 
@@ -147,7 +156,8 @@ the controls in both panes in their usual Tab order.
 - The line is a tab stop, announced as a splitter with the splitter's name,
   an orientation (upright between side-by-side panes, level between stacked
   ones), and its place as a value from 0 to 100: the start pane's share of
-  the room, in percent.
+  the room, in percent (but see [above](#by-share-of-the-space) for a size in
+  pixels).
 - Left and Right (Up and Down when vertical) move it by 16px, Home and End
   as far as the panes' least sizes let it go. Under a right-to-left layout
   direction, a horizontal splitter places the start pane on the right edge;

@@ -6,9 +6,9 @@ mod common;
 use common::{on, painted_boxes};
 use fluent_components::layout::{
     Across, AppFrame, BASE_UNIT, Grid, GridLines, KeptInView, LayoutCheck, NAVIGATION_WIDTH,
-    NavigationToggle, Page, READING_WIDTH, Section, SizeClass, Space, Span, balanced_rows,
-    is_navigation_folded, is_navigation_shown, part, region_width, reveal_tab_focus, rhythm, row,
-    show_grid_overlay, stack,
+    NavigationToggle, Page, READING_WIDTH, ScrollArea, Section, SizeClass, Space, Span,
+    balanced_rows, is_navigation_folded, is_navigation_shown, part, region_width, reveal_tab_focus,
+    rhythm, row, show_grid_overlay, stack,
 };
 use fluent_components::{
     Button, Card, Checkbox, Dialog, DialogHandle, Drawer, DrawerPlacement, DrawerSize, Popover,
@@ -1338,11 +1338,21 @@ fn tab_keeps_a_control_of_a_tall_part_in_view(cx: &mut TestAppContext) {
         reveal_tab_focus(options, scroll).into_any_element()
     }
     cx.update(|cx| cx.set_reduce_motion(true));
-    for region in ["page", dialog::part::CONTENT, drawer::part::BODY, "options"] {
+    for region in [
+        "page",
+        "area",
+        dialog::part::CONTENT,
+        drawer::part::BODY,
+        "options",
+    ] {
         let (dialog, scroll) = (DialogHandle::new(true), ScrollHandle::new());
         let window = mount(cx, size(px(640.), px(480.)), move |_, _| match region {
             "page" => Page::new("page")
                 .title("Settings")
+                .child(rows())
+                .into_any_element(),
+            "area" => ScrollArea::new("area")
+                .h(px(200.))
                 .child(rows())
                 .into_any_element(),
             dialog::part::CONTENT => Dialog::new("settings", &dialog)
