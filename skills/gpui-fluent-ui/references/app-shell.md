@@ -16,9 +16,7 @@ after a choice. Open the window with `TitleBar::window_options()` and a size.
 Which destination is shown and which categories are open are your state.
 
 A page that is read or filled in is a `Page` of `Section`s, not a hand-padded
-`div`. A `NavSubItem` shows no `.icon`. Footer rows and a selected sub-item do
-not look quite like other rows: that is the library's drawing, so don't work
-around it.
+`div`. A `NavSubItem` shows no `.icon`.
 
 ## A list with a detail pane
 

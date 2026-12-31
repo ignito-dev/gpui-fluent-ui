@@ -76,7 +76,7 @@ A nav is its own panel. It paints the surface its rows are drawn on
 `NavDrawer` does: 10px before the rows and 4px after them, 25px above and
 below, 2px between one row and the next, and a 1px edge after the panel that
 only the high contrast theme shows. A selected row's bar is in the padding
-before it. Under a right-to-left layout direction, the header, rows,
+before it, a selected sub-item's too. Under a right-to-left layout direction, the header, rows,
 selection indicator, sub-item indent, counts, category chevrons, split-row
 buttons and trailing border all mirror. Give the nav its width; Fluent's drawer is 260px. `Nav` is
 `Styled`, so each part of the panel can be replaced: padding and gap are the
@@ -175,10 +175,11 @@ impl Render for Pane {
 The header is above the rows, 14px from the start and 5px from the top and
 bottom, and the body under it is not padded above; the footer is below them,
 at the bottom of a nav taller than its rows, and the body over it is not
-padded below. The footer has no padding of its own, as Fluent's has none
-(its five lengths are not a value a browser takes): its rows run from edge to
-edge, and a selected one's bar is outside the panel, which hides it. The
-body clips what its rows draw past it, as Fluent's scrolling body does.
+padded below. The footer's rows have the body's sides, so their icons,
+labels, counts and selection bars line up with the rows above, with 2px over
+the first and 4px under the last. The sides, bottom padding and gap you set
+on the nav are the footer's too. The body clips what its rows draw past it,
+as Fluent's scrolling body does.
 
 A row is selected and reported by its value, and its element is found under
 the same value as its id. Where the value is a name something else in the
@@ -307,6 +308,14 @@ split row puts its buttons in the row's tab order and lets a press on the
 row's background light it; both are kept. For a nav that slides over the
 content, put it in a `Drawer`. An icon made with
 `bundleIcon(Filled, Regular)` is `icon` and `selected_icon`.
+
+A selected sub-item shows its bar, in line with the bars of the other rows,
+as Windows 11's NavigationView does. Fluent's group of sub-items clips it,
+which leaves only the heavier label.
+
+The footer is padded at the sides as the body is. Fluent's stylesheet means
+to pad it but writes five lengths, which a browser drops, so its rows run from
+edge to edge and a selected one's bar is hidden.
 
 At rest in High Contrast the selected glyph uses the ordinary row foreground.
 The filled shape and selection bar identify it even in an icon-only rail.

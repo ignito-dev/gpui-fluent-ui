@@ -19,9 +19,9 @@ use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::base::LayoutDirection;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, TestAppContext,
-    TestSupportExt as _, Window, div, px,
+    AnyWindowHandle, App, Bounds, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Pixels, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestAppContext, TestSupportExt as _, Window, div, px,
 };
 
 /// What the owner of a nav does with what it asks for.
@@ -416,6 +416,109 @@ fn a_closed_category_stands_for_the_sub_item_selected_inside_it(cx: &mut TestApp
         let category = bounds_of(window, part::CATEGORY_ITEM);
         let bar = window.within("reports").find(part::INDICATOR).bounds();
         assert_eq!(bar.left() - category.left(), px(-6.));
+    });
+}
+
+/// Whether the middle of a box of `bounds` was painted: what a mask clips
+/// away is not. A rounded box is painted in pieces, each with a mask.
+fn painted_in_the_middle(window: &Window, bounds: Bounds<Pixels>) -> bool {
+    let scale = window.scale_factor();
+    let middle = bounds.center();
+    let middle = gpui_kit::point(
+        gpui_kit::ScaledPixels::from(f32::from(middle.x) * scale),
+        gpui_kit::ScaledPixels::from(f32::from(middle.y) * scale),
+    );
+    window.painted_quads().into_iter().any(|quad| {
+        quad.bounds.contains(&middle)
+            && quad.content_mask.bounds.contains(&middle)
+            && (quad.bounds.size.width.as_f32() / scale - f32::from(bounds.size.width)).abs() < 0.01
+    })
+}
+
+/// Both layout directions, each set for the nav the next mount draws.
+const DIRECTIONS: [LayoutDirection; 2] = [LayoutDirection::Ltr, LayoutDirection::Rtl];
+
+#[gpui_kit::test]
+fn the_bar_of_a_selected_sub_item_is_painted(cx: &mut TestAppContext) {
+    for direction in DIRECTIONS {
+        for size in [FluentSize::Small, FluentSize::Medium] {
+            cx.update(|cx| direction.set_global(cx));
+            let mounted = mount_nav(
+                cx,
+                Owner::Applies,
+                Model {
+                    selected: Some("reports".into()),
+                    open: vec!["files".into()],
+                    ..Model::default()
+                },
+                move |nav| nav.with_size(size),
+                |rows| rows,
+            );
+            on(cx, mounted.window, |window, _| {
+                let nav = bounds_of(window, "nav");
+                let row = bounds_of(window, "reports");
+                let bar = window.within("reports").find(part::INDICATOR).bounds();
+                assert!(bar.left() >= nav.left() && bar.right() <= nav.right());
+                // It hangs 6px out of the row's start edge.
+                let outside = match direction {
+                    LayoutDirection::Ltr => row.left() - bar.left(),
+                    LayoutDirection::Rtl => bar.right() - row.right(),
+                };
+                assert_eq!(outside, px(6.), "{direction:?} {size:?}");
+                assert!(painted_in_the_middle(window, bar), "{direction:?} {size:?}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_footer_row_is_in_line_with_the_rows_above(cx: &mut TestAppContext) {
+    for direction in DIRECTIONS {
+        cx.update(|cx| direction.set_global(cx));
+        let window = mount(cx, SMALL_WINDOW, |_, _| {
+            vec![
+                Nav::new("nav")
+                    .w(px(260.))
+                    .h(px(240.))
+                    .selected_value("settings")
+                    // More rows than the nav is tall.
+                    .entries((0..12).map(|i| NavItem::new(format!("row-{i}"), "Row")))
+                    .footer_entry(NavItem::new("settings", "Settings").icon(IconName::Settings))
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, _| {
+            let nav = bounds_of(window, "nav");
+            let body = window.within("nav").find(part::BODY).bounds();
+            let row = bounds_of(window, "row-0");
+            let footer = bounds_of(window, "settings");
+            assert_eq!(footer.left(), row.left(), "{direction:?}");
+            assert_eq!(footer.right(), row.right(), "{direction:?}");
+            assert_eq!(nav.bottom() - footer.bottom(), px(4.), "{direction:?}");
+            assert_eq!(footer.top() - body.bottom(), px(2.), "{direction:?}");
+            let bar = window.within("settings").find(part::INDICATOR).bounds();
+            assert!(bar.left() >= nav.left() && bar.right() <= nav.right());
+            assert!(painted_in_the_middle(window, bar), "{direction:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn the_footer_follows_the_padding_given_to_the_rows(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Nav::new("nav")
+                .w(px(260.))
+                .px(px(20.))
+                .entry(NavItem::new("home", "Home"))
+                .footer_entry(NavItem::new("settings", "Settings"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, _| {
+        let (row, footer) = (bounds_of(window, "home"), bounds_of(window, "settings"));
+        assert_eq!(footer.left(), row.left());
+        assert_eq!(footer.right(), row.right());
     });
 }
 
