@@ -37,8 +37,10 @@ accessibility notes: [Adding a component](docs/adding-a-component.md).
   [the desktop page guide](docs/approved-images.md#a-desktop-page).
 - Add the guide as [Writing a page](docs/components/README.md#writing-a-page)
   says, and a row to the table in the skill. `scripts/check-skill.sh` fails
-  until it is there. It checks the table, features, links and manifests, not
-  API names: put a name that matters in a compiled Rust block.
+  until it is there. It checks that every guide is in the
+  table, that file links and literal `features = [...]` lists are real, and
+  the manifests. It doesn't check API names or which row a guide is in: put a
+  name that matters in a compiled Rust block.
 - A guide or skill that names something a change removes or renames changes
   with it.
 
