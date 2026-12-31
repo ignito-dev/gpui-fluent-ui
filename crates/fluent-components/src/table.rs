@@ -377,7 +377,7 @@ impl RowPalette {
 
 /// What a [`TableCellLayout`] puts before its text.
 enum Media {
-    /// A bundled glyph, which the layout sizes and paints in the row's
+    /// A glyph, which the layout sizes and paints in the row's
     /// colour.
     Icon(Box<Icon>),
     /// An avatar, which the layout sizes to the table's tier.
@@ -421,7 +421,7 @@ impl TableCellLayout {
         }
     }
 
-    /// Puts a bundled glyph before the text, at the size the table's tier
+    /// Puts a glyph before the text, at the size the table's tier
     /// draws one and in the row's colour.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.media = Some(Media::Icon(Box::new(icon.into())));

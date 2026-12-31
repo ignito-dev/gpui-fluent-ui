@@ -240,9 +240,11 @@ impl Button {
     /// [`Spinner`], instead of an [`icon`](Self::icon).
     ///
     /// The element is centred in a square the size of the tier's glyph, and
-    /// may be larger than it, as a tiny spinner is on a small button. It is
-    /// painted in its own colours: the button's hover and pressed colours do
-    /// not reach it. Without a label the button is icon-only, as with
+    /// may be larger than it, as a tiny spinner is on a small button. A
+    /// colour set on it stays in every state, also while the button is
+    /// disabled, and an `svg()` needs one. An SVG of your own belongs in
+    /// [`icon`](Self::icon), as [`Icon::from_svg`] or [`Icon::from_path`].
+    /// Without a label the button is icon-only, as with
     /// [`icon`](Self::icon).
     pub fn icon_element(mut self, element: impl IntoElement) -> Self {
         self.icon_element = Some(element.into_any_element());
@@ -1902,7 +1904,7 @@ fn wrapped_label(
 }
 
 fn paint_wrapped_chevron(bounds: Bounds<Pixels>, phase: f32, window: &mut Window, cx: &mut App) {
-    use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, sized_painted, svg_fill};
+    use crate::raster::{ColorKey, RasterKey, f32_bits, paint_svg_keyed, sized_painted};
 
     let scale = window.scale_factor();
     // The split menu half has a border on just one side. Its content can
@@ -1933,7 +1935,7 @@ fn paint_wrapped_chevron(bounds: Bounds<Pixels>, phase: f32, window: &mut Window
                 .load(&IconName::ChevronDown.path())
                 .ok()??;
             let document = std::str::from_utf8(&data).ok()?;
-            let glyph = sized_painted(document, edge, &svg_fill(color));
+            let glyph = sized_painted(document, edge, color, None);
             Some(format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{edge}\"><g transform=\"translate({shift} 0)\">{glyph}</g></svg>",
             ))

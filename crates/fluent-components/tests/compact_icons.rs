@@ -90,6 +90,10 @@ fn buttons() -> Vec<AnyElement> {
         button("cross-20", Icon::new(IconName::Dismiss)),
         button("cross-24", Icon::new(IconName::Dismiss24)),
         button("own", Icon::from_path("app/dismiss-12.svg")),
+        button(
+            "bytes",
+            Icon::from_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#),
+        ),
         button("edge", Icon::new(IconName::Dismiss12).with_edge(px(18.))),
         Button::new("medium")
             .medium()
@@ -119,6 +123,7 @@ fn a_buttons_icon_follows_a_compact_application(cx: &mut TestAppContext) {
             ("cross-24", 16.),
             // A path of the application's own says nothing about its size.
             ("own", 16.),
+            ("bytes", 16.),
             // An edge the application set always wins.
             ("edge", 18.),
         ] {

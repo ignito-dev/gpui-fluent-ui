@@ -139,6 +139,9 @@ fluent-tokens.workspace = true
 fluent-theme.workspace = true
 fluent-assets.workspace = true
 smallvec = "1"
+# Finds an SVG glyph's root element, to size and colour it. usvg, which GPUI
+# draws SVG with, parses with it, so nothing more is compiled.
+roxmltree = "0.21"
 # The pixel buffer GPUI holds a decoded picture in: Image builds one, to give
 # a picture a margin. The same crate and version GPUI itself decodes with,
 # and none of its decoders.

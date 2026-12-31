@@ -1,5 +1,8 @@
-//! Icon: one glyph of the bundled Fluent System Icons, and where an icon
-//! goes beside a label.
+//! Icon: one glyph of the bundled Fluent System Icons or of the
+//! application's own, and where an icon goes beside a label.
+
+use std::fmt;
+use std::sync::Arc;
 
 use fluent_assets::{IconAsset, IconName};
 use fluent_theme::ActiveFluentTheme as _;
@@ -127,6 +130,43 @@ fn drawn_size(path: &str) -> Pixels {
     px(f32::from(size.unwrap_or(unnamed)))
 }
 
+/// Where an icon's drawing comes from.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum IconSource {
+    /// A path the application's `AssetSource` serves.
+    Asset(SharedString),
+    /// An SVG document the application holds.
+    Svg(&'static [u8]),
+    /// A document given to a control at run time: a breadcrumb item's, which
+    /// its overflow menu draws as an icon.
+    #[cfg_attr(not(feature = "breadcrumb"), allow(dead_code))]
+    Shared(Arc<[u8]>),
+}
+
+impl IconSource {
+    /// A bare `svg()` element that draws this source. It has no size or
+    /// colour yet, and paints nothing until it is given a colour.
+    pub(crate) fn svg(&self) -> Svg {
+        match self {
+            Self::Asset(path) => svg().path(path.clone()),
+            // GPUI hashes and copies the bytes on each call.
+            Self::Svg(data) => svg().data(data),
+            Self::Shared(data) => svg().data(data),
+        }
+    }
+}
+
+// Not derived: that would print every byte of a document.
+impl fmt::Debug for IconSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Asset(path) => f.debug_tuple("Asset").field(path).finish(),
+            Self::Svg(data) => write!(f, "Svg({} bytes)", data.len()),
+            Self::Shared(data) => write!(f, "Shared({} bytes)", data.len()),
+        }
+    }
+}
+
 /// Which side of a label a glyph is on.
 ///
 /// The sides are logical: `Before` is where reading starts.
@@ -140,8 +180,9 @@ pub enum IconPosition {
 }
 
 /// An icon glyph: a bundled [`IconName`], with the opt-in `all-icons` feature
-/// any `FluentIcon` of the full set (see [`IconAsset`]), or an
-/// application-supplied SVG path via [`Icon::from_path`].
+/// any `FluentIcon` of the full set (see [`IconAsset`]), or an SVG of the
+/// application's own, from its bytes with [`Icon::from_svg`] or from an asset
+/// path with [`Icon::from_path`].
 ///
 /// The glyph is a square whose edge comes from its size tier, painted in the
 /// theme's primary foreground unless a colour is set. Inside a control, set the
@@ -163,8 +204,8 @@ pub enum IconPosition {
 #[derive(Clone, Debug, IntoElement)]
 #[must_use]
 pub struct Icon {
-    /// The asset path, resolved once from the icon it was made from.
-    path: SharedString,
+    /// The drawing, resolved once from the icon it was made from.
+    source: IconSource,
     /// Whether the path is one of Fluent's, whose name says what size the
     /// drawing was made for.
     fluent: bool,
@@ -194,10 +235,46 @@ impl Icon {
     ///
     /// The path says nothing about the size the drawing was made for: the icon
     /// always fills the edge its control draws icons at. Set
-    /// [`with_edge`](Self::with_edge) for a smaller one.
+    /// [`with_edge`](Self::with_edge) for a smaller one, where the control
+    /// honours it: a breadcrumb item doesn't, and a table or grid cell only
+    /// in a compact application.
     pub fn from_path(path: impl Into<SharedString>) -> Self {
+        Self::from_source(IconSource::Asset(path.into()))
+    }
+
+    /// An icon drawn from the bytes of an application's own SVG document, at
+    /// the medium tier's size. It needs no `AssetSource`.
+    ///
+    /// ```
+    /// use fluent_components::Icon;
+    ///
+    /// // In an application this is `include_bytes!("send.svg")`.
+    /// const SEND: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+    /// <path d="M2 2l16 8-16 8 3-8z"/></svg>"#;
+    ///
+    /// let send = Icon::from_svg(SEND);
+    /// # #[cfg(feature = "button")]
+    /// let button = fluent_components::Button::new("send").icon(send).label("Send");
+    /// ```
+    ///
+    /// Give this to a control's `icon` builder. A control that shows the icon
+    /// colours it in each of its states. An `svg()` element given to `icon_element` keeps
+    /// its own colour in most controls, also when they are disabled.
+    ///
+    /// The glyph is drawn in one colour, from the document's shapes and their
+    /// opacity; its own colours are not used. A `Breadcrumb` item is the
+    /// exception, as with [`from_path`](Self::from_path): there a colour set
+    /// on a shape shows. Draw artwork in several colours with `img`.
+    ///
+    /// The size is as with [`from_path`](Self::from_path).
+    /// [`path`](Self::path) is empty.
+    pub fn from_svg(svg: &'static [u8]) -> Self {
+        Self::from_source(IconSource::Svg(svg))
+    }
+
+    fn from_source(source: IconSource) -> Self {
         Self {
-            path: path.into(),
+            source,
             fluent: false,
             edge: None,
             tier: FluentSize::Medium,
@@ -218,9 +295,18 @@ impl Icon {
         self
     }
 
-    /// The asset path this icon loads.
+    /// The asset path this icon loads, which is empty for an icon made with
+    /// [`from_svg`](Self::from_svg): it loads none.
     pub fn path(&self) -> SharedString {
-        self.path.clone()
+        match &self.source {
+            IconSource::Asset(path) => path.clone(),
+            IconSource::Svg(_) | IconSource::Shared(_) => SharedString::default(),
+        }
+    }
+
+    /// The drawing, for code that stores it or draws it itself.
+    pub(crate) fn source(&self) -> &IconSource {
+        &self.source
     }
 
     /// Whether the path is one of Fluent's (`Icon::new`), as opposed to an
@@ -246,12 +332,12 @@ impl Icon {
         self
     }
 
-    /// Rebuilds a plain icon from a stored path and origin, without any edge,
-    /// colour or style refinement of its own.
-    pub(crate) fn from_stored(path: SharedString, fluent: bool) -> Self {
+    /// Rebuilds a plain icon from a stored source and origin, without any
+    /// edge, colour or style refinement of its own.
+    pub(crate) fn from_stored(source: IconSource, fluent: bool) -> Self {
         Self {
             fluent,
-            ..Self::from_path(path)
+            ..Self::from_source(source)
         }
     }
 
@@ -263,10 +349,13 @@ impl Icon {
 
     /// The edge of the drawing itself in `slot`.
     fn drawn_edge(&self, slot: IconSlot) -> Pixels {
-        self.edge.unwrap_or_else(|| match slot.drawn {
-            Some(scale) if self.fluent => slot.icon.min(drawn_size(&self.path) * scale),
-            _ => slot.icon,
-        })
+        self.edge
+            .unwrap_or_else(|| match (slot.drawn, &self.source) {
+                (Some(scale), IconSource::Asset(path)) if self.fluent => {
+                    slot.icon.min(drawn_size(path) * scale)
+                }
+                _ => slot.icon,
+            })
     }
 
     /// The glyph as a bare element, for a control that has to restyle it
@@ -289,8 +378,8 @@ impl Icon {
         let slot = slot.into();
         let edge = self.drawn_edge(slot);
         let margin = (slot.edge - edge) / 2.;
-        svg()
-            .path(self.path)
+        self.source
+            .svg()
             .size(edge)
             .when(self.edge.is_none() && margin > px(0.), |svg| svg.m(margin))
             .flex_none()

@@ -1,6 +1,7 @@
 //! Unit and rendering tests for [`fluent_components::Icon`], including the
-//! [`Icon::from_path`] custom SVG escape hatch and controls that accept
-//! `impl Into<Icon>`.
+//! [`Icon::from_path`] and [`Icon::from_svg`] custom SVG escape hatches and
+//! controls that accept `impl Into<Icon>`. What colour they are painted in is
+//! `fluent-snapshot`'s `icon_svg` test.
 
 mod common;
 
@@ -22,6 +23,24 @@ use gpui_kit::{
 
 const CUSTOM_PATH: &str = "app-icons/custom.svg";
 const CUSTOM_SELECTED_PATH: &str = "app-icons/custom-selected.svg";
+const DOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>"#;
+const SQUARE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M2 2h16v16H2z"/></svg>"#;
+
+#[test]
+fn from_svg_has_no_asset_path_and_compares_by_document() {
+    let icon = Icon::from_svg(DOT).large().with_edge(px(28.));
+    assert_eq!(icon.path(), "");
+    let debug = format!("{icon:?}");
+    assert!(debug.contains("Svg("), "{debug}");
+
+    let option = |icon| TagPickerOption::new("custom", "Custom").icon(icon);
+    assert_eq!(option(Icon::from_svg(DOT)), option(Icon::from_svg(DOT)));
+    assert_ne!(option(Icon::from_svg(DOT)), option(Icon::from_svg(SQUARE)));
+    assert_ne!(
+        option(Icon::from_svg(DOT)),
+        option(Icon::from_path(CUSTOM_PATH))
+    );
+}
 
 #[test]
 fn from_path_preserves_asset_path_and_builders() {

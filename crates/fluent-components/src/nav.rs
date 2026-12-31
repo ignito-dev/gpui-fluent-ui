@@ -170,7 +170,7 @@ const ROW_BUTTON_PADDING_BOTTOM: Pixels = px(1.);
 
 /// What a row shows before its label.
 enum Glyph {
-    /// A bundled glyph, painted in the row's own colour.
+    /// A glyph, painted in the row's own colour.
     Icon(Box<Icon>),
     /// Anything else, painted as its builder made it.
     Element(AnyElement),
@@ -242,14 +242,17 @@ impl RowName {
 macro_rules! content_builders {
     ($row:ident) => {
         impl $row {
-            /// Shows a bundled glyph before the label, in the row's colour.
+            /// Shows a glyph before the label, in the row's colour. A
+            /// [`NavSubItem`] shows none, as in Fluent.
             pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
                 self.content.icon = Some(Glyph::Icon(Box::new(icon.into())));
                 self
             }
 
-            /// Shows any element before the label: a glyph that is not
-            /// bundled, an avatar. It is painted as it was built.
+            /// Shows any element before the label, such as an avatar. It
+            /// keeps its own colours, also while the row is disabled. A
+            /// [`NavSubItem`] shows none. An SVG of your own belongs in [`icon`](Self::icon), as
+            /// [`Icon::from_svg`] or [`Icon::from_path`].
             pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
                 self.content.icon = Some(Glyph::Element(icon.into_any_element()));
                 self
@@ -284,6 +287,7 @@ macro_rules! row_builders {
         impl $row {
             /// The glyph to show in place of the icon while the row is
             /// selected, which Fluent draws filled and in the brand colour.
+            /// A [`NavSubItem`] shows none.
             pub fn selected_icon(mut self, icon: impl Into<Icon>) -> Self {
                 self.content.selected_icon = Some(icon.into());
                 self
@@ -642,13 +646,16 @@ impl NavAppItem {
         }
     }
 
-    /// Shows a bundled glyph before the label, in the row's colour.
+    /// Shows a glyph before the label, in the row's colour.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(Glyph::Icon(Box::new(icon.into())));
         self
     }
 
-    /// Shows any element before the label: the application's own logo.
+    /// Shows any element before the label: the application's own logo. It
+    /// keeps its own colours. A glyph of one colour that should follow the
+    /// row belongs in [`icon`](Self::icon), as [`Icon::from_svg`] or
+    /// [`Icon::from_path`].
     pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
         self.icon = Some(Glyph::Element(icon.into_any_element()));
         self

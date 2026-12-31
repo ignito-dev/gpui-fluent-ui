@@ -1933,6 +1933,7 @@ dependencies = [
  "image",
  "jiff 1.1.0",
  "raw-window-handle",
+ "roxmltree",
  "serde_json",
  "smallvec",
  "web-time",

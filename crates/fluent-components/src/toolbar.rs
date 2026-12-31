@@ -65,7 +65,7 @@ type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 /// What a toolbar button shows before its label.
 enum Glyph {
-    /// A bundled glyph, painted in the button's glyph colour.
+    /// A glyph, painted in the button's glyph colour.
     Icon(Box<Icon>),
     /// Anything else, in a box whose text colour is the glyph's.
     Element(AnyElement),
@@ -477,8 +477,8 @@ impl ToolbarButton {
         }
     }
 
-    /// Shows a bundled glyph before the label, in the colour the button
-    /// gives its glyph in each state.
+    /// Shows a glyph before the label, in the colour the button gives its
+    /// glyph in each state.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(Glyph::Icon(Box::new(icon.into())));
         self
@@ -491,7 +491,9 @@ impl ToolbarButton {
     /// under the pointer, pressed, checked and disabled. Text follows it,
     /// and so does anything that paints in the window's text colour. GPUI's
     /// `svg()` paints only in a colour set on itself, so one given here
-    /// keeps the colour it was built with.
+    /// keeps the colour it was built with, also while the button is disabled.
+    /// An SVG of your own belongs in [`icon`](Self::icon), as
+    /// [`Icon::from_svg`] or [`Icon::from_path`].
     pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
         self.icon = Some(Glyph::Element(icon.into_any_element()));
         self

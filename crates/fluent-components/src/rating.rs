@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use crate::focus::{focus_outline, is_focus_visible};
 use crate::raster::sized_painted;
-use crate::raster::{ArcStrKey, ColorKey, RasterKey, f32_bits, paint_svg_keyed, svg_fill};
+use crate::raster::{ArcStrKey, ColorKey, RasterKey, f32_bits, paint_svg_keyed};
 use crate::{FluentSize, Sizable, Text, TextRole};
 
 /// The element ids of a rating's parts.
@@ -324,14 +324,9 @@ fn icon(
                 device,
                 scale,
                 |_| {
-                    let mut paint = svg_fill(fill);
-                    if let Some(stroke) = stroke {
-                        // SVG's default stroke is one unit of the icon's own grid
-                        // wide, which is what Fluent leaves it at.
-                        paint.push(' ');
-                        paint.push_str(&svg_fill(stroke).replace("fill", "stroke"));
-                    }
-                    Some(sized_painted(&document, device, &paint))
+                    // SVG's default stroke is one unit of the icon's own grid
+                    // wide, which is what Fluent leaves it at.
+                    Some(sized_painted(&document, device, fill, stroke))
                 },
                 window,
                 cx,
@@ -416,7 +411,7 @@ impl Rating {
 
     /// Draws the stars with other icons, from their SVG documents: `filled`
     /// for a chosen star and `outline` for the rest. Both are painted in the
-    /// rating's colour, over any colour they were given.
+    /// rating's colour, except a shape with a colour of its own.
     pub fn icon_svg(mut self, filled: impl Into<Arc<[u8]>>, outline: impl Into<Arc<[u8]>>) -> Self {
         self.icons = Icons {
             filled: document(filled.into(), STAR_FILLED),
@@ -753,7 +748,7 @@ impl RatingDisplay {
     }
 
     /// Draws the stars with another icon, from its SVG document, painted in
-    /// the display's colours.
+    /// the display's colours, except a shape with a colour of its own.
     pub fn icon_svg(mut self, svg: impl Into<Arc<[u8]>>) -> Self {
         self.icon = Some(document(svg.into(), STAR_FILLED));
         self

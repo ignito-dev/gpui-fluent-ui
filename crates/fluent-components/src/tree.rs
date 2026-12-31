@@ -1383,8 +1383,11 @@ impl TreeItemLayout {
         self
     }
 
-    /// Puts an element where the icon before the label goes: a glyph that is
-    /// not among the bundled icons. It is drawn as it is given.
+    /// Puts an element where the icon before the label goes, such as an
+    /// avatar. It is drawn as it is given and keeps its own colours, also
+    /// while the row is disabled. Only a bare `svg()` with no colour follows
+    /// the row, in High Contrast. An SVG of your own belongs in
+    /// [`icon`](Self::icon), as [`Icon::from_svg`] or [`Icon::from_path`].
     ///
     /// It keeps its width beside a label that is too long. An element wider
     /// than the row itself shrinks to the row, for as far as its own content
@@ -1401,7 +1404,9 @@ impl TreeItemLayout {
         self
     }
 
-    /// Puts an element where the icon after the label goes.
+    /// Puts an element where the icon after the label goes. It keeps its own
+    /// colours, as [`icon_element`](Self::icon_element) does; an SVG of your
+    /// own belongs in [`icon_after`](Self::icon_after).
     pub fn icon_after_element(mut self, icon: impl IntoElement) -> Self {
         self.icon_after = Some(Glyph::Element(icon.into_any_element()));
         self

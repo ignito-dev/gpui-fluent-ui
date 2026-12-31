@@ -172,10 +172,11 @@ impl Eq for OptionMedia {}
 #[derive(Clone, Debug)]
 struct OptionIcon(Box<Icon>);
 
-/// Two options' icons are the same when they resolve to the same asset path.
+/// Two options' icons are the same when they draw the same asset path or the
+/// same SVG document.
 impl PartialEq for OptionIcon {
     fn eq(&self, other: &Self) -> bool {
-        self.0.path() == other.0.path()
+        self.0.source() == other.0.source()
     }
 }
 

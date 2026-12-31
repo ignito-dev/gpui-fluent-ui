@@ -54,3 +54,8 @@ harness = false
 name = "reference_cases"
 path = "tests/reference_cases.rs"
 harness = false
+
+[[test]]
+name = "icon_svg"
+path = "tests/icon_svg.rs"
+harness = false

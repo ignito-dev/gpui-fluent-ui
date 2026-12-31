@@ -161,8 +161,9 @@
 //! # Every Fluent System Icon
 //!
 //! By default, `gpui-fluent-ui` bundles only the glyphs the components
-//! themselves draw ([`assets::IconName`]); applications can also load their
-//! own SVGs through [`component::Icon::from_path`].
+//! themselves draw ([`assets::IconName`]); applications can also draw their
+//! own SVGs with [`component::Icon::from_svg`] (from bytes) or
+//! [`component::Icon::from_path`] (from an asset path).
 //!
 //! Turn on the opt-in `all-icons` feature to include every Fluent System Icon
 //! — 22,143 files in every size and style, as `assets::FluentIcon`, one
