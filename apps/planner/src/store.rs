@@ -86,20 +86,18 @@ impl Store {
         cx: &mut Context<Self>,
     ) -> Self {
         theme::apply(workspace.settings(), cx);
-        // GPUI blocks the main thread during shutdown. The final write
-        // must finish without a foreground task or another store update.
-        let quit = cx.on_app_quit(|store, cx| {
+        // GPUI gives the tasks of quit handlers 200 ms in all, which a slow
+        // disk can exceed. So the final write happens here, in the handler
+        // itself, and quitting waits for it and for any save under way.
+        let quit = cx.on_app_quit(|store, _| {
             store.quitting = true;
-            let Some(file) = store.file.clone().filter(|_| store.has_unsaved_changes()) else {
-                return Task::ready(());
-            };
-            let revision = store.revision;
-            let workspace = store.workspace.clone();
-            cx.background_spawn(async move {
-                if let Err(error) = file.save(revision, &workspace) {
-                    eprintln!("planner: could not save workspace on quit: {error}");
-                }
-            })
+            if store.has_unsaved_changes()
+                && let Some(file) = &store.file
+                && let Err(error) = file.save(store.revision, &store.workspace)
+            {
+                eprintln!("planner: could not save workspace on quit: {error}");
+            }
+            Task::ready(())
         });
         let mut store = Self {
             profile_image: workspace.settings().profile_photo().and_then(photo::image),
