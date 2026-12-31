@@ -2015,6 +2015,12 @@ fn shadow_strips(border: Pixels, radius: Pixels, elevation: Vec<BoxShadow>) -> V
     ]
 }
 
+/// Whether `number` stands in `name` as a number of its own.
+fn holds_number(name: &str, number: &str) -> bool {
+    name.split(|c: char| !c.is_numeric())
+        .any(|run| run == number)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2055,10 +2061,4 @@ mod tests {
         let hidden = overflowing(&[80.; 4], Some(0), 330., 30.);
         assert_eq!(hidden, [false; 4]);
     }
-}
-
-/// Whether `number` stands in `name` as a number of its own.
-fn holds_number(name: &str, number: &str) -> bool {
-    name.split(|c: char| !c.is_numeric())
-        .any(|run| run == number)
 }

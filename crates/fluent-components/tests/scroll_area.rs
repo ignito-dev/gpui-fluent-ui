@@ -277,7 +277,7 @@ fn a_named_tab_stop_is_read_with_a_pages_keys(cx: &mut TestAppContext) {
         let viewport = window.within("area").find(part::SCROLL_AREA_VIEWPORT);
         assert_eq!(viewport.focused(), Some(true));
         assert_eq!(viewport.role(), Some(Role::Region));
-        assert_eq!(viewport.label().as_deref(), Some("Server log"));
+        assert_eq!(viewport.label(), Some("Server log"));
     });
     press(cx, "end");
     assert_eq!(handle.offset().y, HEIGHT - ROW * 10.);
