@@ -48,6 +48,39 @@ pub fn lead(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(Text::new(format!("File list width: {:.0} px", f32::from(current))).secondary())
 }
 
+/// `start_fraction` and `on_resize_fraction` keep one number that fits any
+/// window size.
+pub fn share(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let share = window.use_keyed_state("splitter-example/share", cx, |_, _| 0.3_f32);
+    let current = *share.read(cx);
+    let theme = cx.fluent();
+    stack(Space::S)
+        .w_full()
+        .child(
+            div()
+                .w_full()
+                .h(SPLITTER_SPECIMEN_ROOM.height)
+                .rounded(theme.radius.medium)
+                .border(theme.stroke.thin)
+                .border_color(theme.colors.neutral_stroke_2)
+                .overflow_hidden()
+                .child(
+                    Splitter::new("splitter-example/mail")
+                        .accessibility_label("Resize message list")
+                        .start(div().p(Space::M).child(Text::new("Messages")))
+                        .end(div().p(Space::M).child(Text::new("Message")))
+                        .start_fraction(current)
+                        .on_resize_fraction(move |new, _, cx| {
+                            share.update(cx, |share, cx| {
+                                *share = *new;
+                                cx.notify();
+                            })
+                        }),
+                ),
+        )
+        .child(Text::new(format!("Message list share: {:.0}%", current * 100.)).secondary())
+}
+
 /// Focus the divider and use Left or Right to resize the file list.
 pub fn direct_focus(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let focus = window.use_keyed_state("files/divider", cx, |_, cx| cx.focus_handle());

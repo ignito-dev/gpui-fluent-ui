@@ -193,6 +193,7 @@ impl Render for SplitterPage {
         )
         .examples([
             example!(lead, splitter::lead(window, cx)),
+            example!("Share of the space", splitter::share(window, cx)),
             example!("Focus the divider", splitter::direct_focus(window, cx)),
         ]);
         specimen::component_page(&self.scroll, header, [side_by_side, stacked]).into_any_element()

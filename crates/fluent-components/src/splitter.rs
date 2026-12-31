@@ -13,7 +13,9 @@
 //!
 //! The sizes are kept between frames under the splitter's id. The splitter
 //! tells the application the start pane's size after each move, through
-//! [`on_resize`](Splitter::on_resize); keeping it is the application's.
+//! [`on_resize`](Splitter::on_resize), and its share of the splitter through
+//! [`on_resize_fraction`](Splitter::on_resize_fraction); keeping either is the
+//! application's.
 
 use std::rc::Rc;
 
@@ -26,7 +28,7 @@ use gpui_kit::{
     AnyElement, App, Axis, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Pixels, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, accesskit, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::focus::{is_focus_visible, outline};
@@ -56,6 +58,14 @@ const DEFAULT_LABEL: &str = "Resize";
 const DEFAULT_MIN_SIZE: Pixels = px(100.);
 
 type ResizeHandler = Rc<dyn Fn(&Pixels, &mut Window, &mut App)>;
+type FractionHandler = Rc<dyn Fn(&f32, &mut Window, &mut App)>;
+
+/// The start pane's size as the caller gave it.
+#[derive(Clone, Copy, PartialEq)]
+enum StartSize {
+    Pixels(Pixels),
+    Fraction(f32),
+}
 
 /// A Fluent splitter: a start and an end pane, and the line between them.
 ///
@@ -82,10 +92,11 @@ pub struct Splitter {
     axis: Axis,
     start: Option<AnyElement>,
     end: Option<AnyElement>,
-    start_size: Option<Pixels>,
+    start_size: Option<StartSize>,
     min_size: Option<Pixels>,
     accessibility_label: Option<SharedString>,
     on_resize: Option<ResizeHandler>,
+    on_resize_fraction: Option<FractionHandler>,
     style: StyleRefinement,
 }
 
@@ -102,6 +113,7 @@ impl Splitter {
             min_size: None,
             accessibility_label: None,
             on_resize: None,
+            on_resize_fraction: None,
             style: StyleRefinement::default(),
         }
     }
@@ -143,8 +155,28 @@ impl Splitter {
 
     /// How wide (or tall) the start pane is. Without it the panes share the
     /// room equally; changing it on a later render resizes the start pane.
+    ///
+    /// When the splitter's room changes, both panes grow or shrink in
+    /// proportion. Of this and [`start_fraction`](Self::start_fraction), the
+    /// one called last counts.
     pub fn start_size(mut self, size: Pixels) -> Self {
-        self.start_size = Some(size);
+        self.start_size = Some(StartSize::Pixels(size));
+        self
+    }
+
+    /// The start pane's share of the splitter's width (or height), from 0 to
+    /// 1; changing it on a later render resizes the start pane. One saved
+    /// number then fits a window of any size.
+    ///
+    /// The splitter holds on to this share, or the one the user moved the line
+    /// to since: a room too small for it gives each pane its
+    /// [least size](Self::min_size), and a larger one brings the share back.
+    /// A number below 0 counts as 0 and one above 1 as 1; NaN is ignored. Of
+    /// this and [`start_size`](Self::start_size), the one called last counts.
+    pub fn start_fraction(mut self, fraction: f32) -> Self {
+        if !fraction.is_nan() {
+            self.start_size = Some(StartSize::Fraction(fraction.clamp(0., 1.)));
+        }
         self
     }
 
@@ -167,6 +199,20 @@ impl Splitter {
         self.on_resize = Some(Rc::new(handler));
         self
     }
+
+    /// Called with the start pane's share of the splitter, from 0 to 1, when
+    /// the user moves the line: at the end of a drag and at each key.
+    ///
+    /// A resized container does not call it, so a small window never replaces
+    /// the share the user chose. Save this number and give it back to
+    /// [`start_fraction`](Self::start_fraction).
+    pub fn on_resize_fraction(
+        mut self,
+        handler: impl Fn(&f32, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_resize_fraction = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl Styled for Splitter {
@@ -182,6 +228,8 @@ struct Line {
     focus: FocusHandle,
     label: SharedString,
     on_resize: Option<ResizeHandler>,
+    on_resize_fraction: Option<FractionHandler>,
+    sync: Entity<SyncState>,
 }
 
 impl Line {
@@ -230,6 +278,18 @@ impl Line {
         if let Some(handler) = &self.on_resize {
             let size = Self::start_size(&self.state, start_ix, cx);
             handler(&size, window, cx);
+        }
+        // A key that could not move the line leaves the share alone: in a
+        // small window the line sits at a least size, not where it was asked.
+        if Self::start_size(&self.state, start_ix, cx) != current {
+            user_moved(
+                &self.state,
+                start_ix,
+                &self.sync,
+                self.on_resize_fraction.as_ref(),
+                window,
+                cx,
+            );
         }
     }
 
@@ -326,9 +386,48 @@ impl Line {
     }
 }
 
-/// Tracks caller-supplied `start_size`, container size, and layout direction across frames.
+/// Where the line goes for a share of `total`, with both panes at least `min`.
+fn share_of(share: f32, total: Pixels, min: Pixels) -> Pixels {
+    let min = min.min(total / 2.);
+    (total * share).max(min).min(total - min)
+}
+
+/// Records where the user left the line, and reports it as a share.
+fn user_moved(
+    state: &Entity<ResizableState>,
+    start_ix: usize,
+    sync: &Entity<SyncState>,
+    handler: Option<&FractionHandler>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let total = state.read(cx).container_size();
+    if total <= px(0.) {
+        return;
+    }
+    let size = Line::start_size(state, start_ix, cx);
+    let share = (size / total).clamp(0., 1.);
+    let changed = sync.update(cx, |sync, _| match sync.share {
+        // A drag that ends where the line already was, at a least size.
+        Some(wanted) if (share_of(wanted, total, sync.min) - size).abs() <= px(0.5) => false,
+        Some(_) => {
+            sync.share = Some(share);
+            true
+        }
+        None => true,
+    });
+    if changed && let Some(handler) = handler {
+        handler(&share, window, cx);
+    }
+}
+
+/// Tracks the caller's start size, container size, and layout direction across frames.
 struct SyncState {
-    last_start_size: Option<Pixels>,
+    last_start_size: Option<StartSize>,
+    /// The share to hold the start pane at, when the caller sizes by share.
+    share: Option<f32>,
+    /// The least size of a pane, as the caller asked for it.
+    min: Pixels,
     last_container_size: Pixels,
     last_rtl: bool,
 }
@@ -343,8 +442,15 @@ impl RenderOnce for Splitter {
             })
             .clone();
         let initial_start = self.start_size;
+        let asked_min = self.min_size.unwrap_or(DEFAULT_MIN_SIZE).max(px(0.));
+        let share_of_start = |start: Option<StartSize>| match start {
+            Some(StartSize::Fraction(share)) => Some(share),
+            _ => None,
+        };
         let sync = window.use_keyed_state((self.id.clone(), "sync"), cx, |_, _| SyncState {
             last_start_size: initial_start,
+            share: share_of_start(initial_start),
+            min: asked_min,
             last_container_size: px(0.),
             last_rtl: rtl,
         });
@@ -366,20 +472,41 @@ impl RenderOnce for Splitter {
                 });
             }
         }
-        // When `start_size` changes on a later rebuild, move the start pane to
-        // match so `on_resize` -> store -> `start_size` and programmatic
+        // When the start size changes on a later rebuild, move the start pane
+        // to match so `on_resize` -> store -> `start_size` and programmatic
         // updates round-trip cleanly.
-        let changed_start = sync.update(cx, |sync, _| {
-            if sync.last_start_size != self.start_size {
+        let (changed_start, share) = sync.update(cx, |sync, _| {
+            sync.min = asked_min;
+            let changed = if sync.last_start_size != self.start_size {
                 sync.last_start_size = self.start_size;
-                self.start_size
+                sync.share = share_of_start(self.start_size);
+                match self.start_size {
+                    Some(StartSize::Pixels(size)) => Some(size),
+                    _ => None,
+                }
             } else {
                 None
-            }
+            };
+            (changed, sync.share)
         });
         if let Some(target) = changed_start
             && container > px(0.)
         {
+            let current = Line::start_size(&state, start_ix, cx);
+            if (current - target).abs() > px(0.5) {
+                state.update(cx, |state, cx| {
+                    state.resize_panel(start_ix, target, window, cx)
+                });
+            }
+        }
+        // A share is held by moving the line whenever the pane is elsewhere:
+        // after a new share from the caller, and after a resize, where Base
+        // keeps the proportion of panes that a least size had clamped.
+        if let Some(share) = share
+            && container > px(0.)
+            && !state.read(cx).is_resizing()
+        {
+            let target = share_of(share, container, asked_min);
             let current = Line::start_size(&state, start_ix, cx);
             if (current - target).abs() > px(0.5) {
                 state.update(cx, |state, cx| {
@@ -421,13 +548,14 @@ impl RenderOnce for Splitter {
                 .accessibility_label
                 .unwrap_or_else(|| DEFAULT_LABEL.into()),
             on_resize: self.on_resize.clone(),
+            on_resize_fraction: self.on_resize_fraction.clone(),
+            sync: sync.clone(),
         });
 
-        let min = self.min_size.unwrap_or(DEFAULT_MIN_SIZE).max(px(0.));
         let min = if container > px(0.) {
-            min.min(container / 2.)
+            asked_min.min(container / 2.)
         } else {
-            min
+            asked_min
         };
         let range = |panel: gpui_kit::base::ResizablePanel| panel.size_range(min..Pixels::MAX);
         let pane = |id: &'static str, content: Option<AnyElement>| {
@@ -438,12 +566,25 @@ impl RenderOnce for Splitter {
                 .overflow_hidden()
                 .children(content)
         };
-        let start = range(resizable_panel())
-            .when_some(self.start_size, |panel, size| panel.size(size))
+        // Before the first layout there is no width to take a share of, so
+        // flex divides the room: the first frame already has the right panes.
+        let unmeasured = share.filter(|_| container <= px(0.));
+        let grow = |panel: gpui_kit::base::ResizablePanel, grow: Option<f32>| {
+            panel.when_some(grow, |panel, grow| {
+                panel.flex_basis(relative(0.)).flex_grow(grow)
+            })
+        };
+        let start = grow(range(resizable_panel()), unmeasured)
+            .when_some(self.start_size, |panel, size| match size {
+                StartSize::Pixels(size) => panel.size(size),
+                StartSize::Fraction(_) => panel,
+            })
             .child(pane(part::START, self.start));
-        let end = range(resizable_panel()).child(pane(part::END, self.end));
+        let end = grow(range(resizable_panel()), unmeasured.map(|share| 1. - share))
+            .child(pane(part::END, self.end));
 
         let on_resize = self.on_resize;
+        let on_resize_fraction = self.on_resize_fraction;
         div()
             .id(self.id.clone())
             .test_support()
@@ -460,6 +601,14 @@ impl RenderOnce for Splitter {
                             let size = Line::start_size(state, start_ix, cx);
                             handler(&size, window, cx);
                         }
+                        user_moved(
+                            state,
+                            start_ix,
+                            &sync,
+                            on_resize_fraction.as_ref(),
+                            window,
+                            cx,
+                        );
                     })
                     .map(|group| {
                         if rtl {

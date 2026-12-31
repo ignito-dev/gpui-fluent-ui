@@ -6,7 +6,7 @@
 
 mod common;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use common::{PaintedBox, bounds_of, mount, on, painted_boxes};
@@ -15,8 +15,8 @@ use fluent_components::splitter::part;
 use fluent_theme::ActiveFluentTheme as _;
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, Axis, Bounds, Hsla, IntoElement as _, MouseButton, ParentElement as _, Pixels,
-    Role, Styled as _, TestAppContext, Window, div, point, px, size,
+    Along as _, AnyWindowHandle, Axis, Bounds, Hsla, IntoElement as _, MouseButton,
+    ParentElement as _, Pixels, Role, Styled as _, TestAppContext, Window, div, point, px, size,
 };
 
 /// The room the splitter shares in every test.
@@ -640,4 +640,272 @@ fn direct_focus_resizes_without_tabbing_through_the_start_pane(cx: &mut TestAppC
         window.press("shift-tab", cx);
         assert_eq!(window.find("before").focused(), Some(true));
     });
+}
+
+/// A splitter sized by share in a box of the given size, telling `shares` and
+/// `sizes` what it reports.
+struct Shared {
+    window: AnyWindowHandle,
+    /// The splitter's box.
+    room: Rc<Cell<(f32, f32)>>,
+    /// What `start_fraction` is given.
+    share: Rc<Cell<f32>>,
+    shares: Rc<RefCell<Vec<f32>>>,
+    sizes: Rc<RefCell<Vec<Pixels>>>,
+}
+
+fn mount_shared(cx: &mut TestAppContext, axis: Axis, share: f32) -> Shared {
+    let room = Rc::new(Cell::new(ROOM));
+    let share = Rc::new(Cell::new(share));
+    let shares = Rc::new(RefCell::new(Vec::new()));
+    let sizes = Rc::new(RefCell::new(Vec::new()));
+    let window = mount(cx, size(px(1300.), px(700.)), {
+        let (room, share) = (room.clone(), share.clone());
+        let (shares, sizes) = (shares.clone(), sizes.clone());
+        move |_, _| {
+            let (shares, sizes) = (shares.clone(), sizes.clone());
+            let (width, height) = room.get();
+            vec![
+                div()
+                    .w(px(width))
+                    .h(px(height))
+                    .child(
+                        Splitter::new("split")
+                            .axis(axis)
+                            .start(div().size_full())
+                            .end(div().size_full())
+                            .start_fraction(share.get())
+                            .on_resize(move |size, _, _| sizes.borrow_mut().push(*size))
+                            .on_resize_fraction(move |share, _, _| {
+                                shares.borrow_mut().push(*share)
+                            }),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+    Shared {
+        window,
+        room,
+        share,
+        shares,
+        sizes,
+    }
+}
+
+impl Shared {
+    /// Draws until the panes settle, and reads the start pane's length.
+    fn start(&self, cx: &mut TestAppContext, axis: Axis) -> Pixels {
+        for _ in 0..4 {
+            on(cx, self.window, |window, cx| window.render_frame(cx));
+            cx.run_until_parked();
+        }
+        on(cx, self.window, |window, _| {
+            window
+                .within("split")
+                .find(part::START)
+                .bounds()
+                .size
+                .along(axis)
+        })
+    }
+
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        on(cx, self.window, |window, cx| {
+            window.press(key, cx);
+            window.render_frame(cx);
+        });
+    }
+}
+
+/// `start_fraction` divides the splitter from its first frame, side by side
+/// and stacked, and the line's value is that share in percent.
+#[gpui_kit::test]
+fn start_fraction_sizes_the_start_pane_by_share(cx: &mut TestAppContext) {
+    for (axis, length) in [(Axis::Horizontal, ROOM.0), (Axis::Vertical, ROOM.1)] {
+        let split = mount_shared(cx, axis, 0.6);
+        on(cx, split.window, |window, _| {
+            let start = window.within("split").find(part::START).bounds();
+            assert_eq!(start.size.along(axis), px(length * 0.6), "first frame");
+        });
+        assert_eq!(split.start(cx, axis), px(length * 0.6));
+        on(cx, split.window, |window, _| {
+            let line = window.within("split").find(part::LINE);
+            assert_eq!(line.numeric_value(), Some(60.));
+        });
+        assert!(split.shares.borrow().is_empty(), "nobody moved the line");
+        assert!(split.sizes.borrow().is_empty(), "nothing resized");
+    }
+}
+
+/// Numbers outside 0 to 1 are the nearest end, which the least size of a
+/// pane then limits; NaN is as if not called.
+#[gpui_kit::test]
+fn start_fraction_is_clamped_and_nan_is_ignored(cx: &mut TestAppContext) {
+    for (share, width) in [
+        (-1., 100.),
+        (0., 100.),
+        (f32::NEG_INFINITY, 100.),
+        (1., 500.),
+        (7., 500.),
+        (f32::INFINITY, 500.),
+        (f32::NAN, 300.),
+    ] {
+        let split = mount_shared(cx, Axis::Horizontal, share);
+        assert_eq!(split.start(cx, Axis::Horizontal), px(width), "{share}");
+    }
+}
+
+/// The share stays when the room changes. A room too small for it gives the
+/// pane its least size, and a larger one brings the share back. Only
+/// `on_resize` hears of it.
+#[gpui_kit::test]
+fn the_share_stays_when_the_room_changes(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.25);
+    assert_eq!(split.start(cx, Axis::Horizontal), px(150.));
+    split.room.set((1200., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(300.));
+    assert_eq!(split.sizes.borrow().last(), Some(&px(300.)));
+    split.room.set((240., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(100.));
+    split.room.set((160., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(80.));
+    split.room.set((800., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(200.));
+    assert_eq!(split.sizes.borrow().last(), Some(&px(200.)));
+    assert!(split.shares.borrow().is_empty());
+}
+
+/// Keys step by 16px, as with a pixel size, and report the share; the share
+/// the user chose is the one a resize holds.
+#[gpui_kit::test]
+fn keys_and_drags_report_the_share_and_it_is_held(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.5);
+    split.start(cx, Axis::Horizontal);
+    split.press(cx, "tab");
+    split.press(cx, "right");
+    assert_eq!(split.shares.borrow().as_slice(), [316. / 600.]);
+    assert_eq!(split.sizes.borrow().last(), Some(&px(316.)));
+    split.room.set((1200., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(632.));
+
+    on(cx, split.window, |window, cx| {
+        let from = line(window).center();
+        window.drag(from, point(from.x - px(332.), from.y), cx);
+        window.render_frame(cx);
+    });
+    // The pointer started on the middle of the 1px line.
+    let dragged = *split.shares.borrow().last().expect("a share");
+    assert!((dragged - 0.25).abs() < 0.001, "{dragged}");
+    split.room.set((600., 300.));
+    let held = split.start(cx, Axis::Horizontal);
+    assert!((held - px(150.)).abs() <= px(1.), "{held:?}");
+}
+
+/// In a room that holds the pane at its least size, a key that cannot move
+/// the line does not replace the share.
+#[gpui_kit::test]
+fn a_key_that_cannot_move_the_line_keeps_the_share(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.2);
+    split.room.set((300., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(100.));
+    split.press(cx, "tab");
+    split.press(cx, "left");
+    split.press(cx, "home");
+    assert!(split.shares.borrow().is_empty());
+    split.room.set((1000., 300.));
+    assert_eq!(split.start(cx, Axis::Horizontal), px(200.));
+}
+
+/// A new `start_fraction` on a later render moves the line, and calls nothing.
+#[gpui_kit::test]
+fn changing_start_fraction_moves_the_line(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.5);
+    split.start(cx, Axis::Horizontal);
+    split.share.set(0.75);
+    assert_eq!(split.start(cx, Axis::Horizontal), px(450.));
+    assert!(split.shares.borrow().is_empty());
+    assert!(split.sizes.borrow().is_empty());
+}
+
+/// Of `start_size` and `start_fraction`, the one called last counts, and a
+/// NaN share leaves the pixel size in place.
+#[gpui_kit::test]
+fn the_last_start_size_called_counts(cx: &mut TestAppContext) {
+    for (case, width) in [(0, 150.), (1, 220.), (2, 220.)] {
+        let window = mount(cx, size(px(700.), px(400.)), move |_, _| {
+            let splitter = Splitter::new("split")
+                .start(div().size_full())
+                .end(div().size_full());
+            let splitter = match case {
+                0 => splitter.start_size(px(220.)).start_fraction(0.25),
+                1 => splitter.start_fraction(0.25).start_size(px(220.)),
+                _ => splitter.start_size(px(220.)).start_fraction(f32::NAN),
+            };
+            vec![
+                div()
+                    .w(px(ROOM.0))
+                    .h(px(ROOM.1))
+                    .child(splitter)
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, |window, cx| {
+            window.render_frame(cx);
+            let start = window.within("split").find(part::START).bounds();
+            assert_eq!(start.size.width, px(width), "case {case}");
+        });
+    }
+}
+
+/// Right to left, the share is still the start pane's, on the right edge, and
+/// Left grows it.
+#[gpui_kit::test]
+fn a_share_is_the_start_panes_right_to_left(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::base::LayoutDirection::set_global(gpui_kit::base::LayoutDirection::Rtl, cx)
+    });
+    let split = mount_shared(cx, Axis::Horizontal, 0.25);
+    assert_eq!(split.start(cx, Axis::Horizontal), px(150.));
+    on(cx, split.window, |window, _| {
+        let room = bounds_of(window, "split");
+        let start = window.within("split").find(part::START).bounds();
+        assert_eq!(start.right(), room.right());
+    });
+    split.press(cx, "tab");
+    split.press(cx, "left");
+    assert_eq!(split.shares.borrow().as_slice(), [166. / 600.]);
+}
+
+/// Without `start_fraction`, `on_resize_fraction` still reports the share.
+#[gpui_kit::test]
+fn a_pixel_splitter_can_report_its_share(cx: &mut TestAppContext) {
+    let shares = Rc::new(RefCell::new(Vec::new()));
+    let window = mount(cx, size(px(700.), px(400.)), {
+        let shares = shares.clone();
+        move |_, _| {
+            let shares = shares.clone();
+            vec![
+                div()
+                    .w(px(ROOM.0))
+                    .h(px(ROOM.1))
+                    .child(
+                        Splitter::new("split")
+                            .start(div().size_full())
+                            .end(div().size_full())
+                            .start_size(px(200.))
+                            .on_resize_fraction(move |share, _, _| {
+                                shares.borrow_mut().push(*share)
+                            }),
+                    )
+                    .into_any_element(),
+            ]
+        }
+    });
+    on(cx, window, |window, cx| {
+        window.press("tab", cx);
+        window.press("right", cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(shares.borrow().as_slice(), [216. / 600.]);
 }

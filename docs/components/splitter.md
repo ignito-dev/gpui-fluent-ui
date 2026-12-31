@@ -67,11 +67,59 @@ impl Render for MailLayout {
 | The panes | `start(impl IntoElement)`, `end(impl IntoElement)` | each fills its pane, clipped to it |
 | Which way | `axis(Axis)`, `vertical()` | side by side by default; `vertical()` puts the start pane on top |
 | The start pane's size | `start_size(Pixels)` | the panes share the room equally without it; updating it on a later render resizes the start pane |
+| The start pane's share | `start_fraction(f32)` | 0 to 1, in place of a pixel size; [below](#by-share-of-the-space) |
 | The least size of a pane | `min_size(Pixels)` | 100px by default, applied to both panes and clamped to at most half the container |
 | The line's name | `accessibility_label(impl Into<SharedString>)` | "Resize" by default |
 | After a move | `on_resize(Fn(&Pixels, &mut Window, &mut App))` | the start pane's size, at the end of a drag, at each key, and when the container resizes |
+| After the user moves it | `on_resize_fraction(Fn(&f32, &mut Window, &mut App))` | the start pane's share, at the end of a drag and at each key |
 
 `Splitter` is `Styled`, and fills its parent. Reader: `is_vertical()`.
+
+## By share of the space
+
+Save one number that fits a window of any size: give it to `start_fraction`
+and keep what `on_resize_fraction` reports.
+
+```rust
+use gpui_fluent_ui::{
+    component::{Splitter, Text},
+    *,
+};
+
+struct MailLayout {
+    folder_share: f32,
+}
+
+impl Render for MailLayout {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            Splitter::new("views")
+                .start(Text::new("Folders"))
+                .end(Text::new("Messages"))
+                .start_fraction(self.folder_share)
+                .accessibility_label("Resize the folder pane")
+                .on_resize_fraction(cx.listener(|this, share: &f32, _, _| {
+                    this.folder_share = *share;
+                })),
+        )
+    }
+}
+```
+
+- The share is the start pane's part of the splitter's width, or height when
+  vertical. Right to left it is still the start pane's, on the right edge.
+- When the splitter grows or shrinks, the share stays. A pixel size set with
+  `start_size` also keeps its share of a resized splitter; the difference is
+  what you save.
+- A splitter too small for the share gives each pane its least size (at most
+  half the splitter each). The share comes back when there is room, and
+  `on_resize_fraction` is not called, so the saved number is not replaced.
+- A number below 0 counts as 0, above 1 as 1, and NaN is ignored. The least
+  pane size applies on top, so 0 does not hide a pane.
+- Of `start_size` and `start_fraction`, the one called last counts. So
+  `.start_size(px(320.)).when_some(saved, Splitter::start_fraction)` uses the
+  saved share when there is one.
+- Arrow keys still move the line 16px, and report the new share.
 
 ## Keyboard and accessibility
 
