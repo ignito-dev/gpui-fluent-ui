@@ -16,7 +16,12 @@
 //! expander's own.
 //!
 //! GPUI has no "labelled by", so a card cannot name its control by its
-//! title: give the control the title as its accessibility label.
+//! title: give the control the title as its accessibility label, or give the
+//! card one of the controls it can set up itself
+//! ([`SettingsCard::field_control`]).
+//!
+//! A card says what is wrong with its setting as a [`Field`](crate::Field)
+//! does: see [`SettingsCard::with_validation`].
 
 use std::rc::Rc;
 
@@ -27,16 +32,22 @@ use gpui_kit::base::{
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Pixels, RenderOnce, SharedString,
+    KeyDownEvent, ParentElement as _, Pixels, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Transformation, Window, div,
     prelude::FluentBuilder as _, px, radians, svg,
 };
 
+use crate::field::{
+    ControlContext, PlaceControl, place_control, validation_icon_top, validation_message,
+};
 use crate::icon::IconSlot;
 use crate::layout::SizeClass;
 use crate::pointer::{Hover, HoverStyle as _};
 use crate::size::resolve_control_size;
-use crate::{FluentSize, Icon, IconName, Sizable, Text, TextRole, focus::is_focus_visible};
+use crate::{
+    FieldControl, FieldValidationState, FluentSize, Icon, IconName, Sizable, Text, TextRole,
+    focus::is_focus_visible,
+};
 
 /// The element ids of a settings card's parts, below the card's own id.
 ///
@@ -66,6 +77,10 @@ pub mod part {
     pub const FOCUS_INDICATOR: &str = "focus-indicator";
     /// The line above each of an open expander's items, numbered from 0.
     pub const SEPARATOR: &str = "separator";
+    /// The validation message, with its icon at its start.
+    pub const VALIDATION_MESSAGE: &str = crate::field::part::VALIDATION_MESSAGE;
+    /// The validation message's icon.
+    pub const VALIDATION_MESSAGE_ICON: &str = crate::field::part::VALIDATION_MESSAGE_ICON;
 }
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -78,6 +93,49 @@ struct Content {
     title: Option<SharedString>,
     description: Option<SharedString>,
     control: Option<AnyElement>,
+    validation: Option<(FieldValidationState, SharedString)>,
+}
+
+/// A validation message with its verdict in words.
+fn words(state: FieldValidationState, message: &str) -> String {
+    match state.word() {
+        Some(word) => format!("{word}: {message}"),
+        None => message.to_string(),
+    }
+}
+
+impl Content {
+    /// The validation message with its verdict in words, then the
+    /// description: what there is to say of the setting beyond its name.
+    fn said(&self) -> impl Iterator<Item = String> {
+        let message = self
+            .validation
+            .as_ref()
+            .map(|(state, message)| words(*state, message));
+        let description = self.description.as_ref().map(|text| text.to_string());
+        message.into_iter().chain(description)
+    }
+
+    fn accessible_description(&self) -> Option<SharedString> {
+        let sentences: Vec<String> = self.said().collect();
+        (!sentences.is_empty()).then(|| sentences.join(". ").into())
+    }
+
+    /// The name and the description as one label, for a control the card
+    /// sets up, which has nowhere else to put the description.
+    fn accessible_label(&self) -> SharedString {
+        let title = self.title.iter().map(|title| title.to_string());
+        let sentences: Vec<String> = title.chain(self.said()).collect();
+        sentences.join(". ").into()
+    }
+
+    /// The words for a button that has a name of its own, and so does not say
+    /// its text: only where there is a message to say.
+    fn said_by_named_button(&self) -> Option<SharedString> {
+        self.validation
+            .as_ref()
+            .and_then(|_| self.accessible_description())
+    }
 }
 
 /// The sizes of a row, from the theme.
@@ -166,6 +224,33 @@ struct Layout {
     /// text and glyphs are drawn from. `None` for a row that is not pressed
     /// as a whole.
     hover: Option<Hover>,
+    /// Where a validation message's icon sits on its line.
+    icon_top: Pixels,
+}
+
+/// The validation message under a row's text, or under its control where the
+/// control is below the text.
+fn message_part(
+    validation: Option<(FieldValidationState, SharedString)>,
+    layout: &Layout,
+    theme: &FluentTheme,
+    cx: &App,
+) -> Option<AnyElement> {
+    validation.map(|(state, message)| {
+        // In high contrast the message's colours do not show on the fill a
+        // row takes under the pointer.
+        let ink = (theme.appearance.is_high_contrast()
+            && layout.hover.as_ref().is_some_and(Hover::is_on))
+        .then_some(theme.colors.neutral_foreground_1_hover);
+        let said = words(state, &message);
+        validation_message(state, message, layout.icon_top, ink, cx)
+            // A header carries the words as its own.
+            .when(!layout.presentational, |this| {
+                this.role(Role::Label).aria_value(said)
+            })
+            .test_support()
+            .into_any_element()
+    })
 }
 
 impl Layout {
@@ -259,6 +344,7 @@ fn leading_parts(
     description: Option<SharedString>,
     keep_glyph_column: bool,
     presentational: bool,
+    message: Option<AnyElement>,
     foreground: gpui_kit::Hsla,
     secondary: gpui_kit::Hsla,
     metrics: &Metrics,
@@ -318,6 +404,7 @@ fn leading_parts(
                     .presentational(presentational),
             )
         })
+        .children(message)
         .into_any_element();
 
     (glyph, text)
@@ -392,12 +479,17 @@ fn row(
     let (foreground, secondary) = row_foregrounds(layout.disabled, hovered, theme);
 
     let rtl = LayoutDirection::global(cx).is_rtl();
+    let mut message = message_part(content.validation, &layout, theme, cx);
+    // A message follows a control that is under the text.
+    let follows = layout.stacked && content.control.is_some();
+    let under_control = message.take_if(|_| follows);
     let (glyph, text) = leading_parts(
         content.icon,
         content.title,
         content.description,
         layout.keep_glyph_column,
         layout.presentational,
+        message,
         foreground,
         secondary,
         &metrics,
@@ -479,6 +571,15 @@ fn row(
                         .min_w_0()
                         .ps(indent, cx)
                         .child(control)
+                }))
+                .children(under_control.map(|message| {
+                    // The message keeps its own distance from the control.
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .mt(-metrics.stacked_gap)
+                        .ps(indent, cx)
+                        .child(message)
                 })),
         )
         .children(chevron)
@@ -514,12 +615,17 @@ fn split_clickable_row(
     let hovered = pointer.as_ref().is_some_and(Hover::is_on);
     let (foreground, secondary) = row_foregrounds(layout.disabled, hovered, theme);
     let rtl = LayoutDirection::global(cx).is_rtl();
+    let mut message = message_part(content.validation, &layout, theme, cx);
+    // A message follows a control that is under the text.
+    let follows = layout.stacked && content.control.is_some();
+    let under_control = message.take_if(|_| follows);
     let (glyph, text) = leading_parts(
         content.icon,
         content.title,
         content.description,
         layout.keep_glyph_column,
         layout.presentational,
+        message,
         foreground,
         secondary,
         &metrics,
@@ -704,7 +810,9 @@ fn split_clickable_row(
                 .pe(metrics.padding, cx)
                 .pt(metrics.stacked_gap)
                 .pb(metrics.padding_y)
-                .child(control)
+                .flex_col()
+                .child(div().flex_row_dir(cx).w_full().min_w_0().child(control))
+                .children(under_control)
         }));
     tracked(pointer, container)
 }
@@ -743,6 +851,8 @@ pub struct SettingsCard {
     disabled: bool,
     control_below: Option<bool>,
     accessibility_label: Option<SharedString>,
+    /// A control the card sets up when it is rendered.
+    field_control: Option<PlaceControl>,
     style: StyleRefinement,
 }
 
@@ -758,6 +868,7 @@ impl SettingsCard {
             disabled: false,
             control_below: None,
             accessibility_label: None,
+            field_control: None,
             style: StyleRefinement::default(),
         }
     }
@@ -796,7 +907,75 @@ impl SettingsCard {
     /// button. Give it the title as its accessibility label.
     pub fn control(mut self, control: impl IntoElement) -> Self {
         self.content.control = Some(control.into_any_element());
+        self.field_control = None;
         self
+    }
+
+    /// The control that changes the setting, where it is one a
+    /// [`Field`](crate::Field) sets up itself, such as an `Input`, a
+    /// `SpinButton` or a `Dropdown`: see [`FieldControl`].
+    ///
+    /// The card marks it invalid while its message is an error, and names it
+    /// with its title, its message with the verdict in words, and its
+    /// description, whatever name it was built with. The control keeps its
+    /// size and width. It replaces one given with
+    /// [`control`](Self::control).
+    ///
+    /// ```ignore
+    /// SettingsCard::new("port")
+    ///     .title("Port")
+    ///     .with_validation(FieldValidationState::Error, "Enter a number")
+    ///     .field_control(Input::new(&port).w(px(120.)))
+    /// ```
+    pub fn field_control(mut self, control: impl FieldControl + 'static) -> Self {
+        self.content.control = None;
+        self.field_control = Some(place_control(control));
+        self
+    }
+
+    /// Sets a message about the setting and what it says of its value, under
+    /// the card's description, or under a control that is below the text.
+    /// The states, colours and icons are a [`Field`](crate::Field)'s.
+    ///
+    /// A control given with [`field_control`](Self::field_control) is set up
+    /// with the message. Any other is the caller's to mark invalid and to
+    /// name, from [`accessible_name`](Self::accessible_name) and
+    /// [`accessible_description`](Self::accessible_description).
+    ///
+    /// A closed [`SettingsExpander`] shows none of its items' messages: open
+    /// it where one of them has an error.
+    pub fn with_validation(
+        mut self,
+        state: FieldValidationState,
+        message: impl Into<SharedString>,
+    ) -> Self {
+        self.content.validation = Some((state, message.into()));
+        self
+    }
+
+    /// What the validation message says of the value.
+    pub fn validation_state(&self) -> FieldValidationState {
+        self.content
+            .validation
+            .as_ref()
+            .map_or(FieldValidationState::None, |(state, _)| *state)
+    }
+
+    /// The validation message.
+    pub fn validation_message(&self) -> Option<&SharedString> {
+        self.content.validation.as_ref().map(|(_, message)| message)
+    }
+
+    /// The name of the card's control: the title.
+    pub fn accessible_name(&self) -> SharedString {
+        self.content.title.clone().unwrap_or_default()
+    }
+
+    /// What there is to say of the control beyond its name: the validation
+    /// message with its verdict in words, and the description. `None` for a
+    /// card with neither.
+    pub fn accessible_description(&self) -> Option<SharedString> {
+        self.content.accessible_description()
     }
 
     /// Makes the whole card a button that calls `handler`, with a chevron
@@ -840,16 +1019,31 @@ impl SettingsCard {
         self.disabled
     }
 
+    /// Sets up a control given with [`field_control`](Self::field_control).
+    fn place_field_control(&mut self, cx: &App) {
+        if let Some(place) = self.field_control.take() {
+            let context = ControlContext {
+                size: None,
+                fill: false,
+                invalid: self.validation_state() == FieldValidationState::Error,
+                label: self.content.accessible_label(),
+            };
+            self.content.control = Some(place(&context, cx).element);
+        }
+    }
+
     /// The row of this card as an expander's item: no surface of its own,
     /// sitting on the expander's recessed `neutralBackground2` tier.
     fn into_item(
-        self,
+        mut self,
         expander_size: FluentSize,
         keep_glyph_column: bool,
         is_last: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        self.place_field_control(cx);
+        let icon_top = validation_icon_top(window, cx.fluent());
         let clickable = self.on_click.is_some();
         let has_control = self.content.control.is_some();
         let hover = hover_state(&self.id, clickable && !self.disabled, window);
@@ -868,6 +1062,7 @@ impl SettingsCard {
             },
             presentational: clickable && self.accessibility_label.is_some(),
             hover,
+            icon_top,
         };
         match self.on_click {
             None => div()
@@ -896,7 +1091,7 @@ impl SettingsCard {
                     let label = self
                         .accessibility_label
                         .or_else(|| self.content.title.clone());
-                    let description = self.content.description.clone();
+                    let description = self.content.accessible_description();
                     let split = split_clickable_row(
                         part::HEADER.into(),
                         self.content,
@@ -928,6 +1123,10 @@ impl SettingsCard {
                         .into_any_element();
                 }
                 let focus_color = layout.focus_color(theme, cx);
+                let said = self
+                    .content
+                    .said_by_named_button()
+                    .filter(|_| self.accessibility_label.is_some());
                 let row = row(self.content, layout, theme, cx);
                 let button = gpui_kit::base::Button::new(self.id)
                     .disabled(self.disabled)
@@ -940,6 +1139,7 @@ impl SettingsCard {
                     .when_some(self.accessibility_label, |button, label| {
                         button.accessibility_label(label)
                     })
+                    .when_some(said, |button, said| button.aria_description(said))
                     .hover_on(hovered, move |style| style.bg(hover_bg))
                     .when(!self.disabled, |button| {
                         button
@@ -988,7 +1188,9 @@ impl Styled for SettingsCard {
 }
 
 impl RenderOnce for SettingsCard {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.place_field_control(cx);
+        let icon_top = validation_icon_top(window, cx.fluent());
         let clickable = self.on_click.is_some();
         let has_control = self.content.control.is_some();
         let hover = hover_state(&self.id, clickable && !self.disabled, window);
@@ -1007,6 +1209,7 @@ impl RenderOnce for SettingsCard {
             },
             presentational: clickable && self.accessibility_label.is_some(),
             hover,
+            icon_top,
         };
         // Flat bordered WinUI 3 SettingsCard surface: neutralBackground1 with
         // a 1px neutralStroke2 overlay hairline and no drop shadow.
@@ -1085,7 +1288,7 @@ impl RenderOnce for SettingsCard {
                     let label = self
                         .accessibility_label
                         .or_else(|| self.content.title.clone());
-                    let description = self.content.description.clone();
+                    let description = self.content.accessible_description();
                     let split = split_clickable_row(
                         part::HEADER.into(),
                         self.content,
@@ -1132,6 +1335,10 @@ impl RenderOnce for SettingsCard {
                         .into_any_element();
                 }
                 let focus_color = layout.focus_color(theme, cx);
+                let said = self
+                    .content
+                    .said_by_named_button()
+                    .filter(|_| self.accessibility_label.is_some());
                 let row = row(self.content, layout, theme, cx);
                 let focus_overlay = focus_visible.then(|| {
                     div()
@@ -1152,6 +1359,7 @@ impl RenderOnce for SettingsCard {
                     .when_some(self.accessibility_label, |button, label| {
                         button.accessibility_label(label)
                     })
+                    .when_some(said, |button, said| button.aria_description(said))
                     .relative()
                     .flex()
                     .flex_col()
@@ -1415,6 +1623,7 @@ impl RenderOnce for SettingsExpander {
             trailing: Trailing::Turned(turn),
             presentational: true,
             hover: row_hover,
+            icon_top: px(0.),
         };
 
         let theme = cx.fluent();

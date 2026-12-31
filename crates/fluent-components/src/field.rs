@@ -12,9 +12,10 @@ use fluent_assets::IconName;
 use fluent_theme::{ActiveFluentTheme as _, FluentTheme};
 use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _, StyledExt as _, TestSupportExt as _};
 use gpui_kit::{
-    AnyElement, App, Axis, ElementId, Font, FontStyle, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, Window, div, prelude::FluentBuilder as _, px, relative,
+    AnyElement, App, Axis, Div, ElementId, Font, FontStyle, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
+    prelude::FluentBuilder as _, px, relative,
 };
 use smallvec::SmallVec;
 
@@ -82,7 +83,7 @@ pub enum FieldValidationState {
 
 impl FieldValidationState {
     /// The word a screen reader is given for the verdict.
-    fn word(self) -> Option<&'static str> {
+    pub(crate) fn word(self) -> Option<&'static str> {
         match self {
             Self::None => None,
             Self::Error => Some("Error"),
@@ -101,6 +102,8 @@ impl FieldValidationState {
     }
 }
 
+/// What a field, or a settings card, tells the control it sets up, and what
+/// it learns from it. Only this crate names these.
 mod sealed {
     use gpui_kit::{AnyElement, App, FocusHandle, SharedString};
 
@@ -108,7 +111,10 @@ mod sealed {
 
     /// What a field tells the control it holds.
     pub struct ControlContext {
-        pub size: FluentSize,
+        /// `None` leaves the control at the size it was built with.
+        pub size: Option<FluentSize>,
+        /// Whether the control is made as wide as what holds it.
+        pub fill: bool,
         /// Whether the field's message is an error.
         pub invalid: bool,
         /// The words the control is named with: the field's name, then its
@@ -136,7 +142,7 @@ mod sealed {
     }
 }
 
-use sealed::{ControlContext, PlacedControl};
+pub(crate) use sealed::{ControlContext, PlacedControl};
 
 /// A control a [`Field`] sets up itself, given to it with
 /// [`Field::control`].
@@ -167,12 +173,16 @@ macro_rules! text_field_control {
                     )
                 };
                 let invalid = self.is_invalid() || context.invalid;
+                let control = self
+                    .invalid(invalid)
+                    .accessibility_label(context.label.clone());
+                let control = match context.size {
+                    Some(size) => control.with_size(size),
+                    None => control,
+                };
                 PlacedControl {
-                    element: self
-                        .with_size(context.size)
-                        .invalid(invalid)
-                        .accessibility_label(context.label.clone())
-                        .w_full()
+                    element: control
+                        .when(context.fill, |control| control.w_full())
                         .into_any_element(),
                     disabled,
                     greys_label: true,
@@ -208,9 +218,11 @@ macro_rules! picker_control {
                 let disabled: fn(&crate::$control, &App) -> bool = $disabled;
                 let disabled = disabled(&self, cx);
                 let focus_handle = picker_control!(@focus $control, self, cx);
-                let control = self
-                    .with_size(context.size)
-                    .accessibility_label(context.label.clone());
+                let control = self.accessibility_label(context.label.clone());
+                let control = match context.size {
+                    Some(size) => control.with_size(size),
+                    None => control,
+                };
                 // Only ever set, so a control the caller marked invalid
                 // stays so in a field with no error.
                 let control = if context.invalid {
@@ -219,7 +231,9 @@ macro_rules! picker_control {
                     control
                 };
                 PlacedControl {
-                    element: control.w_full().into_any_element(),
+                    element: control
+                        .when(context.fill, |control| control.w_full())
+                        .into_any_element(),
                     disabled,
                     // A field around a disabled date picker is told so with
                     // `Field::disabled`.
@@ -255,7 +269,12 @@ picker_control!(
     "datepicker" => DatePicker => |picker, _| picker.is_disabled(),
 );
 
-type PlaceControl = Box<dyn FnOnce(&ControlContext, &App) -> PlacedControl>;
+pub(crate) type PlaceControl = Box<dyn FnOnce(&ControlContext, &App) -> PlacedControl>;
+
+/// `control`, to be set up when what holds it is rendered.
+pub(crate) fn place_control(control: impl FieldControl + 'static) -> PlaceControl {
+    Box::new(move |context, cx| sealed::Sealed::place(control, context, cx))
+}
 
 /// A Fluent 2 field: a label, one control, and a validation message and a
 /// hint under it.
@@ -344,9 +363,7 @@ impl Field {
     /// matter where in a chain of builders this comes. A second call
     /// replaces the first control.
     pub fn control(mut self, control: impl FieldControl + 'static) -> Self {
-        self.control = Some(Box::new(move |context, cx| {
-            sealed::Sealed::place(control, context, cx)
-        }));
+        self.control = Some(place_control(control));
         self
     }
 
@@ -553,11 +570,87 @@ fn message_colors(state: FieldValidationState, theme: &FluentTheme) -> (Hsla, Hs
     }
 }
 
+/// A box of the small text under a control.
+fn small_text(id: &'static str, color: Hsla, cx: &App) -> Stateful<Div> {
+    let theme = cx.fluent();
+    let caption = theme.typography.caption_1;
+    div()
+        .id(id)
+        .relative()
+        .w_full()
+        .mt(theme.spacing.vertical.xxs)
+        .text_size(caption.size)
+        .line_height(caption.line_height)
+        .font_weight(caption.weight)
+        .text_color(color)
+        .when(LayoutDirection::global(cx).is_rtl(), |this| {
+            this.text_right()
+        })
+}
+
+/// How far down its message's first line a validation icon sits: as an inline
+/// box, its bottom on the baseline, dropped by Fluent's `vertical-align`. The
+/// line layout centres the glyphs with the font's size (gpui-pre 0.3.16
+/// `src/text_system/line.rs:547`) and sets the baseline on the nearest whole
+/// row (`src/window.rs:5618`).
+pub(crate) fn validation_icon_top(window: &Window, theme: &FluentTheme) -> Pixels {
+    let caption = theme.typography.caption_1;
+    let font = Font {
+        family: theme.font_family.clone(),
+        features: theme.font_features.clone(),
+        fallbacks: None,
+        weight: caption.weight,
+        style: FontStyle::Normal,
+    };
+    let text_system = window.text_system();
+    let font_id = text_system.resolve_font(&font);
+    let ascent = text_system.ascent(font_id, caption.size);
+    let descent = text_system.descent(font_id, caption.size).abs();
+    let baseline = ((caption.line_height - ascent - descent) / 2. + ascent).round();
+    baseline + px(ICON_DROP) - px(ICON_EDGE)
+}
+
+/// A validation message with its verdict's icon, as a field and a settings
+/// card draw it. `ink` takes the place of the message's own colours, for a
+/// message on a surface they do not show on.
+pub(crate) fn validation_message(
+    state: FieldValidationState,
+    message: SharedString,
+    icon_top: Pixels,
+    ink: Option<Hsla>,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.fluent();
+    let (color, icon_color) = message_colors(state, theme);
+    let (color, icon_color) = (ink.unwrap_or(color), ink.unwrap_or(icon_color));
+    let icon_gap = theme.spacing.horizontal.xs;
+    small_text(part::VALIDATION_MESSAGE, color, cx)
+        .when_some(state.icon(), |this, icon| {
+            this.ps(px(ICON_EDGE) + icon_gap, cx).child(
+                div()
+                    .id(part::VALIDATION_MESSAGE_ICON)
+                    .test_support()
+                    .absolute()
+                    .inset_s(px(0.), cx)
+                    .top(icon_top)
+                    .size(px(ICON_EDGE))
+                    .child(
+                        Icon::new(icon)
+                            .with_edge(px(ICON_EDGE))
+                            .with_color(icon_color),
+                    ),
+            )
+        })
+        .child(message)
+}
+
 impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = crate::size::resolve_control_size(self.size, cx);
+        let icon_top = validation_icon_top(window, cx.fluent());
         let context = ControlContext {
-            size,
+            size: Some(size),
+            fill: true,
             invalid: self.validation_state == FieldValidationState::Error,
             label: self.accessible_label(),
         };
@@ -590,13 +683,11 @@ impl RenderOnce for Field {
         });
 
         let theme = cx.fluent();
-        let caption = theme.typography.caption_1;
         let horizontal = self.axis == Axis::Horizontal;
         // Only a horizontal label needs the control's height, to centre its
         // line on the control's.
         let control_height = size.control_height();
         let label_line = TextRole::for_control(size).token(theme).line_height;
-        let above_small_text = theme.spacing.vertical.xxs;
         // The label's padding and its distance to the control. Beside the
         // control, the padding sets the label's text on the control's line.
         let (label_padding, label_gap) = match (horizontal, size) {
@@ -607,30 +698,7 @@ impl RenderOnce for Field {
             (false, FluentSize::Large) => (px(LARGE_LABEL_PADDING), theme.spacing.vertical.xs),
             (false, _) => (theme.spacing.vertical.xxs, theme.spacing.vertical.xxs),
         };
-        let (message_color, icon_color) = message_colors(self.validation_state, theme);
         let hint_color = theme.colors.neutral_foreground_3;
-        let icon_gap = theme.spacing.horizontal.xs;
-
-        // The icon sits on the message's first line as an inline box: its
-        // bottom on the baseline, dropped by Fluent's `vertical-align`. The
-        // line layout centres the glyphs with the font's size (gpui-pre
-        // 0.3.16 `src/text_system/line.rs:547`) and sets the baseline on the
-        // nearest whole row (`src/window.rs:5618`).
-        let icon_top = {
-            let font = Font {
-                family: theme.font_family.clone(),
-                features: theme.font_features.clone(),
-                fallbacks: None,
-                weight: caption.weight,
-                style: FontStyle::Normal,
-            };
-            let text_system = window.text_system();
-            let font_id = text_system.resolve_font(&font);
-            let ascent = text_system.ascent(font_id, caption.size);
-            let descent = text_system.descent(font_id, caption.size).abs();
-            let baseline = ((caption.line_height - ascent - descent) / 2. + ascent).round();
-            baseline + px(ICON_DROP) - px(ICON_EDGE)
-        };
 
         let rtl = LayoutDirection::global(cx).is_rtl();
 
@@ -681,43 +749,14 @@ impl RenderOnce for Field {
             .children(placed.map(|placed| placed.element))
             .children(self.children);
 
-        let small_text = |id: &'static str, color: Hsla| {
-            div()
-                .id(id)
-                .test_support()
-                .relative()
-                .w_full()
-                .mt(above_small_text)
-                .text_size(caption.size)
-                .line_height(caption.line_height)
-                .font_weight(caption.weight)
-                .text_color(color)
-                .when(rtl, |this| this.text_right())
-        };
         let message = self.validation_message.map(|message| {
-            let icon = self.validation_state.icon();
-            small_text(part::VALIDATION_MESSAGE, message_color)
-                .when_some(icon, |this, icon| {
-                    this.ps(px(ICON_EDGE) + icon_gap, cx).child(
-                        div()
-                            .id(part::VALIDATION_MESSAGE_ICON)
-                            .test_support()
-                            .absolute()
-                            .inset_s(px(0.), cx)
-                            .top(icon_top)
-                            .size(px(ICON_EDGE))
-                            .child(
-                                Icon::new(icon)
-                                    .with_edge(px(ICON_EDGE))
-                                    .with_color(icon_color),
-                            ),
-                    )
-                })
-                .child(message)
+            validation_message(self.validation_state, message, icon_top, None, cx).test_support()
         });
-        let hint = self
-            .hint
-            .map(|hint| small_text(part::HINT, hint_color).child(hint));
+        let hint = self.hint.map(|hint| {
+            small_text(part::HINT, hint_color, cx)
+                .test_support()
+                .child(hint)
+        });
 
         let body = div()
             .flex()
