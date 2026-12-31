@@ -669,7 +669,8 @@ impl DataGridColumn {
     /// Gives the column a width of its own: the width of a cell's content,
     /// as Fluent's `defaultWidth` is. Without one the columns share the
     /// grid's width equally, or in a grid with resizable columns start at
-    /// 150px.
+    /// 150px. The last column of such a grid takes what the others leave,
+    /// whatever its width.
     pub fn with_width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
         self

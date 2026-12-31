@@ -11,6 +11,26 @@
 - Wrap a full-window modal backdrop in `modal_backdrop` when using
   `gpui-base`'s `Dialog` to keep the window buttons, drag regions and
   resize edges usable.
+- `FluentTheme::follow_system_appearance` follows the system's light or dark
+  setting until you drop its subscription or choose a theme.
+- `layout::ScrollArea` is a scrolling region with Fluent's scrollbar. Its
+  `tab_stop` lets the keyboard scroll one that has no controls in it.
+- `Tab::count` shows a number on a tab. The tab's accessible name and the
+  overflow menu include it.
+- `SettingsCard::with_validation` shows an error, warning or success message.
+  `SettingsCard::field_control` marks its control invalid and names it.
+- `Icon::from_svg` draws your own SVG from its bytes, with no `AssetSource`.
+  Controls size and colour it as they do bundled icons.
+- A toast now stops the pointer. Hovering, clicking or scrolling on one no
+  longer also acts on what is under it.
+- `Breadcrumb`, `Rating` and `RatingDisplay` now draw a custom SVG that sets a
+  fill or stroke on its root element, and give `currentColor` the control's
+  colour. A collapsed breadcrumb item keeps its custom glyph in the overflow
+  menu.
+- A hidden tab's item in the overflow menu now uses the tab's
+  `accessibility_label`.
+- The keys that scroll a focused `Page` no longer also reach the
+  application's own key handlers around it.
 
 ## 0.3.5-alpha (2026-12-28)
 

@@ -191,8 +191,10 @@ impl BreadcrumbItem {
     /// label. It is painted in the item's colour, as a bundled one is: every
     /// shape with no colour of its own takes it, as does `currentColor` in a
     /// fill or a stroke. A colour set on a shape or a group shows. A fill on
-    /// the root element is replaced, except `fill="none"`. The overflow menu
-    /// draws the whole glyph in one colour, as it does every menu icon.
+    /// the root element is replaced, except `fill="none"`. A `color` set in
+    /// the document's own CSS decides `currentColor` instead of the item. The
+    /// overflow menu draws the whole glyph in one colour, as it does every
+    /// menu icon.
     pub fn icon_svg(mut self, svg: impl Into<Arc<[u8]>>) -> Self {
         self.icon = Some(Glyph::document(svg.into()));
         self
