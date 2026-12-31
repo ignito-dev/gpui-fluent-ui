@@ -121,6 +121,7 @@ impl Render for MailLayout {
   drag that cannot move the line reports no share.
 - A drag ends without a report if the splitter's length, direction or input
   changes under it. The line goes back to the share, or to the new input.
+  `on_resize` still tells of the new length.
 - With an `on_resize_fraction`, a size given with `start_size` is where the
   line starts, and its share is held from there.
 - Of `start_size` and `start_fraction`, the one called last counts. So

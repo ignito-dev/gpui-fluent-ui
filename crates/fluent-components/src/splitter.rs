@@ -239,6 +239,8 @@ struct Line {
     sync: Entity<SyncState>,
     /// The least pane size the caller asked for.
     min: Pixels,
+    /// The panel that holds the start pane, as rendered.
+    start_ix: usize,
 }
 
 impl Line {
@@ -322,8 +324,19 @@ impl Line {
     /// one. If it is the same pixel, the share stays the one chosen before: in
     /// a small room the line sits at a least size, not where it was asked.
     fn moved(&self, from: Pixels, to: Pixels, total: Pixels, window: &mut Window, cx: &mut App) {
+        // The screen's pixel the line is drawn at, as GPUI snaps an edge: to
+        // the nearest one, and down from halfway. Right to left the start
+        // pane's inner edge is its left one.
         let scale = window.scale_factor();
-        let moved = (f32::from(from) * scale).round() != (f32::from(to) * scale).round();
+        let drawn_at = |size: Pixels| {
+            let edge = if self.start_ix == 0 {
+                size
+            } else {
+                total - size
+            };
+            (f32::from(edge) * scale - 0.5).ceil()
+        };
+        let moved = drawn_at(from) != drawn_at(to);
         let share = (to / total).clamp(0., 1.);
         if moved {
             self.sync.update(cx, |sync, _| {
@@ -344,8 +357,7 @@ impl Line {
 
     /// The end of a drag.
     fn dropped(&self, window: &mut Window, cx: &mut App) {
-        let start_ix = Self::start_index(self.is_rtl(cx));
-        let size = Self::start_size(&self.state, start_ix, cx);
+        let size = Self::start_size(&self.state, self.start_ix, cx);
         let SyncState {
             held,
             last_container_size,
@@ -513,10 +525,19 @@ fn hold(line: &Line, start_ix: usize, limit: Pixels, window: &mut Window, cx: &m
         last_container_size,
         ..
     } = *line.sync.read(cx);
-    // With no room there is nothing to measure against: what is held waits.
-    let Some(held) = held.filter(|_| total > px(0.)) else {
+    let Some(held) = held else {
         return;
     };
+    // With no room there is nothing to measure against: what is held waits,
+    // and a drag is over.
+    if total <= px(0.) {
+        if state.read(cx).is_resizing() {
+            state.update(cx, |state, cx| {
+                state.resize_panel(start_ix, px(0.), window, cx)
+            });
+        }
+        return;
+    }
     // A drag has the line, until the room changes under it.
     if state.read(cx).is_resizing() && total == last_container_size {
         return;
@@ -699,6 +720,7 @@ impl RenderOnce for Splitter {
             on_resize_fraction: self.on_resize_fraction,
             sync,
             min,
+            start_ix,
         });
 
         let limit = least(min, container);

@@ -1291,6 +1291,68 @@ fn a_key_right_after_a_resize(cx: &mut TestAppContext) {
     }
 }
 
+/// A drag held while the splitter has no width is over: a size given then is
+/// the one that counts.
+#[gpui_kit::test]
+fn a_drag_does_not_outlive_a_splitter_with_no_width(cx: &mut TestAppContext) {
+    let split = mount_shared(cx, Axis::Horizontal, 0.25);
+    split.start(cx);
+    let from = split.grab(cx, 50.);
+    split.room.set((0., 300.));
+    split.start(cx);
+    split.share.set(0.75);
+    split.start(cx);
+    split.room.set((600., 300.));
+    split.start(cx);
+    split.drop_at(cx, point(from.x + px(60.), from.y));
+    assert_eq!(split.start(cx), px(450.));
+    assert!(split.shares.borrow().is_empty(), "{:?}", split.shares);
+    assert!(split.sizes.borrow().is_empty(), "{:?}", split.sizes);
+}
+
+/// A new axis or least size during a drag ends it too.
+#[gpui_kit::test]
+fn a_new_axis_or_minimum_during_a_drag(cx: &mut TestAppContext) {
+    for (axis, min, width) in [(Axis::Vertical, 100., 100.), (Axis::Horizontal, 50., 150.)] {
+        let split = mount_shared(cx, Axis::Horizontal, 0.25);
+        split.start(cx);
+        let from = split.grab(cx, 50.);
+        split.axis.set(axis);
+        split.min.set(min);
+        split.start(cx);
+        split.drop_at(cx, point(from.x + px(60.), from.y));
+        assert_eq!(split.start(cx), px(width), "{axis:?} {min}");
+        assert!(split.shares.borrow().is_empty(), "{:?}", split.shares);
+    }
+}
+
+/// Halfway between two pixels, the line counts from the one it is drawn at:
+/// the key that moves it there is no move, the other one is.
+#[gpui_kit::test]
+fn a_move_is_told_by_the_pixel_the_line_is_drawn_at(cx: &mut TestAppContext) {
+    use gpui_kit::base::LayoutDirection::{self, Ltr, Rtl};
+    for (direction, blocked, moves, drawn, moved) in [
+        (Ltr, "home", "end", 100., 100.5),
+        (Rtl, "end", "home", 100.5, 100.),
+    ] {
+        cx.update(|cx| LayoutDirection::set_global(direction, cx));
+        let split = mount_shared(cx, Axis::Horizontal, 0.5);
+        // A test window has two pixels to a unit: half is 100.25.
+        split.room.set((200.5, 300.));
+        assert_eq!(split.start(cx), px(drawn));
+        split.press(cx, "tab");
+        split.press(cx, blocked);
+        assert!(split.shares.borrow().is_empty(), "{:?}", split.shares);
+        assert_eq!(split.drawn(cx, part::START), px(drawn));
+        split.press(cx, moves);
+        assert_eq!(split.shares.borrow().as_slice(), [moved / 200.5]);
+        assert_eq!(split.drawn(cx, part::START), px(moved));
+        split.room.set((1203., 300.));
+        assert_eq!(split.start(cx), px(moved * 6.));
+    }
+    cx.update(|cx| LayoutDirection::set_global(Ltr, cx));
+}
+
 /// The smallest step there is, one pixel of the screen, is a move.
 #[gpui_kit::test]
 fn a_one_pixel_move_is_a_move(cx: &mut TestAppContext) {
