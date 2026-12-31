@@ -1355,7 +1355,6 @@ fn row(
     let pressed_metrics;
     let metrics = if let Some(ink) = pressed_ink {
         pressed_metrics = Metrics {
-            indicator: ink,
             foreground: ink,
             selected_icon: ink,
             focus: ink,
@@ -1379,8 +1378,12 @@ fn row(
 
     // The bar starts `INDICATOR_OFFSET` before an item's content does, which
     // is outside the row. A sub-item's row is padded further, and its bar is
-    // not: the bars of every row are in one line, as in Windows 11's
-    // NavigationView, where only a child's content is indented.
+    // not: the bars of every row are in one line, and only a sub-item's
+    // label is indented.
+    //
+    // The bar is outside the row, so a highlight does not reach it: it keeps
+    // its own colour under the pointer and pressed, which in High Contrast is
+    // what shows on the surface there.
     let indicator = selected.then(|| {
         div()
             .id(part::INDICATOR)
@@ -1392,9 +1395,6 @@ fn row(
             .h(INDICATOR_HEIGHT)
             .rounded(cx.fluent().radius.circular)
             .bg(metrics.indicator)
-            .when_some(metrics.highlight_ink.filter(|_| row_hovered), |bar, ink| {
-                bar.bg(ink)
-            })
     });
 
     // Fluent stacks a filled glyph over the regular one and shows the filled
@@ -2085,7 +2085,7 @@ impl RenderOnce for Nav {
                             // clips the bar of a selected sub-item: that bar
                             // starts before the group does. It is not clipped
                             // here, so that the sub-item shows where the user
-                            // is, as Windows 11's NavigationView does.
+                            // is.
                             div()
                                 .id(part::SUB_ITEMS)
                                 .test_support()
@@ -2236,14 +2236,15 @@ impl RenderOnce for Nav {
         // which no browser takes, so Fluent UI React's footer has none and
         // hides a selected row's bar. This one has the body's sides, so that
         // the two line up, a row's gap above, which parts it from a long
-        // body, and below what the rows keep to the end edge. What the caller
-        // sets for the rows' sides, bottom and gap is the footer's too.
+        // body, and below what the rows keep to the end edge. The caller's
+        // side padding for the rows is the footer's too; the bottom padding
+        // and the gap stay the body's alone.
         let footer_style = StyleRefinement {
             padding: EdgesRefinement {
-                top: None,
-                ..rows_style.padding.clone()
+                left: rows_style.padding.left,
+                right: rows_style.padding.right,
+                ..EdgesRefinement::default()
             },
-            gap: rows_style.gap.clone(),
             ..StyleRefinement::default()
         };
         let footer = footer.map(|rows| {

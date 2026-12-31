@@ -175,11 +175,19 @@ impl Render for Pane {
 The header is above the rows, 14px from the start and 5px from the top and
 bottom, and the body under it is not padded above; the footer is below them,
 at the bottom of a nav taller than its rows, and the body over it is not
-padded below. The footer's rows have the body's sides, so their icons,
-labels, counts and selection bars line up with the rows above, with 2px over
-the first and 4px under the last. The sides, bottom padding and gap you set
-on the nav are the footer's too. The body clips what its rows draw past it,
-as Fluent's scrolling body does.
+padded below by default. The footer's rows have the body's sides, so their
+icons, labels, counts and selection bars line up with the rows above, with
+2px over the first, 4px under the last and 2px between. The left and right
+padding you set on the nav are the footer's too; a bottom padding or a gap
+changes the body alone. A selection bar is drawn 6px before its row, so keep
+at least that much padding at the start: with less, part of the bar is cut
+off, and with 2px or less all of it. The body clips what its rows draw past
+it, as Fluent's scrolling body does.
+
+A nav with a footer needs 6px more height than Fluent's drawer, for the space
+over and under the footer. In a panel of a fixed height that the rows filled
+exactly, the body now loses its last 6px: make the panel 6px taller, or leave
+the nav its natural height and scroll the region around it, as below.
 
 A row is selected and reported by its value, and its element is found under
 the same value as its id. Where the value is a name something else in the
@@ -285,8 +293,9 @@ nav is inside, and a nav with no handlers does nothing when clicked.
 
 ## High Contrast on rows
 
-On a highlighted item, the label, glyphs, chevron, selection bar, action
-buttons and inset focus stroke follow the highlight foreground.
+On a highlighted item, the label, glyphs, chevron, action buttons and inset
+focus stroke follow the highlight foreground. The selection bar is outside the
+item and keeps its own colour.
 
 ## Differences from Fluent UI React
 
@@ -309,9 +318,10 @@ row's background light it; both are kept. For a nav that slides over the
 content, put it in a `Drawer`. An icon made with
 `bundleIcon(Filled, Regular)` is `icon` and `selected_icon`.
 
-A selected sub-item shows its bar, in line with the bars of the other rows,
-as Windows 11's NavigationView does. Fluent's group of sub-items clips it,
-which leaves only the heavier label.
+A selected sub-item shows its bar, in line with the bars of the other rows.
+Fluent's group of sub-items clips it, which leaves only the heavier label. In
+High Contrast a selected row's bar keeps its own colour under the pointer and
+while pressed, since it is outside the highlighted row.
 
 The footer is padded at the sides as the body is. Fluent's stylesheet means
 to pad it but writes five lengths, which a browser drops, so its rows run from

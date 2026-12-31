@@ -9,19 +9,20 @@ use std::{
 };
 
 use advanced::measured;
-use common::{SMALL_WINDOW, bounds_of, mount, on, painted_boxes_within};
+use common::{SMALL_WINDOW, bounds_of, mount, on, painted_boxes, painted_boxes_within};
 use fluent_assets::IconName;
 use fluent_components::{
     FluentSize, Hamburger, MenuItem, MenuList, Nav, NavAction, NavAppItem, NavCategory, NavDivider,
     NavItem, NavRowAction, NavSectionHeader, NavSubItem, Sizable as _, nav::part,
 };
-use fluent_theme::ActiveFluentTheme as _;
+use fluent_theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use gpui_kit::base::LayoutDirection;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, Bounds, ElementId, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestAppContext, TestSupportExt as _, Window, div, px,
+    AnyWindowHandle, App, Bounds, ElementId, InputEvent as _, InteractiveElement as _,
+    IntoElement as _, Modifiers, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    TestSupportExt as _, Window, div, px,
 };
 
 /// What the owner of a nav does with what it asks for.
@@ -435,6 +436,77 @@ fn painted_in_the_middle(window: &Window, bounds: Bounds<Pixels>) -> bool {
     })
 }
 
+/// The bar of a selected row keeps its accent under the pointer and pressed:
+/// it is outside the row, on the nav's surface, where the highlight's ink
+/// would not show in High Contrast.
+#[gpui_kit::test]
+fn a_selected_bar_shows_on_the_surface_under_the_pointer_and_pressed(cx: &mut TestAppContext) {
+    for (selected, split) in [
+        ("home", false),
+        ("reports", false),
+        ("settings", false),
+        ("home", true),
+        ("reports", true),
+    ] {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            let mut home = NavItem::new("home", "Home");
+            let mut reports = NavSubItem::new("reports", "Reports");
+            if split {
+                home = home.toggle(NavRowAction::new("pin-home", "Pin"));
+                reports = reports.toggle(NavRowAction::new("pin-reports", "Pin"));
+            }
+            vec![
+                Nav::new("nav")
+                    .w(px(260.))
+                    .selected_value(selected)
+                    .open_categories(["files"])
+                    .entry(home)
+                    .entry(NavCategory::new("files", "Files").item(reports))
+                    .footer_entry(NavItem::new("settings", "Settings"))
+                    .into_any_element(),
+            ]
+        });
+        cx.update(|cx| FluentTheme::change(FluentAppearance::HighContrast, cx));
+        for pressed in [false, true] {
+            on(cx, window, |window, cx| {
+                window.hover(selected, cx);
+                if pressed {
+                    let position = window.find(selected).bounds().center();
+                    window.dispatch_event(
+                        MouseDownEvent {
+                            button: MouseButton::Left,
+                            position,
+                            modifiers: Modifiers::default(),
+                            click_count: 1,
+                            first_mouse: false,
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                }
+                window.render_frame(cx);
+                let bar = window.within(selected).find(part::INDICATOR).bounds();
+                let colors = &cx.fluent().colors;
+                assert_ne!(
+                    colors.compound_brand_foreground_1,
+                    colors.neutral_background_4
+                );
+                let drawn: Vec<_> = painted_boxes(window)
+                    .into_iter()
+                    .filter(|painted| painted.bounds == bar)
+                    .collect();
+                assert!(
+                    !drawn.is_empty()
+                        && drawn.iter().all(|painted| {
+                            painted.has_background(colors.compound_brand_foreground_1)
+                        }),
+                    "{selected} split {split} pressed {pressed}: {drawn:?}"
+                );
+            });
+        }
+    }
+}
+
 /// Both layout directions, each set for the nav the next mount draws.
 const DIRECTIONS: [LayoutDirection; 2] = [LayoutDirection::Ltr, LayoutDirection::Rtl];
 
@@ -499,6 +571,54 @@ fn a_footer_row_is_in_line_with_the_rows_above(cx: &mut TestAppContext) {
             let bar = window.within("settings").find(part::INDICATOR).bounds();
             assert!(bar.left() >= nav.left() && bar.right() <= nav.right());
             assert!(painted_in_the_middle(window, bar), "{direction:?}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_bottom_padding_and_a_gap_stay_the_body_s(cx: &mut TestAppContext) {
+    let window = mount(cx, SMALL_WINDOW, |_, _| {
+        vec![
+            Nav::new("nav")
+                .w(px(260.))
+                .pb(px(24.))
+                .gap(px(16.))
+                .entry(NavItem::new("home", "Home"))
+                .footer_entry(NavItem::new("help", "Help"))
+                .footer_entry(NavItem::new("settings", "Settings"))
+                .into_any_element(),
+        ]
+    });
+    on(cx, window, |window, _| {
+        let nav = bounds_of(window, "nav");
+        let (help, settings) = (bounds_of(window, "help"), bounds_of(window, "settings"));
+        assert_eq!(settings.top() - help.bottom(), px(2.));
+        // As released, with 2px above the footer and 4px below: 25px above
+        // the body's row, its 24px below, and two rows 2px apart.
+        assert_eq!(nav.size.height, px(25. + 40. + 24. + 40. + 2. + 40. + 6.));
+    });
+}
+
+#[gpui_kit::test]
+fn a_footer_takes_6px_of_a_fixed_height(cx: &mut TestAppContext) {
+    // 25px above the body's row, and a row each in the body and the footer,
+    // filled 105px when the footer had no padding.
+    for (height, clipped) in [(105., 6.), (111., 0.)] {
+        let window = mount(cx, SMALL_WINDOW, move |_, _| {
+            vec![
+                Nav::new("nav")
+                    .w(px(260.))
+                    .h(px(height))
+                    .entry(NavItem::new("home", "Home"))
+                    .footer_entry(NavItem::new("settings", "Settings"))
+                    .into_any_element(),
+            ]
+        });
+        on(cx, window, move |window, _| {
+            let body = window.within("nav").find(part::BODY).bounds();
+            let row = bounds_of(window, "home");
+            assert_eq!(row.bottom() - body.bottom(), px(clipped), "{height}");
+            assert!(bounds_of(window, "settings").bottom() <= bounds_of(window, "nav").bottom());
         });
     }
 }
@@ -1901,7 +2021,7 @@ fn selected_rail_item_keeps_its_icon_and_high_contrast_indicator(cx: &mut TestAp
         window.render_frame(cx);
         assert!(window.within("home").try_find(part::ICON).is_some());
         let bar = bounds_of(window, part::INDICATOR);
-        let ink = cx.fluent().colors.neutral_foreground_2_hover;
+        let ink = cx.fluent().colors.compound_brand_foreground_1;
         assert!(
             common::painted_boxes(window)
                 .iter()
@@ -1942,7 +2062,7 @@ fn split_nav_keeps_the_bar_visible_during_a_press_outside_the_row(cx: &mut TestA
         assert!(
             common::painted_boxes(window)
                 .iter()
-                .any(|b| b.bounds == bar && b.has_background(c.neutral_foreground_2_pressed)),
+                .any(|b| b.bounds == bar && b.has_background(c.compound_brand_foreground_1)),
             "missing pressed indicator"
         );
         window.pointer_up(outside, MouseButton::Left, cx);
