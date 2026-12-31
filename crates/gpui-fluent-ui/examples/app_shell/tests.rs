@@ -6,7 +6,7 @@ extern crate gpui_fluent_ui as gpui;
 use gpui_fluent_ui::base::Root;
 use gpui_fluent_ui::test::TestWindowExt as _;
 use gpui_fluent_ui::{
-    AnyWindowHandle, App, AppContext as _, Entity, TestAppContext, Window, px, size,
+    AnyWindowHandle, App, AppContext as _, Entity, Role, TestAppContext, Window, px, size,
 };
 
 use super::Workbench;
@@ -149,6 +149,9 @@ fn focus_stays_somewhere_after_the_last_job_is_deleted(cx: &mut TestAppContext) 
 
     on(cx, window, |window, _| {
         assert_eq!(window.find("delete").focused(), Some(true));
+        let heading = window.within("no-jobs").find("heading");
+        assert_eq!(heading.role(), Some(Role::Heading));
+        assert_eq!(heading.label(), Some("Nothing here"));
     });
     on(cx, window, |window, cx| window.press("tab", cx));
     on(cx, window, |window, cx| {

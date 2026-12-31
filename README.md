@@ -2,7 +2,7 @@
 
 > **We’re in alpha!** Please push our buttons. If one pushes back, [let us know](https://github.com/ignito-dev/gpui-fluent-ui/issues). APIs may change along the way.
 
-Build native Rust apps for macOS, Windows and Linux with 74 [Fluent 2](https://fluent2.microsoft.design/) components. [GPUI Kit](https://github.com/longbridge/gpui-kit) handles focus, keyboard navigation and text editing. Choose light, dark or high contrast and customise the brand palette.
+Build native Rust apps for macOS, Windows and Linux with 75 [Fluent 2](https://fluent2.microsoft.design/) components. [GPUI Kit](https://github.com/longbridge/gpui-kit) handles focus, keyboard navigation and text editing. Choose light, dark or high contrast and customise the brand palette.
 
 [Browse components](docs/components/README.md) · [Layout](docs/layout.md) · [Accessibility](docs/accessibility.md) · [Migrating from GPUI Component](docs/coming-from-gpui-component.md)
 

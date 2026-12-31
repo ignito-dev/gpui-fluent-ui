@@ -18,13 +18,14 @@ one to be a short message with a way forward.
 | --- | --- | --- |
 | icon | twice `lineHeightBase500`, `colorNeutralForeground3` | 56 |
 | title | `subtitle2`, `colorNeutralForeground1`, centred | |
-| text | `body1`, `colorNeutralForeground2`, centred | |
-| widest title and text | no token | 480 |
+| description | `body1`, `colorNeutralForeground2`, centred | |
+| widest title and description | no token | 480 |
 | between parts, between actions | `spacingVerticalS` | 8 |
 | extra space above the actions | `spacingVerticalS` | 8 |
-| padding | `spacingHorizontalXXXL`; `S` in a [small region](../layout.md) | 32, 8 |
+| padding above and below | `spacingVerticalXXXL`; `S` in a [small region](../layout.md) | 32, 8 |
+| padding at each side | `spacingHorizontalS`, for a narrow pane in a large window | 8 |
 
-The part ids are `emptystate::part::ICON`, `TITLE`, `TEXT` and `ACTIONS`.
+The part ids are `emptystate::part::ICON`, `TITLE`, `DESCRIPTION` and `ACTIONS`.
 
 ## Usage
 
@@ -42,7 +43,7 @@ impl Render for Tasks {
         div().size_full().child(
             EmptyState::new("no-tasks", "No tasks yet")
                 .icon(IconName::TaskListLtr)
-                .text("Tasks you add appear here.")
+                .description("Tasks you add appear here.")
                 .action(Button::new("new-task").primary().label("New task")),
         )
     }
@@ -54,8 +55,8 @@ impl Render for Tasks {
 | What | Builder | Values |
 | --- | --- | --- |
 | The title | `new(id, title)` | wraps |
-| Glyph | `icon(impl Into<Icon>)` | none by default; an `Icon` with its own size or colour keeps it, so a failure can use `status_danger_foreground_1` |
-| Text | `text(impl Into<SharedString>)` | none by default |
+| Glyph | `icon(impl Into<Icon>)` | none by default; an `Icon` given `with_edge` keeps that size (`.small()` and the like do not count), and one given `with_color` that colour, so a failure can use `status_danger_foreground_1` |
+| Description | `description(impl Into<SharedString>)` | none by default |
 | Ways forward | `action(impl IntoElement)` | each call adds one; the row wraps |
 | Heading level | `with_heading_level(usize)` | 2 by default, 1 to 6 |
 
@@ -63,10 +64,16 @@ impl Render for Tasks {
 shorter than its parts it starts at the top and overflows at the bottom; put
 it in a [`ScrollArea`](../layout.md#scrolling-regions) where that can happen.
 
+A `ScrollArea` gives its content its natural height, so in one an empty
+state sits at the top of a tall area and is not centred down it. Tab scrolls
+to its actions. With no actions, name the area with
+`ScrollArea::tab_stop(name)`, or a keyboard cannot scroll to the rest.
+
 ## Writing one
 
-Say what is missing in the title, in sentence case and without a full stop.
-Use the text for why, or for what to do next. Give an action when there is
+Always give a title: say what is missing, in sentence case and without a full
+stop. A blank one leaves the state without a heading.
+Use the description for why, or for what to do next. Give an action when there is
 something the person can do here, and one primary button at most.
 
 ## Keyboard and accessibility
