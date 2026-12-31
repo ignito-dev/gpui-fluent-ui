@@ -20,11 +20,11 @@ use fluent_components::{
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, ElementId, Entity, InputEvent as _,
-    InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext, Window, div, point,
-    px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
+    InputEvent as _, InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta,
+    ScrollEvent, ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    Window, div, point, px, size,
 };
 
 /// The region the toaster is drawn over.
@@ -908,6 +908,7 @@ struct Reached {
     pressed: bool,
     clicked: bool,
     scrolled: bool,
+    focused: bool,
 }
 
 const ALL_REACHED: Reached = Reached {
@@ -915,12 +916,14 @@ const ALL_REACHED: Reached = Reached {
     pressed: true,
     clicked: true,
     scrolled: true,
+    focused: true,
 };
 
 /// The window of an application: a column with no `relative()` of a bar,
 /// content that fills the rest and, last, the toaster.
 struct Application {
     toaster: Option<Entity<ToasterState>>,
+    focus: FocusHandle,
     scroll: ScrollHandle,
     reached: Rc<RefCell<Reached>>,
 }
@@ -935,6 +938,7 @@ impl Render for Application {
         let content = div()
             .id("content")
             .test_support()
+            .track_focus(&self.focus)
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
@@ -969,8 +973,9 @@ fn mount_application(
         .open_window(size(px(APPLICATION.0), px(APPLICATION.1)), {
             let (scroll, reached) = (scroll.clone(), reached.clone());
             move |window, cx| {
-                let view = cx.new(|_| Application {
+                let view = cx.new(|cx| Application {
                     toaster,
+                    focus: cx.focus_handle(),
                     scroll,
                     reached,
                 });
@@ -1044,9 +1049,14 @@ fn reaches(
 ) -> Reached {
     *reached.borrow_mut() = Reached::default();
     let before = scroll.offset().y;
-    on(cx, window, |window, cx| point_at(position, window, cx));
+    let focused = on(cx, window, |window, cx| {
+        window.blur(cx);
+        point_at(position, window, cx);
+        window.find("content").focused() == Some(true)
+    });
     Reached {
         scrolled: scroll.offset().y != before,
+        focused,
         ..*reached.borrow()
     }
 }
@@ -1148,7 +1158,9 @@ fn a_toast_takes_the_pointer_only_while_it_can_be_seen(cx: &mut TestAppContext) 
         reaches(cx, window, &scroll, &reached, bounds.center())
     };
     pass(cx, window, Duration::from_millis(150));
+    let paused = |cx: &mut TestAppContext| toaster.read_with(cx, |toaster, _| toaster.is_paused());
     assert_eq!(at_center(cx, "opening"), ALL_REACHED);
+    assert!(!paused(cx), "opening");
 
     pass(cx, window, Duration::from_millis(50));
     for (part, name) in [
@@ -1161,11 +1173,13 @@ fn a_toast_takes_the_pointer_only_while_it_can_be_seen(cx: &mut TestAppContext) 
             ALL_REACHED,
             "the {name}, open and before it fades in"
         );
+        assert!(!paused(cx), "the {name}");
     }
     assert_eq!(*dismissed.borrow(), 0);
 
     pass(cx, window, ENTERED);
     assert_eq!(at_center(cx, "showing"), Reached::default());
+    assert!(paused(cx), "showing");
 
     toaster.update(cx, |toaster, cx| toaster.dismiss(&id, cx));
     draw(cx, window);
@@ -1189,6 +1203,8 @@ fn a_toast_that_is_opening_answers_the_keyboard(cx: &mut TestAppContext) {
     on(cx, window, |window, cx| {
         window.press("down", cx);
         window.render_frame(cx);
+        let second = window.find(part::container(&ToastId::from("second")));
+        assert_eq!(second.focused(), Some(true));
         window.press("escape", cx);
     });
     assert!(titles(cx, &toaster).is_empty());

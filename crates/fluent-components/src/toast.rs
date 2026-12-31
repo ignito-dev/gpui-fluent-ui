@@ -1548,7 +1548,7 @@ impl Toaster {
             }
         };
 
-        div()
+        let container = div()
             .id(part::container(&id))
             .test_support()
             .track_focus(&placed.focus)
@@ -1562,14 +1562,6 @@ impl Toaster {
             // is not hovered, pressed or scrolled.
             .when(seen, |this| this.occlude())
             .rounded(theme.radius.medium)
-            // Fluent's `marginTop: 16px` between toasts, which closes with
-            // the toast.
-            .mt(theme.spacing.vertical.l * open)
-            .opacity(opacity)
-            .when(opening || !seen, |this| {
-                this.overflow_hidden()
-                    .h(measured.unwrap_or_default() * open)
-            })
             .on_hover({
                 let state = state.clone();
                 let id = id.clone();
@@ -1612,20 +1604,33 @@ impl Toaster {
                 }
             })
             .child(
-                // It opens before it fades in, and closes after it has faded
-                // out. Clipping what it holds to nothing keeps the pointer off
-                // it then, and leaves it to the keyboard and a screen reader.
                 div()
-                    .when(!seen, |this| this.h_0().overflow_hidden())
-                    .child(
-                        div()
-                            .flex_none()
-                            .child(toast)
-                            .on_prepaint(move |bounds, _, _| height.set(Some(bounds.size.height))),
-                    ),
+                    .flex_none()
+                    .child(toast)
+                    .on_prepaint(move |bounds, _, _| height.set(Some(bounds.size.height))),
             )
             .when(focus_visible, |this| {
                 this.child(focus_outline(theme, window))
+            });
+
+        // The room the toast takes in its stack, which opens and closes.
+        div()
+            .flex_none()
+            // Fluent's `marginTop: 16px` between toasts, which closes with
+            // the toast.
+            .mt(theme.spacing.vertical.l * open)
+            .opacity(opacity)
+            .when(opening || !seen, |this| {
+                this.overflow_hidden()
+                    .h(measured.unwrap_or_default() * open)
             })
+            .child(
+                // A toast opens before it fades in, and closes after it has
+                // faded out. Clipping it to nothing keeps the pointer off it
+                // then, and leaves it to the keyboard and a screen reader.
+                div()
+                    .when(!seen, |this| this.h_0().overflow_hidden())
+                    .child(container),
+            )
     }
 }
