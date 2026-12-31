@@ -310,9 +310,8 @@ fn check(
             false,
         );
     }
-    // A sub-item's bar starts before the group that holds the sub-items
-    // does, and the group hides what overflows it: the bar has a box and
-    // paints nothing.
+    // Fluent's group of sub-items hides what overflows it, the bar with it.
+    // Ours does not, so the bar is checked against its own colour.
     check_indicator(
         rec,
         view,
@@ -321,7 +320,7 @@ fn check(
         ground,
         "subitemIndicator",
         inner.subitem_indicator,
-        false,
+        true,
     );
 }
 
@@ -787,6 +786,13 @@ fn drawer_case(
     })
 }
 
+/// How far the footer's rows stand from the reference's. Fluent's footer has no
+/// padding, by a mistake in its stylesheet; ours has the body's 10px and 4px at
+/// the sides, and 2px above and 4px below, which makes the drawer taller.
+const FOOTER_SHIFT: (f32, f32) = (10., 2.);
+const FOOTER_NARROWER: f32 = 14.;
+const FOOTER_TALLER: f32 = 6.;
+
 /// Checks one drawer against the reference's record of it.
 fn check_drawer(
     rec: &mut Recorder,
@@ -797,7 +803,19 @@ fn check_drawer(
 ) {
     let view = &subject.view;
     rec.px("width", expected.size.0, subject.width);
-    rec.px("height", expected.size.1, subject.height);
+    let taller = expected.part_record("footer").map_or(0., |_| FOOTER_TALLER);
+    rec.px("height", expected.size.1 + taller, subject.height);
+    // The reference's picture moved as the footer's rows are, to read their
+    // ink where it is in each.
+    let moved = reference.map(|reference| Reference {
+        image: reference.image.clone(),
+        scale: reference.scale,
+        origin: (
+            reference.origin.0 - FOOTER_SHIFT.0,
+            reference.origin.1 - FOOTER_SHIFT.1,
+        ),
+        size: reference.size,
+    });
     let panel = BoxModel::from_style(&expected.style, subject.rect(), subject.ground);
     let ground = check_fill(rec, view, &panel, "backgroundColor");
     check_strokes(rec, view, &panel, ground, "");
@@ -808,7 +826,18 @@ fn check_drawer(
         .part_names()
         .into_iter()
         .filter_map(|name| {
-            let record = expected.part_record(name)?;
+            let mut record = expected.part_record(name)?;
+            if name == "footer" {
+                record.size.1 += FOOTER_TALLER;
+            } else if name.starts_with("footer") {
+                if let Some((x, y)) = &mut record.position {
+                    *x += FOOTER_SHIFT.0;
+                    *y += FOOTER_SHIFT.1;
+                }
+                if name == "footerItem" {
+                    record.size.0 -= FOOTER_NARROWER;
+                }
+            }
             let rect = match name {
                 // A button's glyph is centred in the button's content box,
                 // which is narrower than the glyph: CSS puts it half a pixel
@@ -875,6 +904,11 @@ fn check_drawer(
             continue;
         }
         if let Some((rect, record)) = part(name) {
+            let reference = if name == "footerItem" {
+                moved.as_ref()
+            } else {
+                reference
+            };
             check_row(
                 rec,
                 view,
@@ -891,14 +925,21 @@ fn check_drawer(
     check_glyph(
         rec,
         view,
-        reference,
+        moved.as_ref(),
         expected,
         "footerItemIcon",
         part("footerItemIcon"),
     );
-    // A selected footer item's bar is outside the drawer, which hides it.
-    if expected.part_record("footerIndicator").is_none() && found.get("footerIndicator").is_some() {
-        rec.fail("footerIndicator", "no selection bar", "one is drawn");
+    match part("footerIndicator") {
+        // Fluent's is outside its drawer; ours is in view, in its colour.
+        Some((rect, record)) => {
+            let model = BoxModel::from_style(&record.style, pixels(rect), ground);
+            check_fill(rec, view, &model, "footerIndicator.backgroundColor");
+        }
+        None if found.get("footerIndicator").is_some() => {
+            rec.fail("footerIndicator", "no selection bar", "one is drawn");
+        }
+        None => {}
     }
 
     // A split row paints its own background, and its item and buttons are

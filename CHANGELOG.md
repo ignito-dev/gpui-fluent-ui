@@ -6,6 +6,11 @@
   show arrows only in directions you can scroll. Hover to scroll one row
   at a time. Click or tap to page.
 
+- **Visible change.** In a `Nav`, a selected sub-item now shows its selection
+  bar. Footer rows line up with the rows above, and a selected one shows its
+  bar too. A nav with a footer is 6px taller. In High Contrast the bar stays
+  visible under the pointer and while pressed.
+
 - Hiding a modal after its first frame no longer causes a panic when
   `TitleBar` is nested up to four layers deep in GPUI `deferred` elements.
 - Wrap a full-window modal backdrop in `modal_backdrop` when using

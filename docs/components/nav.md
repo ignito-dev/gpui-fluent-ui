@@ -76,13 +76,15 @@ A nav is its own panel. It paints the surface its rows are drawn on
 `NavDrawer` does: 10px before the rows and 4px after them, 25px above and
 below, 2px between one row and the next, and a 1px edge after the panel that
 only the high contrast theme shows. A selected row's bar is in the padding
-before it. Under a right-to-left layout direction, the header, rows,
+before it, a selected sub-item's too. Under a right-to-left layout direction, the header, rows,
 selection indicator, sub-item indent, counts, category chevrons, split-row
 buttons and trailing border all mirror. Give the nav its width; Fluent's drawer is 260px. `Nav` is
 `Styled`, so each part of the panel can be replaced: padding and gap are the
 rows' (`pt_0()` under a header of the application's own), `bg(..)` gives
 another surface, `border_0()` suits a nav that is not at the start edge,
-and `.p_0().gap_0().border_0()` leaves the rows alone.
+and `.p_0().gap_0().border_0()` takes away the space around the body's rows
+and the panel's edge. That also hides the selection bars, which need 6px
+before the rows, and a footer keeps its own small spaces: see below.
 
 ### Scrolling a long nav
 
@@ -175,10 +177,21 @@ impl Render for Pane {
 The header is above the rows, 14px from the start and 5px from the top and
 bottom, and the body under it is not padded above; the footer is below them,
 at the bottom of a nav taller than its rows, and the body over it is not
-padded below. The footer has no padding of its own, as Fluent's has none
-(its five lengths are not a value a browser takes): its rows run from edge to
-edge, and a selected one's bar is outside the panel, which hides it. The
-body clips what its rows draw past it, as Fluent's scrolling body does.
+padded below by default. The footer's rows have the body's sides, so their
+icons, labels, counts and selection bars line up with the rows above, with
+2px over the first, 4px under the last and 2px between. The left and right
+padding you set on the nav are the footer's too; a bottom padding or a gap
+changes the body alone. A selection bar is drawn 6px before its row, so keep
+at least that much padding at the start: with less, part of the bar is cut
+off, and with 2px or less all of it. The body clips what its rows draw past
+it, as Fluent's scrolling body does.
+
+A nav with a footer needs 6px more height than Fluent's drawer, for the space
+over and under the footer. In a panel of a fixed height that the rows filled
+exactly, the body now loses its last 6px. Make the panel 6px taller, and more
+if a long footer label now wraps, since the footer's rows are 14px narrower.
+Or leave the nav its natural height and scroll the region around it, as in
+[Scrolling a long nav](#scrolling-a-long-nav).
 
 A row is selected and reported by its value, and its element is found under
 the same value as its id. Where the value is a name something else in the
@@ -284,8 +297,9 @@ nav is inside, and a nav with no handlers does nothing when clicked.
 
 ## High Contrast on rows
 
-On a highlighted item, the label, glyphs, chevron, selection bar, action
-buttons and inset focus stroke follow the highlight foreground.
+On a highlighted item, the label, glyphs, chevron, action buttons and inset
+focus stroke follow the highlight foreground. The selection bar is outside the
+item and keeps its own colour.
 
 ## Differences from Fluent UI React
 
@@ -307,6 +321,15 @@ split row puts its buttons in the row's tab order and lets a press on the
 row's background light it; both are kept. For a nav that slides over the
 content, put it in a `Drawer`. An icon made with
 `bundleIcon(Filled, Regular)` is `icon` and `selected_icon`.
+
+A selected sub-item shows its bar, in line with the bars of the other rows.
+Fluent's group of sub-items clips it, which leaves only the heavier label. In
+High Contrast a selected row's bar keeps its own colour under the pointer and
+while pressed, since it is outside the highlighted row.
+
+The footer is padded at the sides as the body is. Fluent's stylesheet means
+to pad it but writes five lengths, which a browser drops, so its rows run from
+edge to edge and a selected one's bar is hidden.
 
 At rest in High Contrast the selected glyph uses the ordinary row foreground.
 The filled shape and selection bar identify it even in an icon-only rail.

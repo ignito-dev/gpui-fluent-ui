@@ -43,10 +43,10 @@ use gpui_kit::base::{
     ElementExt as _, LayoutDirection, LogicalStyledExt as _, StyledExt as _, TestSupportExt as _,
 };
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Div, ElementId, EntityId, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, RenderOnce, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
-    div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, ClickEvent, Div, EdgesRefinement, ElementId, EntityId, FocusHandle,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, RenderOnce,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::icon::IconSlot;
@@ -1071,7 +1071,8 @@ impl Nav {
 
     /// Adds an entry to the footer below the rows: Fluent's
     /// `NavDrawerFooter`. Its items are selected and reported as the rows'
-    /// are. In a nav taller than its rows the footer is at the bottom.
+    /// are, and are in line with them. In a nav taller than its rows the
+    /// footer is at the bottom.
     pub fn footer_entry(mut self, entry: impl Into<NavEntry>) -> Self {
         self.footer.push(entry.into());
         self
@@ -1347,14 +1348,13 @@ fn row(
     let pressed = split.then(|| window.use_keyed_state((id.clone(), "pressed"), cx, |_, _| false));
 
     // Capture keeps a split row pressed even after the pointer leaves
-    // the group, so its bar and glyphs need the pressed base colour too.
+    // the group, so its glyphs need the pressed base colour too.
     let pressed_ink = metrics
         .highlight_ink
         .filter(|_| pressed.as_ref().is_some_and(|held| *held.read(cx)));
     let pressed_metrics;
     let metrics = if let Some(ink) = pressed_ink {
         pressed_metrics = Metrics {
-            indicator: ink,
             foreground: ink,
             selected_icon: ink,
             focus: ink,
@@ -1377,8 +1377,13 @@ fn row(
     };
 
     // The bar starts `INDICATOR_OFFSET` before an item's content does, which
-    // is outside the row. A sub-item's is moved back by its extra padding as
-    // well, so the bars of every row are in one line.
+    // is outside the row. A sub-item's row is padded further, and its bar is
+    // not: the bars of every row are in one line, and only a sub-item's
+    // label is indented.
+    //
+    // The bar is outside the row, so a highlight does not reach it: it keeps
+    // its own colour under the pointer and pressed, which in High Contrast is
+    // what shows on the surface there.
     let indicator = selected.then(|| {
         div()
             .id(part::INDICATOR)
@@ -1390,9 +1395,6 @@ fn row(
             .h(INDICATOR_HEIGHT)
             .rounded(cx.fluent().radius.circular)
             .bg(metrics.indicator)
-            .when_some(metrics.highlight_ink.filter(|_| row_hovered), |bar, ink| {
-                bar.bg(ink)
-            })
     });
 
     // Fluent stacks a filled glyph over the regular one and shows the filled
@@ -2080,15 +2082,16 @@ impl RenderOnce for Nav {
                                 })
                                 .collect();
                             // Fluent's group hides what overflows it, which
-                            // includes the bar of a selected sub-item: that bar
-                            // starts before the group does.
+                            // clips the bar of a selected sub-item: that bar
+                            // starts before the group does. It is not clipped
+                            // here, so that the sub-item shows where the user
+                            // is.
                             div()
                                 .id(part::SUB_ITEMS)
                                 .test_support()
                                 .flex()
                                 .flex_col()
                                 .flex_none()
-                                .overflow_hidden()
                                 .children(items)
                         };
                         let id = category.name.element_id();
@@ -2179,7 +2182,7 @@ impl RenderOnce for Nav {
         // what reaches past it; the body gives the padding, which is where a
         // selected row's bar is, and the space between rows. Each part's
         // own style is set before the caller's, so `Styled` replaces any of
-        // it: padding and gap the body's, everything else the drawer's.
+        // it: padding and gap the rows', everything else the drawer's.
         let mut style = self.style.clone();
         let rows_style = StyleRefinement {
             padding: std::mem::take(&mut style.padding),
@@ -2207,8 +2210,10 @@ impl RenderOnce for Nav {
                 .child(header)
         });
         // `useNavDrawerBodyStyles`: `0 spacingHorizontalXS 0
-        // spacingHorizontalMNudge`. A `DrawerBody` that is first in its
-        // drawer is padded above as well, and one that is last below.
+        // spacingHorizontalMNudge`, the footer's sides too. A `DrawerBody`
+        // that is first in its drawer is padded above as well, and one that
+        // is last below.
+        let (start, end) = (spacing.horizontal.m_nudge, spacing.horizontal.xs);
         let edge = spacing.horizontal.xxl + px(1.);
         let body = div()
             .id(part::BODY)
@@ -2220,16 +2225,28 @@ impl RenderOnce for Nav {
             // outside it: in high contrast, the outline of a focused button
             // in the first row under a header.
             .overflow_hidden()
-            .ps(spacing.horizontal.m_nudge, cx)
-            .pe(spacing.horizontal.xs, cx)
+            .ps(start, cx)
+            .pe(end, cx)
             .pt(if header.is_some() { px(0.) } else { edge })
             .pb(if footer.is_some() { px(0.) } else { edge })
             .gap(spacing.vertical.xxs)
             .refine_style(&rows_style)
             .children(rows);
         // `useNavDrawerFooterStyles` writes its padding with five lengths,
-        // which no browser takes, so the footer has none: its rows run from
-        // edge to edge, and a selected one's bar is outside the drawer.
+        // which no browser takes, so Fluent UI React's footer has none and
+        // hides a selected row's bar. This one has the body's sides, so that
+        // the two line up, a row's gap above, which parts it from a long
+        // body, and below what the rows keep to the end edge. The caller's
+        // side padding for the rows is the footer's too; the bottom padding
+        // and the gap stay the body's alone.
+        let footer_style = StyleRefinement {
+            padding: EdgesRefinement {
+                left: rows_style.padding.left,
+                right: rows_style.padding.right,
+                ..EdgesRefinement::default()
+            },
+            ..StyleRefinement::default()
+        };
         let footer = footer.map(|rows| {
             div()
                 .id(part::FOOTER)
@@ -2237,7 +2254,12 @@ impl RenderOnce for Nav {
                 .flex()
                 .flex_col()
                 .flex_none()
+                .ps(start, cx)
+                .pe(end, cx)
+                .pt(spacing.vertical.xxs)
+                .pb(spacing.vertical.xs)
                 .gap(spacing.vertical.xxs)
+                .refine_style(&footer_style)
                 .children(rows)
         });
         div()
