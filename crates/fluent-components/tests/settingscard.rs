@@ -1301,10 +1301,8 @@ fn a_card_with_no_title_leaves_the_control_its_name(cx: &mut TestAppContext) {
                 SettingsExpander::new("server")
                     .title("Server")
                     .default_open(true)
-                    .item(card(
-                        "item",
-                        Input::new(&named).accessibility_label("Proxy"),
-                    ))
+                    // A blank title names nothing either.
+                    .item(card("item", Input::new(&named).accessibility_label("Proxy")).title(" "))
                     .into_any_element(),
             ]
         }

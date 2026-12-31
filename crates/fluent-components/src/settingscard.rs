@@ -122,11 +122,16 @@ impl Content {
         (!sentences.is_empty()).then(|| sentences.join(". ").into())
     }
 
+    /// The title, unless it is blank and so names nothing.
+    fn name(&self) -> Option<&SharedString> {
+        self.title.as_ref().filter(|title| !title.trim().is_empty())
+    }
+
     /// The name and the description as one label, for a control the card
     /// sets up, which has nowhere else to put the description.
     fn accessible_label(&self) -> SharedString {
-        let title = self.title.iter().map(|title| title.to_string());
-        let sentences: Vec<String> = title.chain(self.said()).collect();
+        let title = self.name().map(|title| title.to_string());
+        let sentences: Vec<String> = title.into_iter().chain(self.said()).collect();
         sentences.join(". ").into()
     }
 
@@ -920,7 +925,10 @@ impl SettingsCard {
     /// with its title, its message with the verdict in words, and its
     /// description, whatever name it was built with. A card with no title has
     /// no name to give: the control keeps its own, with the message and
-    /// description added to it. The control keeps its size and width. It replaces one given with
+    /// description added to it. Give such a control an `accessibility_label`:
+    /// a picker with only a placeholder has no name to add the message to.
+    ///
+    /// The control keeps its size and width. It replaces one given with
     /// [`control`](Self::control).
     ///
     /// ```ignore
@@ -1028,7 +1036,7 @@ impl SettingsCard {
                 size: None,
                 fill: false,
                 invalid: self.validation_state() == FieldValidationState::Error,
-                name: match self.content.title {
+                name: match self.content.name() {
                     Some(_) => ControlName::Whole(self.content.accessible_label()),
                     None => ControlName::Added(self.content.accessible_description()),
                 },

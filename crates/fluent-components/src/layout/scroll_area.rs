@@ -261,7 +261,7 @@ fn keyboard<E: gpui_kit::StatefulInteractiveElement>(
         .role(Role::Region)
         .aria_label(name)
         .track_focus(&focus)
-        .on_key_down(move |event: &KeyDownEvent, window, _| {
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
             // The keys are the area's while the area itself has focus, not
             // while a control in it does.
             if !focused.is_focused(window) {
@@ -274,12 +274,14 @@ fn keyboard<E: gpui_kit::StatefulInteractiveElement>(
             };
             if let Some(step) = sideways.filter(|_| axis != ScrollbarAxis::Vertical) {
                 step.scroll_along(Axis::Horizontal, &scroll, window);
+                cx.stop_propagation();
             } else if let Some(step) = ScrollStep::for_key(event) {
                 let along = match axis {
                     ScrollbarAxis::Horizontal => Axis::Horizontal,
                     _ => Axis::Vertical,
                 };
                 step.scroll_along(along, &scroll, window);
+                cx.stop_propagation();
             }
         })
 }

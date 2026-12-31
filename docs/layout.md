@@ -269,6 +269,8 @@ the area's frame. Tab and access keys scroll the focused control into view, up
 and down only, not sideways. A sideways area runs from left to right, as `row`
 does, also in a right-to-left layout; only the upright scrollbar moves to the
 left. The wheel scrolls the innermost area that can still move that way.
+For a scrolling region inside an area, use another `ScrollArea`: with a plain
+`overflow_y_scroll` element one turn of the wheel moves both.
 
 | What | Builder | Values |
 | --- | --- | --- |

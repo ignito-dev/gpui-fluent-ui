@@ -2,6 +2,9 @@
 
 mod common;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use common::{SMALL_WINDOW, bounds_of, mount, on, scrollbar_thumb, settle_frames};
 use fluent_components::Button;
 use fluent_components::layout::{ScrollArea, part};
@@ -295,4 +298,34 @@ fn an_area_is_no_tab_stop_unless_asked(cx: &mut TestAppContext) {
         let viewport = window.within("area").find(part::SCROLL_AREA_VIEWPORT);
         assert_ne!(viewport.focused(), Some(true));
     });
+}
+
+#[gpui_kit::test]
+fn a_key_that_scrolls_goes_no_further(cx: &mut TestAppContext) {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let window = mount(cx, SMALL_WINDOW, {
+        let seen = seen.clone();
+        move |_, _| {
+            let seen = seen.clone();
+            vec![
+                div()
+                    .on_key_down(move |event, _, _| {
+                        seen.borrow_mut().push(event.keystroke.key.clone());
+                    })
+                    .w(WIDTH)
+                    .h(HEIGHT)
+                    .child(ScrollArea::new("area").tab_stop("Log").children(rows(10)))
+                    .into_any_element(),
+            ]
+        }
+    });
+    for key in ["tab", "space", "down", "x"] {
+        on(cx, window, |window, cx| window.press(key, cx));
+    }
+    let seen = seen.borrow();
+    assert!(seen.iter().any(|key| key == "x"), "{seen:?}");
+    assert!(
+        !seen.iter().any(|key| key == "space" || key == "down"),
+        "{seen:?}"
+    );
 }

@@ -392,13 +392,14 @@ impl RenderOnce for Page {
                     .role(Role::Region)
                     .when_some(name, |region, name| region.aria_label(name))
                     .track_focus(&focus)
-                    .on_key_down(move |event: &KeyDownEvent, window, _| {
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         // The keys are the page's while the page itself has
                         // focus, not while a control in it does.
                         if focused.is_focused(window)
                             && let Some(step) = ScrollStep::for_key(event)
                         {
                             step.scroll(&keys, window);
+                            cx.stop_propagation();
                         }
                     })
             })
