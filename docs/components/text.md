@@ -93,11 +93,15 @@ wins, and `TextTone::color()` still reports the tone's own colour.
 
 ## Keyboard and accessibility
 
-Text has no role, takes no focus and answers no key. It makes no node in
-the accessibility tree, so a screen reader does not reach a `Text` on its
-own. Words a person must hear belong in the name or the description of a
-control: a button's label, a dialog's title, the name a `Field` gives its
-control.
+Text takes no focus and answers no key. A screen reader can read a `Text`
+made from a string: it is a `Role::Label` whose value is the string, or a
+`Role::Heading` after `with_heading_level`. A blank one, `Text::empty()`, one
+marked `presentational(true)` and one inside a control that has a name are
+left out.
+
+Tab does not stop at a text, and a change to one is not announced. Put what
+a person needs while using a control in that control's name or description,
+and use [PoliteStatus](politestatus.md) for a change they should hear.
 
 ## High Contrast on rows
 
