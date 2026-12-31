@@ -43,6 +43,7 @@ use fluent_gallery::shell::{BRAND_BUTTON, Gallery, NAVIGATION_REGION, THEME_BUTT
 use fluent_gallery::specimen::PAGE_REGION;
 use fluent_snapshot::{Capture, Harness, Rect, Session, Spec, rgba8, rgba8_over};
 use gpui_fluent_ui::component::layout::part::PAGE as FRAME_PAGE;
+use gpui_fluent_ui::component::nav::part::INDICATOR;
 use gpui_fluent_ui::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_fluent_ui::theme::{ActiveFluentTheme as _, FluentAppearance, FluentTheme};
 use gpui_fluent_ui::{
@@ -306,6 +307,41 @@ fn navigation(capture: &Capture) -> Result<Rect> {
         .context("the gallery has no navigation")
 }
 
+/// Checks that a brand switch reached the selected page's bar in the
+/// navigation and nothing else there: the rest of it is neutral.
+fn check_navigation_follows_the_brand(before: &Capture, after: &Capture) -> Result<()> {
+    let bar = |capture: &Capture| {
+        capture
+            .element_within(NAVIGATION_REGION, INDICATOR)
+            .context("the navigation has no selected page")
+    };
+    let bar = {
+        let (was, now) = (bar(before)?, bar(after)?);
+        ensure!(was == now, "the selected page's bar moved");
+        now
+    };
+    ensure!(
+        !same_within(before, after, bar),
+        "the selected page's bar did not change"
+    );
+    let region = navigation(before)?;
+    ensure!(region == navigation(after)?, "the navigation moved");
+    let inside = |rect: Rect, x: u32, y: u32| {
+        (rect.x.floor() as u32..(rect.x + rect.width).ceil() as u32).contains(&x)
+            && (rect.y.floor() as u32..(rect.y + rect.height).ceil() as u32).contains(&y)
+    };
+    let changed = before
+        .image
+        .enumerate_pixels()
+        .zip(after.image.pixels())
+        .find(|((x, y, was), now)| was != now && inside(region, *x, *y) && !inside(bar, *x, *y));
+    ensure!(
+        changed.is_none(),
+        "the navigation changed beside the selected page's bar: {changed:?}"
+    );
+    Ok(())
+}
+
 /// The colour the gallery's frame paints the page layer in, under every
 /// page: Background 2, a step off the window's canvas, with the navigation
 /// on Background 4 beside it (`AppFrame`, in the library's layout module).
@@ -491,7 +527,7 @@ fn a_brand_switch_repaints_only_what_the_ramp_reaches() {
                      do not were in view"
                 );
 
-                // The page and the navigation are neutral, and so the same.
+                // The page is neutral, and so the same.
                 ensure!(
                     page_pixel(&capture)? == Some(page_ground(&next)),
                     "{at}: the page"
@@ -500,10 +536,7 @@ fn a_brand_switch_repaints_only_what_the_ramp_reaches() {
                     page_pixel(&capture)? == page_pixel(&last)?,
                     "{at}: the page changed"
                 );
-                ensure!(
-                    same_within(&last, &capture, navigation(&capture)?),
-                    "{at}: the navigation changed"
-                );
+                check_navigation_follows_the_brand(&last, &capture).with_context(|| at.clone())?;
                 ensure!(last_theme.colors.neutral_background_1 == next.colors.neutral_background_1);
                 // So a brand switch is a small part of the window.
                 let share = share_differing(&last.image, &capture.image);
@@ -548,7 +581,7 @@ fn a_brand_switch_repaints_the_primary_buttons_and_no_others() {
             let button = before.element(id).with_context(|| format!("no `{id}`"))?;
             ensure!(same_within(&before, &after, button), "{id} changed");
         }
-        ensure!(same_within(&before, &after, navigation(&before)?));
+        check_navigation_follows_the_brand(&before, &after)?;
         let page = page_ground(&theme(FluentAppearance::Light, Brand::Blue));
         ensure!(page_pixel(&before)? == Some(page));
         ensure!(page_pixel(&after)? == Some(page));
