@@ -1328,7 +1328,7 @@ pub fn dismiss_toast(id: &ToastId, window: &Window, cx: &mut App) {
 /// Draws a [`ToasterState`] over the element it is put in.
 ///
 /// Make it the last child of the window's root view, so it is drawn over the
-/// rest. It fills its parent without taking room, and needs no box of its own.
+/// page. It fills its parent without taking room, and needs no box of its own.
 /// Only the toasts that can be seen take the pointer: what one covers is not
 /// hovered, clicked or scrolled, and the rest of the parent is left alone.
 #[derive(IntoElement)]
@@ -1531,6 +1531,7 @@ impl Toaster {
         let height = placed.height.clone();
         let measured = height.get();
         let opening = open < 1.;
+        let seen = opacity > 0.;
 
         // Moves the focus to the toast `step` away, or back to what had it
         // before when none is left.
@@ -1558,21 +1559,14 @@ impl Toaster {
             .relative()
             .flex_none()
             // Only a toast that can be seen takes the pointer: what is under it
-            // is not hovered, pressed or scrolled. While it opens and closes it
-            // is there and transparent, and nothing in it is to be pressed.
-            .map(|this| {
-                if opacity > 0. {
-                    this.occlude()
-                } else {
-                    this.invisible()
-                }
-            })
+            // is not hovered, pressed or scrolled.
+            .when(seen, |this| this.occlude())
             .rounded(theme.radius.medium)
             // Fluent's `marginTop: 16px` between toasts, which closes with
             // the toast.
             .mt(theme.spacing.vertical.l * open)
             .opacity(opacity)
-            .when(opening, |this| {
+            .when(opening || !seen, |this| {
                 this.overflow_hidden()
                     .h(measured.unwrap_or_default() * open)
             })
@@ -1618,10 +1612,17 @@ impl Toaster {
                 }
             })
             .child(
+                // It opens before it fades in, and closes after it has faded
+                // out. Clipping what it holds to nothing keeps the pointer off
+                // it then, and leaves it to the keyboard and a screen reader.
                 div()
-                    .flex_none()
-                    .child(toast)
-                    .on_prepaint(move |bounds, _, _| height.set(Some(bounds.size.height))),
+                    .when(!seen, |this| this.h_0().overflow_hidden())
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(toast)
+                            .on_prepaint(move |bounds, _, _| height.set(Some(bounds.size.height))),
+                    ),
             )
             .when(focus_visible, |this| {
                 this.child(focus_outline(theme, window))

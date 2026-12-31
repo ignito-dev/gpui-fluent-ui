@@ -20,7 +20,7 @@ use fluent_components::{
 use gpui_kit::base::{LayoutDirection, TestSupportExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, InputEvent as _,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, ElementId, Entity, InputEvent as _,
     InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext, Window, div, point,
@@ -1127,6 +1127,15 @@ fn a_toast_takes_the_pointer_only_while_it_can_be_seen(cx: &mut TestAppContext) 
         .with_id("probed")
         .persistent()
         .dismissible(true)
+        .body_child(|_, _| {
+            div()
+                .id("own")
+                .test_support()
+                .w(px(80.))
+                .h(px(24.))
+                .occlude()
+                .into_any_element()
+        })
         .on_dismiss({
             let dismissed = dismissed.clone();
             move |_, _, _| *dismissed.borrow_mut() += 1
@@ -1142,14 +1151,17 @@ fn a_toast_takes_the_pointer_only_while_it_can_be_seen(cx: &mut TestAppContext) 
     assert_eq!(at_center(cx, "opening"), ALL_REACHED);
 
     pass(cx, window, Duration::from_millis(50));
-    let link = on(cx, window, |window, _| {
-        window.find(part::DISMISS).bounds().center()
-    });
-    assert_eq!(
-        reaches(cx, window, &scroll, &reached, link),
-        ALL_REACHED,
-        "open, before it fades in"
-    );
+    for (part, name) in [
+        (ElementId::from(part::DISMISS), "link"),
+        ("own".into(), "own"),
+    ] {
+        let center = on(cx, window, |window, _| window.find(part).bounds().center());
+        assert_eq!(
+            reaches(cx, window, &scroll, &reached, center),
+            ALL_REACHED,
+            "the {name}, open and before it fades in"
+        );
+    }
     assert_eq!(*dismissed.borrow(), 0);
 
     pass(cx, window, ENTERED);
@@ -1161,6 +1173,25 @@ fn a_toast_takes_the_pointer_only_while_it_can_be_seen(cx: &mut TestAppContext) 
     assert_eq!(at_center(cx, "fading out"), Reached::default());
     pass(cx, window, Duration::from_millis(350));
     assert_eq!(at_center(cx, "closing"), ALL_REACHED);
+}
+
+// The keyboard reaches a toast that is opening, so its keys have to work.
+#[gpui_kit::test]
+fn a_toast_that_is_opening_answers_the_keyboard(cx: &mut TestAppContext) {
+    let (window, toaster) = mount_toaster(cx, ToasterState::new);
+    let first = Toast::new("First").with_id("first").persistent();
+    dispatch(cx, window, &toaster, first);
+    pass(cx, window, ENTERED);
+    on(cx, window, |window, cx| window.press("tab", cx));
+    let second = Toast::new("Second").with_id("second").persistent();
+    dispatch(cx, window, &toaster, second);
+    pass(cx, window, Duration::from_millis(100));
+    on(cx, window, |window, cx| {
+        window.press("down", cx);
+        window.render_frame(cx);
+        window.press("escape", cx);
+    });
+    assert!(titles(cx, &toaster).is_empty());
 }
 
 #[gpui_kit::test]
