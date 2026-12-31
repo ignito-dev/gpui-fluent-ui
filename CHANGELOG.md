@@ -20,6 +20,11 @@
   setting until you drop its subscription or choose a theme.
 - `layout::ScrollArea` is a scrolling region with Fluent's scrollbar. Its
   `tab_stop` lets the keyboard scroll one that has no controls in it.
+- `EmptyState` is what a page or a pane shows when it has nothing: an icon, a
+  title, a description and buttons.
+- `Splitter::start_fraction` sizes the start pane by its share of the space, and
+  `on_resize_fraction` reports the share the user chose. The share stays when the
+  window changes size.
 - `Tab::count` shows a number on a tab. The tab's accessible name and the
   overflow menu include it.
 - `SettingsCard::with_validation` shows an error, warning or success message.

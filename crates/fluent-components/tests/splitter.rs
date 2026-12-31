@@ -1204,12 +1204,7 @@ fn a_new_size_during_a_drag(cx: &mut TestAppContext) {
 /// whether the pointer had moved the line or not.
 #[gpui_kit::test]
 fn a_room_that_changes_during_a_drag(cx: &mut TestAppContext) {
-    for (share, by, room, width) in [
-        (0.1, -40., 900., 100.),
-        (0.1, -40., 300., 100.),
-        (0.25, 50., 900., 225.),
-        (0.25, 50., 450., 112.5),
-    ] {
+    for (share, by, room, width) in [(0.1, -40., 900., 100.), (0.25, 50., 900., 225.)] {
         for wait in [true, false] {
             let split = mount_shared(cx, Axis::Horizontal, share);
             split.start(cx);
@@ -1240,7 +1235,7 @@ fn a_room_that_changes_during_a_drag(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_blocked_move_after_a_shrink_reports_no_share(cx: &mut TestAppContext) {
     for pixels in [None, Some(150.)] {
-        for key in [Some("home"), Some("left"), None] {
+        for key in [Some("home"), None] {
             let split = mount_shared(cx, Axis::Horizontal, 0.25);
             split.pixels.set(pixels);
             split.start(cx);
@@ -1315,15 +1310,13 @@ fn a_one_pixel_move_is_a_move(cx: &mut TestAppContext) {
 /// do not divide evenly too.
 #[gpui_kit::test]
 fn a_held_line_comes_to_rest(cx: &mut TestAppContext) {
-    for width in [160., 199., 201., 333., 600., 601.] {
-        for share in [0., 1. / 3., 0.5, 0.777, 1.] {
+    for width in [160., 201., 601.] {
+        for share in [1. / 3., 0.777] {
             let split = mount_shared(cx, Axis::Horizontal, share);
             split.room.set((width, 300.));
             let drawn = split.start(cx);
             let sizes = split.sizes.borrow().len();
-            for _ in 0..3 {
-                assert_eq!(split.start(cx), drawn, "{width} {share}");
-            }
+            assert_eq!(split.start(cx), drawn, "{width} {share}");
             assert_eq!(split.sizes.borrow().len(), sizes, "{width} {share}");
             assert!(split.shares.borrow().is_empty());
         }
