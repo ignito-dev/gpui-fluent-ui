@@ -1,6 +1,6 @@
 //! A first application window: a job board for a bicycle workshop.
 //!
-//! Needs `gpui-fluent-ui` 0.3.6 or later. `docs/first-app-window.md` explains
+//! Needs `gpui-fluent-ui` 0.3.6-alpha or later. `docs/first-app-window.md` explains
 //! the parts. The open job's pane is in
 //! `app_shell/detail.rs`, the sample data in `app_shell/jobs.rs`.
 //!
@@ -137,15 +137,23 @@ impl Workbench {
 
     fn mark_selected(&mut self, cx: &mut Context<Self>) {
         let selected = self.open_job.map(|id| SharedString::from(id.to_string()));
-        self.list
-            .update(cx, |list, cx| list.set_selected(selected, cx));
+        self.list.update(cx, |list, cx| {
+            // The keyboard's row follows: a click moves it even to a job that
+            // is not opened.
+            let rows = list.rows();
+            let index = rows
+                .iter()
+                .position(|row| Some(row.value()) == selected.as_ref());
+            if let Some(index) = index.filter(|index| *index != list.cursor()) {
+                list.set_cursor(index, cx);
+            }
+            list.set_selected(selected, cx);
+        });
     }
 
     fn open_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let first = self.jobs.iter().find(|job| job.is_in(&self.place));
         self.open(first.map(|job| job.id), window, cx);
-        // For a change made by code, move the keyboard's row too.
-        self.list.update(cx, |list, cx| list.set_cursor(0, cx));
     }
 
     fn is_edited(&self, cx: &App) -> bool {

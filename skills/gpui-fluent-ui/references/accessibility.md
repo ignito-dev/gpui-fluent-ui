@@ -12,10 +12,10 @@ version's tag.
   no wrapper. It isn't a Tab stop, and a change to it isn't announced by itself
   (`PoliteStatus` does that). A `TextRole` makes no heading:
   `with_heading_level(1)` on the page title, `(2)` on a pane's. Use
-  `presentational()` for text that repeats a control's name. Text inside a named
+  `presentational(true)` for text that repeats a control's name. Text inside a named
   control is not read by itself: put what matters in the name.
 - **Forms.** `Field::control` names the control, adds the message and marks it
-  invalid. A control given as a child needs `field.accessible_name()` and
+  invalid for an `Error`. A control given as a child needs `field.accessible_name()` and
   `field.accessible_description()` from you, the latter appended to the name
   where there is no description, as on `Input`. `invalid(true)` alone only
   draws.

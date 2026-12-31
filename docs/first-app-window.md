@@ -1,7 +1,7 @@
 # Your first app window
 
 This guide walks through one small application, a job board for a bicycle
-workshop. It needs `gpui-fluent-ui` 0.3.6 or later. Its source is
+workshop. It needs `gpui-fluent-ui` 0.3.6-alpha or later. Its source is
 [app_shell.rs](../crates/gpui-fluent-ui/examples/app_shell.rs), with the open
 job's pane in [detail.rs](../crates/gpui-fluent-ui/examples/app_shell/detail.rs)
 and the sample data and icon in

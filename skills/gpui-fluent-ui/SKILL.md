@@ -76,7 +76,7 @@ impl Render for Hello {
 
 fn main() {
     gpui_fluent_ui::application()
-        // Without these, no icon is drawn.
+        // The bundled icons. `Icon::from_svg` needs no asset source.
         .with_assets(gpui_fluent_ui::assets::Assets)
         .run(|cx| {
             gpui_fluent_ui::init(cx).expect("the bundled font must load");
@@ -89,8 +89,8 @@ fn main() {
 
 An application that depends on `gpui-fluent-ui` alone needs
 `extern crate gpui_fluent_ui as gpui;` in the crate root for
-`#[derive(IntoElement)]` and `actions!`. **Then import by name in every other
-module:** `use gpui_fluent_ui::*;` there fails with "`gpui` is ambiguous". One
+`#[derive(IntoElement)]` and `actions!`. **Import by name in submodules
+that use those macros:** `use gpui_fluent_ui::*;` there fails with "`gpui` is ambiguous". One
 that also lists `gpui-kit`: see the crate rustdoc.
 
 For a whole application window, read
