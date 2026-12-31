@@ -108,6 +108,13 @@ pub(crate) enum RasterKey {
         edge: u32,
         color: ColorKey,
     },
+    /// [`SvgBytesGlyph`](Self::SvgBytesGlyph) for bytes that live as long as
+    /// the program, as an [`Icon::from_svg`](crate::Icon::from_svg) does.
+    StaticSvgGlyph {
+        bytes: &'static [u8],
+        edge: u32,
+        color: ColorKey,
+    },
     /// Inline SVG document resized to `edge` device pixels with fill + optional stroke.
     DocumentGlyph {
         document: ArcStrKey,

@@ -242,7 +242,9 @@ By default, `icon` and `icon_after` use `neutral_foreground_2` in every
 pointer state in Light and Dark, matching Fluent's `TreeItemLayout`.
 In High Contrast they follow the row's foreground. Disabled rows use
 `neutral_foreground_disabled`. A bare SVG passed to `icon_element` or
-`icon_after_element` follows the row in High Contrast unless it sets a colour. Unchecked check boxes and
+`icon_after_element` follows the row in High Contrast unless it sets a colour.
+An element otherwise keeps its own colours, also in a disabled row, so your own
+SVG belongs in [`icon`](icon.md#custom-svg-icons). Unchecked check boxes and
 unselected radio buttons also follow the row's pointer-state foreground in
 High Contrast so their borders stay visible against the hovered and pressed
 row fill.

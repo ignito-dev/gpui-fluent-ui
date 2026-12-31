@@ -240,9 +240,11 @@ impl Button {
     /// [`Spinner`], instead of an [`icon`](Self::icon).
     ///
     /// The element is centred in a square the size of the tier's glyph, and
-    /// may be larger than it, as a tiny spinner is on a small button. It is
-    /// painted in its own colours: the button's hover and pressed colours do
-    /// not reach it. Without a label the button is icon-only, as with
+    /// may be larger than it, as a tiny spinner is on a small button. It
+    /// keeps its own colours: the button's hover, pressed, selected and
+    /// disabled colours do not reach it. An SVG of your own belongs in
+    /// [`icon`](Self::icon), as [`Icon::from_svg`] or [`Icon::from_path`].
+    /// Without a label the button is icon-only, as with
     /// [`icon`](Self::icon).
     pub fn icon_element(mut self, element: impl IntoElement) -> Self {
         self.icon_element = Some(element.into_any_element());

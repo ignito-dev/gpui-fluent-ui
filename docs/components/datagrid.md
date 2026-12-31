@@ -122,7 +122,9 @@ that keeps its rows renders a cell with
 ends with an ellipsis when it does not fit, after an optional `icon`,
 `icon_element` or `media` (an avatar or a picture). Its text takes its colour
 from the row. A plain string returned from the renderer does the same; a
-`Text` paints its own colour.
+`Text` paints its own colour. A bare `svg()` in `icon_element` takes the row's
+colour, but any other element keeps its own, so your own SVG belongs in
+[`icon`](icon.md#custom-svg-icons).
 
 The grid names a cell from the words passed to `cell.layout` and `cell.text`.
 It joins those names to name the row. For an icon or abbreviation, give

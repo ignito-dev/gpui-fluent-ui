@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use crate::focus::{inner_focus_ring, is_focus_visible, outline};
+use crate::icon::IconSource;
 use crate::pointer::{GroupPressStyle as _, Hover, HoverStyle as _};
 use crate::raster::{ArcBytesKey, ColorKey, RasterKey, f32_bits, paint_svg_keyed, sized};
 use crate::{
@@ -123,9 +124,8 @@ type ActivateHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 /// The glyph before an item's label.
 #[derive(Clone)]
 enum Glyph {
-    /// A bundled or application-path icon, by its asset path and whether it is
-    /// one of Fluent's.
-    Asset { path: SharedString, fluent: bool },
+    /// An [`Icon`]'s drawing and whether it is one of Fluent's.
+    Icon { source: IconSource, fluent: bool },
     /// An SVG document, for a glyph that is not bundled.
     Svg(Arc<[u8]>),
 }
@@ -162,13 +162,13 @@ impl BreadcrumbItem {
         }
     }
 
-    /// Shows a bundled glyph before the label. It is drawn at the
+    /// Shows a glyph before the label. It is drawn at the
     /// breadcrumb's glyph size in the item's colour, whatever edge or colour
     /// the icon was given.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         let icon = icon.into();
-        self.icon = Some(Glyph::Asset {
-            path: icon.path(),
+        self.icon = Some(Glyph::Icon {
+            source: icon.source().clone(),
             fluent: icon.is_fluent(),
         });
         self
@@ -192,8 +192,8 @@ impl BreadcrumbItem {
     /// without an `icon`.
     pub fn hover_icon(mut self, icon: impl Into<Icon>) -> Self {
         let icon = icon.into();
-        self.hover_icon = Some(Glyph::Asset {
-            path: icon.path(),
+        self.hover_icon = Some(Glyph::Icon {
+            source: icon.source().clone(),
             fluent: icon.is_fluent(),
         });
         self
@@ -714,7 +714,7 @@ impl RenderOnce for Breadcrumb {
             let key = SharedString::from(part::OVERFLOW);
             let has_icons = collapsed
                 .iter()
-                .any(|item| matches!(item.icon, Some(Glyph::Asset { .. })));
+                .any(|item| matches!(item.icon, Some(Glyph::Icon { .. })));
             let menu_items = collapsed.into_iter().map(|item| {
                 let select = activate(&item.value, key.clone());
                 let mut entry = MenuItem::new(ElementId::Name(item.value), item.label)
@@ -724,11 +724,11 @@ impl RenderOnce for Breadcrumb {
                             select(window, cx);
                         }
                     });
-                if let Some(Glyph::Asset { path, fluent }) = item.icon {
-                    entry = entry.icon(Icon::from_stored(path, fluent));
+                if let Some(Glyph::Icon { source, fluent }) = item.icon {
+                    entry = entry.icon(Icon::from_stored(source, fluent));
                 }
-                if let Some(Glyph::Asset { path, fluent }) = item.hover_icon {
-                    entry = entry.hover_icon(Icon::from_stored(path, fluent));
+                if let Some(Glyph::Icon { source, fluent }) = item.hover_icon {
+                    entry = entry.hover_icon(Icon::from_stored(source, fluent));
                 }
                 entry
             });
@@ -898,7 +898,10 @@ fn focus_treatment(
 fn glyph_document(glyph: &Glyph, cx: &App) -> Option<Arc<str>> {
     let bytes = match glyph {
         Glyph::Svg(data) => data.to_vec(),
-        Glyph::Asset { path, .. } => cx.asset_source().load(path).ok()??.into_owned(),
+        Glyph::Icon { source, .. } => match source {
+            IconSource::Asset(path) => cx.asset_source().load(path).ok()??.into_owned(),
+            IconSource::Svg(data) => data.to_vec(),
+        },
     };
     String::from_utf8(bytes).ok().map(Arc::from)
 }
@@ -924,8 +927,19 @@ fn raster_glyph(glyph: Glyph) -> impl IntoElement {
                 // Keying by asset path assumes the bytes served for a given path
                 // stay stable for the lifetime of the window (including
                 // app-supplied `Icon::from_path` assets).
-                Glyph::Asset { path, .. } => RasterKey::AssetGlyph {
+                Glyph::Icon {
+                    source: IconSource::Asset(path),
+                    ..
+                } => RasterKey::AssetGlyph {
                     path: path.clone(),
+                    edge: f32_bits(edge),
+                    color: color_key,
+                },
+                Glyph::Icon {
+                    source: IconSource::Svg(bytes),
+                    ..
+                } => RasterKey::StaticSvgGlyph {
+                    bytes,
                     edge: f32_bits(edge),
                     color: color_key,
                 },

@@ -5,7 +5,7 @@ glyph on its own or beside text. A control that shows a glyph, such as a
 `Button`, takes the icon itself and colours it with its own states. The glyphs
 the components draw are bundled by default as `IconName`; every one of Fluent's
 22,143 icon files is opt-in through the `all-icons` feature, and custom
-application SVGs can be loaded with `Icon::from_path`.
+application SVGs are drawn with `Icon::from_svg` or `Icon::from_path`.
 
 ![The gallery's icon browser: tabs for every icon and the bundled ones, a search by name, size and style filters, and the first 20px regular icons, each with its name](images/icon.png)
 
@@ -50,8 +50,9 @@ none of the three.
 
 ## Variants
 
-`Icon::new(IconName)` is a bundled glyph, and `Icon::from_path(path)` loads a
-custom SVG served by your application's `AssetSource`. `icon(name)` is the
+`Icon::new(IconName)` is a bundled glyph. `Icon::from_svg(bytes)` draws an SVG
+of your own, and `Icon::from_path(path)` loads one served by your
+application's `AssetSource` (see [Custom SVG icons](#custom-svg-icons)). `icon(name)` is the
 same as `Icon::new(name)`, for composing inline, and an `IconName` converts
 into an `Icon`, so a builder that takes `impl Into<Icon>` takes the name. A
 `FluentIcon` (with the opt-in `all-icons` feature) does all the same (see
@@ -91,15 +92,16 @@ fn close_button() -> impl IntoElement {
 }
 ```
 
-The size in a drawing's name is what counts, so an icon made with `from_path`
-always fills the square. Nothing changes in a control given `medium()` or
+The size in a drawing's name is what counts, so an icon made with `from_svg`
+or `from_path` always fills the square. Nothing changes in a control given `medium()` or
 `large()`, or in a `small()` one where the application is not compact.
 
 An `Icon` of your own that is not in a control stays 20px. Give it `small()` to
 have it follow: it is 16px, or as large as its smaller drawing, in a compact
 application, and 20px in any other.
 
-`Icon` is `Styled`. `path()` is the asset path the icon loads.
+`Icon` is `Styled`. `path()` is the asset path the icon loads, and is empty
+for one made with `from_svg`.
 
 A glyph is painted in the colour set on it, never one inherited from the
 element around it. An icon inside something whose text colour changes, on
@@ -174,19 +176,46 @@ assert_eq!(
 Enabling `all-icons` adds about 3 MB to a binary: the SVGs are packed,
 compressed, and inflated a few at a time as they are drawn. It is off by
 default so applications that need only `IconName` (or their own SVGs via
-`Icon::from_path`) neither download nor build `fluent-icons`.
+`Icon::from_svg` or `from_path`) neither download nor build `fluent-icons`.
 
 The gallery's Iconography page searches the whole set and copies the code
 for any icon.
 
 ## Custom SVG icons
 
-To draw an application-specific SVG without enabling `all-icons`, construct an
-`Icon` with `Icon::from_path(path)` and serve that path from a composite
-`AssetSource` that delegates everything else to `gpui_fluent_ui::assets::Assets`.
-Any control that takes `impl Into<Icon>` — `Button`, `MenuItem`, `StatusItem`,
-`DocumentTab`, `PaletteItem`, `TagPickerOption`, `DockPanel` and the rest —
-accepts it directly.
+An SVG of your own becomes an `Icon`, and any control that takes
+`impl Into<Icon>`, such as `Button`, `MenuItem`, `StatusItem`, `DocumentTab`,
+`PaletteItem`, `TagPickerOption` or `DockPanel`, accepts it. The control then
+sizes and colours it as it does its own glyphs.
+
+Don't pass your SVG to `icon_element` as an `svg()` element. An element keeps
+its own colours, also when the control is disabled.
+
+A glyph is drawn in one colour, so the colours in the document are not used,
+except in a `Breadcrumb` item, where a `fill` set on a shape shows. Draw
+artwork in several colours with `img`.
+
+### From bytes
+
+`Icon::from_svg` takes the document itself and needs no `AssetSource`:
+
+```rust
+use gpui_fluent_ui::component::{Button, Icon};
+
+// In an application this is `include_bytes!("send.svg")`.
+const SEND: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+<path d="M2 2l16 8-16 8 3-8z"/></svg>"#;
+
+let button = Button::new("send")
+    .icon(Icon::from_svg(SEND))
+    .label("Send");
+```
+
+### From an asset path
+
+Use `Icon::from_path(path)` where the application already has its SVGs in an
+`AssetSource`. Serve that path from a composite source that delegates
+everything else to `gpui_fluent_ui::assets::Assets`.
 
 ```rust
 use std::borrow::Cow;

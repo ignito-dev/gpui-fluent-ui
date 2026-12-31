@@ -61,8 +61,8 @@ impl Render for Document {
 | Shape | `with_shape(ButtonShape)`, or `circular()` | `Rounded` (default): the medium corner radius. `Circular`: a pill, or a circle when the button is icon-only. `Square`: square corners |
 | Size | `small()`, `medium()`, `large()`, or `with_size(FluentSize)` (`Sizable`) | 24px, 32px (default) and 40px high, with 12px, 14px and 16px labels. The glyph is 20px, or 24px in a large button. In a [compact application](icon.md#in-a-compact-application) a small button's is 16px, or 12px for a drawing such as `Dismiss12` |
 | Label | `label(impl Into<SharedString>)` | The text, which is also the button's name |
-| Glyph | `icon(impl Into<Icon>)` | An `IconName` or an `Icon`. With no label the button is icon-only: a square of the size's height |
-| Any element as the glyph | `icon_element(impl IntoElement)` | An element in the glyph's place, centred in a square of the glyph's size, such as a `Spinner` or an `Avatar`. It takes the place of `icon` |
+| Glyph | `icon(impl Into<Icon>)` | An `IconName` or an `Icon`, also [an SVG of your own](icon.md#custom-svg-icons). With no label the button is icon-only: a square of the size's height |
+| Any element as the glyph | `icon_element(impl IntoElement)` | An element in the glyph's place, centred in a square of the glyph's size, such as a `Spinner` or an `Avatar`. It takes the place of `icon`. It keeps its own colours, also when the button is disabled, so your own SVG belongs in `icon` |
 | Selected glyph | `selected_icon(impl Into<Icon>)` | The glyph that takes the icon's place while the button is selected, usually its filled variant. A subtle or transparent button also shows it under the pointer and while pressed |
 | Glyph side | `with_icon_position(IconPosition)` | `Before` (default) or `After` the label. `After` is for a glyph that says what activation does to something else, such as a chevron on a menu trigger |
 | Label weight | `label_weight(TextWeight)` | Replaces the size's own weight: semibold, or regular on a small button |

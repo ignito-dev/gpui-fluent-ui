@@ -248,8 +248,10 @@ macro_rules! content_builders {
                 self
             }
 
-            /// Shows any element before the label: a glyph that is not
-            /// bundled, an avatar. It is painted as it was built.
+            /// Shows any element before the label, such as an avatar. It
+            /// keeps its own colours, also while the row is disabled. An SVG
+            /// of your own belongs in [`icon`](Self::icon), as
+            /// [`Icon::from_svg`] or [`Icon::from_path`].
             pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
                 self.content.icon = Some(Glyph::Element(icon.into_any_element()));
                 self
@@ -648,7 +650,10 @@ impl NavAppItem {
         self
     }
 
-    /// Shows any element before the label: the application's own logo.
+    /// Shows any element before the label: the application's own logo. It
+    /// keeps its own colours. A glyph of one colour that should follow the
+    /// row belongs in [`icon`](Self::icon), as [`Icon::from_svg`] or
+    /// [`Icon::from_path`].
     pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
         self.icon = Some(Glyph::Element(icon.into_any_element()));
         self

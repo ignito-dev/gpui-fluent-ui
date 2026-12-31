@@ -1199,9 +1199,11 @@ impl DataGridCellLayout {
 
     /// Puts a glyph that is not among the bundled icons where the icon goes.
     ///
-    /// An [`Svg`] is sized and coloured as [`icon`](Self::icon) is: a
+    /// A bare [`Svg`] is sized and coloured as [`icon`](Self::icon) is: a
     /// monochrome glyph in the row's colour. Any other element is drawn as
-    /// it is given.
+    /// it is given and keeps its own colours. An SVG of your own is simplest
+    /// in [`icon`](Self::icon), as [`Icon::from_svg`] or
+    /// [`Icon::from_path`].
     pub fn icon_element(mut self, icon: impl IntoElement + 'static) -> Self {
         let mut icon = Some(icon);
         // Taken out of `icon` when it is an `Svg`, which leaves `icon` empty.
@@ -1267,7 +1269,7 @@ impl RenderOnce for DataGridCellLayout {
                     Media::Icon(icon) if icon_slot.is_compact() => {
                         glyph(icon.into_svg(icon_slot, palette.rest.foreground))
                     }
-                    Media::Icon(icon) => glyph(svg().path(icon.path()).size(edge)),
+                    Media::Icon(icon) => glyph(icon.source().svg().size(edge)),
                     Media::Glyph(drawing) => glyph(drawing.size(edge)),
                     Media::Element(element) => {
                         crate::row::content(element, crate::row::selection::RowInk::current())
